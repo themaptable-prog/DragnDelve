@@ -1,8 +1,9 @@
 'use strict';
 
-const FORMATION = [[-63,63],[63,63],[0,112],[0,-65]];
-const VALID_MODES = new Set(['checkpoint','shop','chest','exit','back']);
-const DIFFICULTY_SCALE = {Easy:0.75, Medium:1, Hard:1.24};
+const FORMATION = [{forward:-66,side:-63},{forward:-66,side:63},{forward:-112,side:0}];
+const SPAWN_OFFSETS = [[-33,-29],[33,-29],[-33,29],[33,29]];
+const VALID_MODES = new Set(['checkpoint','shop','chest','exit','back','door']);
+const DIFFICULTY_SCALE = {Easy:0.90, Medium:1, Hard:1.24};
 const newCampaign = difficulty => ({
   version:SAVE_VERSION, difficulty, dungeon:0, level:0, furthest:0, complete:false, checkpoint:'camp0',
   coins:0, xp:0, materials:[0,0,0,0,0], upgrades:HEROES.map(() => [0,0,0]), realms:{}, stats:{kills:0, time:0}
@@ -23,6 +24,19 @@ function segmentDistance(point, a, b) {
   const dx=b.x-a.x, dy=b.y-a.y;
   const f=clamp(((point.x-a.x)*dx+(point.y-a.y)*dy)/(dx*dx+dy*dy || 1),0,1);
   return Math.hypot(point.x-(a.x+dx*f),point.y-(a.y+dy*f));
+}
+
+function formationOffset(hero,leader) {
+  const dx=hero.x-leader.x,dy=hero.y-leader.y;
+  const angle=leader.angle;
+  return {forward:dx*Math.cos(angle)+dy*Math.sin(angle),side:-dx*Math.sin(angle)+dy*Math.cos(angle)};
+}
+
+function formationGoal(hero,leader) {
+  const slot=hero.kind-(hero.kind>leader.kind?1:0);
+  const {forward,side}=hero.offset || FORMATION[slot];
+  const angle=leader.angle;
+  return {x:leader.x+Math.cos(angle)*forward-Math.sin(angle)*side,y:leader.y+Math.sin(angle)*forward+Math.cos(angle)*side};
 }
 
 class Expedition {
@@ -51,11 +65,21 @@ class Expedition {
     this.data.checkpoint=checkpoint;
     const realm=this.data.realms[this.map.progress] || {};
     this.spawn=this.map.objects.find(o=>o.id===checkpoint) || this.map.objects[0];
-    this.enemies=this.map.enemies.map(template=>({...template, awake:0, alerted:false, hearing:0, angle:-PI/2,
-      next:0, cds:{}, ward:0, disrupted:0, anchor:null, anchorIntent:0, path:null, ...(realm.enemies?.[template.id] || {})}));
     this.opened=new Set(realm.opened || []);
+    this.keys=new Set(realm.keys || []);
     this.discovered=new Set(realm.discovered || ['camp0']);
     this.explored=new Set(realm.explored || []);
+    const legacy=realm.version!==2;
+    const settled=Math.max(this.spawn.i||0,...this.explored);
+    if (legacy) for (const door of this.map.doors) if (door.room<=settled) {
+      this.opened.add(door.id);
+    }
+    this.props=this.map.props.map(prop=>({...prop,...realm.props?.[prop.id],motion:0}));
+    this.enemies=this.map.enemies.map(template=>({...template, awake:0, alerted:false, hearing:0, angle:-PI/2,
+      home:{x:template.x,y:template.y},patrolStep:0,patrolAt:this.t,lastSeen:-100,
+      next:0, cds:{}, ward:0, disrupted:0, anchor:null, anchorIntent:0, path:null,
+      ...(legacy&&template.reinforcement&&(template.key?this.opened.has('lock'+template.room):this.explored.has(template.room))?{hp:0}:{}),
+      ...(realm.enemies?.[template.id] || {})}));
     this.loot=(realm.loot || []).map(item=>({...item,id:++this.uid,born:this.t-1}));
     this.projectiles=[];
     this.effects=[];
@@ -73,10 +97,10 @@ class Expedition {
     this.inputs.clear();
     this.dragClaim=new Map();
     this.heroes=HEROES.map((hero,kind)=>{
-      const offset=[[-33,-29],[33,-29],[-33,29],[33,29]][kind];
+      const offset=SPAWN_OFFSETS[kind];
       return {kind,x:this.spawn.x+offset[0],y:this.spawn.y+offset[1],radius:15,hp:hero.hp,maxHp:hero.hp, angle:PI/2,
-        upgrades:this.data.upgrades[kind],owner:null,leader:null,offset:FORMATION[kind],followAt:0,followLocked:false,manualOffset:false,
-        status:'up',until:0,lastHurt:-100,guard:0,global:0,cds:[0,0,0],channel:null,pending:[],revive:0,path:null};
+        upgrades:this.data.upgrades[kind],owner:null,leader:null,offset:null,followAt:0,followLocked:false,holding:false,holdOwner:null,
+        status:'up',until:0,lastHurt:-100,guard:0,global:0,cds:[0,0,0],channel:null,pending:[],revive:0,path:null,fixtureContacts:new Set()};
     });
     this.syncSeats();
     this.updateGates();
@@ -88,7 +112,7 @@ class Expedition {
       if (this.online.has(player)) {
         const hero=this.heroes[kind];
         if (hero) {
-          hero.owner=player; hero.leader=null; hero.holding=false;
+          hero.owner=player; hero.leader=null; hero.holding=false; hero.holdOwner=null;
         }
       }
     }
@@ -121,30 +145,36 @@ class Expedition {
     for (const gate of this.map.gates) gate.open=this.enemies[gate.guardian].hp<=0;
   }
 
-  pointWalkable(x,y,enemy=false) {
-    if (!this.map.floor(Math.floor(x/TILE),Math.floor(y/TILE))) return false;
-    for (const g of this.map.gates) if (!g.open && x>=g.x && x<g.x+g.w && y>=g.y && y<g.y+g.h) return false;
+  pointWalkable(x,y,enemy=false,ignoreDoor) {
+    if (!realmPoint(this.map,x,y,null,this.opened,ignoreDoor)) return false;
     if (enemy) {
       for (const b of this.barriers) if (b.hp>0 && segmentDistance({x,y},b.a,b.b)<13) return false;
     }
     return true;
   }
 
-  walkable(x,y,r=0,enemy=false) {
-    return this.pointWalkable(x,y,enemy) && (r===0 || (
+  walkable(x,y,r=0,enemy=false,props=false) {
+    return this.pointWalkable(x,y,enemy) && (!props || !this.props.some(p=>this.propBlocks(p,x,y,r))) && (r===0 || (
       this.pointWalkable(x-r,y-r,enemy) && this.pointWalkable(x+r,y-r,enemy) &&
       this.pointWalkable(x-r,y+r,enemy) && this.pointWalkable(x+r,y+r,enemy)));
   }
 
-  clear(a,b,enemy=false, radius=0) {
-    return traceLine(a,b,(x,y)=>this.walkable(x,y,radius,enemy)).clear;
+  clear(a,b,enemy=false, radius=0,props=false) {
+    return traceLine(a,b,(x,y)=>this.walkable(x,y,radius,enemy,props)).clear;
+  }
+
+  propBlocks(prop,x,y,radius) {
+    const shape=FIXTURE[prop.type];
+    return shape.solid && (!shape.hp||prop.hp>0) && Math.hypot(x-prop.x,y-prop.y)<shape.radius+radius*0.73;
   }
 
   move(unit,x,y,enemy=false) {
     const before={x:unit.x,y:unit.y};
     const r=Math.min(unit.radius || 14,enemy ? 33 : 20);
-    if (this.walkable(unit.x+x,unit.y,r,enemy)) unit.x+=x;
-    if (this.walkable(unit.x,unit.y+y,r,enemy)) unit.y+=y;
+    const pass=(x,y)=>this.walkable(x,y,r,enemy) && !this.props.some(p=>
+      this.propBlocks(p,x,y,r) && Math.hypot(x-p.x,y-p.y)<distance(unit,p));
+    if (pass(unit.x+x,unit.y)) unit.x+=x;
+    if (pass(unit.x,unit.y+y)) unit.y+=y;
     return distance(unit,before)>0.01;
   }
 
@@ -152,7 +182,7 @@ class Expedition {
     const r=Math.min(unit.radius || 14, enemy ? 32 : 15);
     const direct=distance(unit,target);
     if (direct<6) return null;
-    if (direct<650 && this.clear(unit,target,enemy,r*0.8)) {
+    if (direct<650 && this.clear(unit,target,enemy,r*0.8,true)) {
       unit.path=null;
       return target;
     }
@@ -166,16 +196,16 @@ class Expedition {
   }
 
   follow(hero, force=false) {
+    if (hero.holding) return;
     const humans=this.heroes.filter(h=>h.owner && h.status==='up');
     if (!humans.length) return;
     const nearest=humans.reduce((a,b)=>distance(hero,a)<distance(hero,b)?a:b);
     let leader=this.heroes[hero.leader];
     if (!leader || !leader.owner || leader.status!=='up') {
-      hero.leader=nearest.kind; hero.followLocked=false; hero.manualOffset=false; hero.followAt=0;
-      hero.offset=FORMATION[hero.kind]; hero.holding=false;
+      hero.leader=nearest.kind; hero.followLocked=false; hero.followAt=0;hero.offset=null;
       return;
     }
-    if (hero.holding || nearest===leader || distance(hero,nearest)>94) {
+    if (nearest===leader || distance(hero,nearest)>94) {
       hero.followAt=0;
       if (humans.every(a=>a===leader || distance(a,leader)>190)) hero.followLocked=false;
       return;
@@ -183,7 +213,7 @@ class Expedition {
     if (!force && !hero.followLocked && distance(hero,nearest)+22<distance(hero,leader)) {
       if (!hero.followAt) hero.followAt=this.t+0.86;
       if (this.t>=hero.followAt) {
-        hero.leader=nearest.kind; hero.followLocked=true; hero.manualOffset=false; hero.offset=FORMATION[hero.kind]; hero.followAt=0;
+        hero.leader=nearest.kind; hero.followLocked=true; hero.offset=null; hero.followAt=0;
       }
     }
   }
@@ -193,10 +223,11 @@ class Expedition {
     if (!old || !other || other.owner || other.status!=='up' || Object.values(this.seats).includes(other.kind)) return false;
     this.stopChannel(old);
     this.inputs.delete(player);
-    old.owner=null; old.leader=other.kind; old.holding=false; old.followLocked=true; old.manualOffset=true;
-    old.offset={x:clamp(old.x-other.x,-PARTY_LIMIT,PARTY_LIMIT),y:clamp(old.y-other.y,-PARTY_LIMIT,PARTY_LIMIT)};
+    const remote=!keepPoint && (distance(old,other)>PARTY_LIMIT*1.18||!this.clear(old,other));
+    old.owner=null; old.leader=other.kind; old.holding=remote; old.holdOwner=remote?player:null;old.followLocked=true;
+    old.offset=keepPoint?formationOffset(old,other):null;
     this.seats[player]=other.kind;
-    other.owner=player; other.leader=null; other.holding=false;
+    other.owner=player; other.leader=null; other.holding=false; other.holdOwner=null;
     if (keepPoint) this.dragClaim.set(player,{kind:other.kind,promoted:true,target:keepPoint,expires:this.t+1.2});
     else this.dragClaim.delete(player);
     this.event('switch',other.x,other.y,{player,hero:other.kind});
@@ -226,21 +257,28 @@ class Expedition {
     }
     if (this.scene!=='play') return;
     if (msg.type==='switch') {
-      const pick=this.heroes.filter(h=>!h.owner && h.status==='up' && !Object.values(this.seats).includes(h.kind) && distance(h,hero)<PARTY_LIMIT*1.3);
-      const other=Number.isInteger(msg.hero) ? pick.find(h=>h.kind===msg.hero) : pick.sort((a,b)=>distance(hero,a)-distance(hero,b))[0];
-      if (other && this.clear(hero,other)) this.setSeat(player,other);
+      const pick=this.heroes.filter(h=>!h.owner && h.status==='up' && !Object.values(this.seats).includes(h.kind));
+      const order=[1,2,3].map(offset=>(hero.kind+offset)%4);
+      const other=pick.find(h=>h.kind===(Number.isInteger(msg.hero)?msg.hero:order.find(kind=>pick.some(c=>c.kind===kind))));
+      if (other) this.setSeat(player,other);
       return;
     }
     if (hero.status!=='up') return;
     if (msg.type==='rally' || msg.type==='holdParty') {
-      for (const companion of this.heroes.filter(h=>!h.owner && h.leader===hero.kind)) {
+      for (const companion of this.heroes.filter(h=>!h.owner && (h.leader===hero.kind||msg.type==='rally'&&h.holdOwner===player))) {
         companion.holding=msg.type==='holdParty';
-        if (!companion.holding) { companion.offset=FORMATION[companion.kind]; companion.manualOffset=false; }
+        companion.holdOwner=companion.holding?player:null;
+        if (!companion.holding) { companion.leader=hero.kind;companion.offset=null; }
       }
       this.event('command',hero.x,hero.y,{player,text:msg.type==='rally'?'Followers rallied':'Followers holding'});
       return;
     }
     if (msg.type==='drag' || msg.type==='dragEnd') { this.positionCompanion(player,hero,msg); return; }
+    if (msg.type==='touchProp') {
+      const prop=Number.isInteger(msg.prop)?this.props[msg.prop]:null;
+      if (prop&&distance(hero,prop)<=INTERACT_RANGE&&this.clear(hero,prop)) this.touchProp(prop,hero);
+      return;
+    }
     if (msg.type==='interact') { this.interact(player,hero,msg); return; }
     if (msg.type==='buy' || msg.type==='upgrade') { this.purchase(player,hero,msg); return; }
     if (msg.type==='aim' || msg.type==='end') {
@@ -265,7 +303,7 @@ class Expedition {
     if (msg.type==='dragEnd') {
       if (claim && !claim.promoted) {
         const target=this.heroes[claim.kind];
-        target.offset={x:target.x-hero.x,y:target.y-hero.y}; target.manualOffset=true;
+        target.offset=formationOffset(target,hero);
       }
       this.dragClaim.delete(player);
       return;
@@ -292,18 +330,34 @@ class Expedition {
       if (!state.overAt) state.overAt=this.t+0.16;
       if (this.t>=state.overAt && this.setSeat(player,target,{x:msg.x,y:msg.y})) return;
     } else state.overAt=0;
-    target.leader=hero.kind; target.followLocked=true; target.holding=false;
+    target.leader=hero.kind; target.followLocked=true; target.holding=false; target.holdOwner=null;
     this.dragClaim.set(player,state);
   }
 
-  nearestObject(hero,reach=85) {
-    return this.map.objects.filter(o=>!this.opened.has(o.id) && distance(hero,o)<reach && this.clear(hero,o))
+  canInteract(hero,obj) {
+    const point=interactionPoint(this.map,obj,hero);
+    return !this.opened.has(obj.id) && distance(hero,point)<=INTERACT_RANGE &&
+      traceLine(hero,point,(x,y)=>this.pointWalkable(x,y,false,obj.type==='door'?obj.id:undefined)).clear;
+  }
+
+  nearestObject(hero) {
+    return this.map.objects.filter(o=>this.canInteract(hero,o))
       .sort((a,b)=>distance(hero,a)-distance(hero,b))[0];
   }
 
   interact(player,hero,msg) {
     const obj=typeof msg.id==='string' ? this.map.objects.find(o=>o.id===msg.id) : this.nearestObject(hero);
-    if (!obj || !VALID_MODES.has(obj.type) || distance(hero,obj)>90 || !this.clear(hero,obj) || this.opened.has(obj.id)) return;
+    if (!obj || !VALID_MODES.has(obj.type) || !this.canInteract(hero,obj)) return;
+    if (obj.type==='door') {
+      if (!this.keys.delete(obj.key)) {
+        this.event('command',obj.x,obj.y,{player,text:'Locked. The nearby keykeeper has the iron key.'});
+        return;
+      }
+      this.opened.add(obj.id);
+      this.effect('burst',obj,{radius:63,color:'#e7bc76'},0.44);
+      this.event('chest',obj.x,obj.y);
+      return;
+    }
     if (obj.type==='checkpoint') { this.checkpoint(obj); return; }
     if (obj.type==='shop') { this.shops.set(player,obj.id); this.stopChannel(hero); return; }
     if (obj.type==='chest') {
@@ -346,13 +400,15 @@ class Expedition {
 
   purchase(player,hero,msg) {
     const shop=this.map.objects.find(o=>o.id===this.shops.get(player) && o.type==='shop');
-    if (!shop || distance(hero,shop)>108) return;
+    if (!shop || distance(hero,shop)>INTERACT_RANGE+20) return;
     if (msg.type==='buy') {
       if (!Number.isInteger(msg.material) || msg.material<0 || msg.material>=5) return;
-      const cost=8+this.map.dungeon*2;
+      const quantity=msg.quantity??3;
+      if (!Number.isInteger(quantity)||quantity<1||quantity>99) return;
+      const cost=exchangePrice(quantity,this.map.dungeon);
       if (this.data.coins<cost) { this.event('command',hero.x,hero.y,{player,text:'The party needs '+cost+' coins.'}); return; }
       this.data.coins-=cost;
-      this.data.materials[msg.material]+=3;
+      this.data.materials[msg.material]+=quantity;
     } else {
       if (!Number.isInteger(msg.hero) || !Number.isInteger(msg.slot) || msg.slot<0 || msg.slot>2 || !this.heroes[msg.hero]) return;
       const upgrades=this.data.upgrades[msg.hero];
@@ -377,8 +433,13 @@ class Expedition {
       if (e.hp<=0) enemies[e.id]={hp:0};
       else if (Math.round(e.hp)!==base.hp || Math.hypot(e.x-base.x,e.y-base.y)>2) enemies[e.id]={hp:Math.ceil(e.hp),x:Math.round(e.x),y:Math.round(e.y)};
     }
-    this.data.realms[this.map.progress]={enemies,opened:[...this.opened],discovered:[...this.discovered],
-      explored:[...this.explored],loot:this.loot.map(({x,y,kind,qty})=>({x:Math.round(x),y:Math.round(y),kind,qty}))};
+    const props={};
+    for (const p of this.props) {
+      const base=this.map.props[p.id];
+      if (p.hp!==base.hp||distance(p,base)>1) props[p.id]={x:Math.round(p.x),y:Math.round(p.y),hp:p.hp,angle:p.angle};
+    }
+    this.data.realms[this.map.progress]={version:2,enemies,props,keys:[...this.keys],opened:[...this.opened],discovered:[...this.discovered],
+      explored:[...this.explored],loot:this.loot.map(({x,y,kind,qty,key})=>({x:Math.round(x),y:Math.round(y),kind,qty,key}))};
   }
 
   save() {
@@ -392,8 +453,8 @@ class Expedition {
     this.discovered.add(obj.id);
     for (const hero of this.heroes) {
       if (hero.status!=='up') {
-        const offset=FORMATION[hero.kind];
-        hero.x=obj.x+offset[0]*0.4; hero.y=obj.y+offset[1]*0.4;
+        const offset=SPAWN_OFFSETS[hero.kind];
+        hero.x=obj.x+offset[0]; hero.y=obj.y+offset[1];
         hero.status='up'; hero.revive=0; hero.pending=[]; hero.hp=hero.maxHp*0.75;
       }
     }
@@ -478,9 +539,10 @@ class Expedition {
   channelTick(hero) {
     const active=hero.channel;
     if (!active) return;
-    if (this.t>=active.until || hero.status!=='up') { this.stopChannel(hero); return; }
+    if (!Number.isFinite(active.until) || this.t>=active.until || hero.status!=='up') { this.stopChannel(hero); return; }
     if (this.t+0.0001<active.tick) return;
     const skill=skillStats(hero,active.slot);
+    if (!skill.duration || !skill.interval) { this.stopChannel(hero); return; }
     active.tick=this.t+skill.interval/(this.blessed(hero)&&skill.mode!=='chant'?1.36:1);
     if (skill.mode==='chant') {
       for (const member of this.heroes) if (member.status==='up' && distance(member,hero)<skill.range && this.clear(member,hero)) {
@@ -503,6 +565,16 @@ class Expedition {
     const hurt=(enemy,m=1)=>this.hitEnemy(enemy,power*m*scale,hero);
     const sameSide=(e,r=range)=>distance(e,hero)<r+e.radius && this.clear(hero,e);
     const show=(kind,data={},time)=>this.effect(kind,hero,{angle:aim.angle,color,tier,...data},time);
+    const arc=(target,spread)=>
+      sameSide(target) && Math.abs(angleDifference(bearing(hero,target),aim.angle))<spread;
+    const line=target=>sameSide(target) &&
+      segmentDistance(target,hero,end)<width+target.radius && Math.cos(angleDifference(bearing(hero,target),aim.angle))>0;
+    const square=target=>{
+      const dx=target.x-hero.x,dy=target.y-hero.y;
+      const forward=dx*Math.cos(aim.angle)+dy*Math.sin(aim.angle);
+      const side=-dx*Math.sin(aim.angle)+dy*Math.cos(aim.angle);
+      return forward>=-target.radius && forward<range+target.radius && Math.abs(side)<range/2+target.radius && this.clear(hero,target);
+    };
     if (mode==='guard') {
       hero.guard=this.t+1.02+tier*0.22;
       for (const other of this.heroes) if (distance(hero,other)<range) {
@@ -514,6 +586,7 @@ class Expedition {
         this.knock(enemy,hero,43+10*tier);
         if (tier>=2) enemy.disrupted=this.t+1.4;
       }
+      this.hitProps(hero,power*scale,sameSide);
       show('bubble',{radius:range},0.58);
       show('arc',{radius:range,spread:1.25},0.32);
       return;
@@ -556,37 +629,68 @@ class Expedition {
       return;
     }
     if (mode==='line' || mode==='beam') {
-      for (const enemy of this.enemies) if (enemy.hp>0 && sameSide(enemy) &&
-          segmentDistance(enemy,hero,end)<width+enemy.radius && Math.cos(angleDifference(bearing(hero,enemy),aim.angle))>0) hurt(enemy);
+      for (const enemy of this.enemies) if (enemy.hp>0 && line(enemy)) hurt(enemy);
+      this.hitProps(hero,power*scale,line);
       show(mode,{x2:end.x,y2:end.y,width},mode==='beam'?0.27:0.24);
       return;
     }
     if (mode==='sweep') {
       const spread=0.92+tier*0.21;
-      for (const enemy of this.enemies) if (enemy.hp>0 && sameSide(enemy) && Math.abs(angleDifference(bearing(hero,enemy),aim.angle))<spread) {
+      for (const enemy of this.enemies) if (enemy.hp>0 && arc(enemy,spread)) {
         hurt(enemy); this.knock(enemy,hero,27+tier*15);
       }
+      this.hitProps(hero,power*scale,p=>arc(p,spread));
       show('arc',{radius:range,spread},0.32);
       return;
     }
     if (mode==='square') {
       for (const enemy of this.enemies) {
-        const dx=enemy.x-hero.x, dy=enemy.y-hero.y;
-        const forward=dx*Math.cos(aim.angle)+dy*Math.sin(aim.angle);
-        const side=-dx*Math.sin(aim.angle)+dy*Math.cos(aim.angle);
-        if (enemy.hp>0 && forward>=-enemy.radius && forward<range+enemy.radius && Math.abs(side)<range/2+enemy.radius && this.clear(hero,enemy)) {
+        if (enemy.hp>0 && square(enemy)) {
           hurt(enemy);
           if (tier) this.knock(enemy,hero,30+tier*10);
         }
       }
+      this.hitProps(hero,power*scale*1.25,square);
       show('square',{radius:range},0.44);
       if (tier>=2) this.fields.push({id:++this.uid,kind:'echo',...polar(hero,aim.angle,range),radius:range*0.70,tier,color,
         next:this.t+0.28,until:this.t+0.31,interval:1,hero:hero.kind,power:power*scale*0.70});
     }
   }
 
+  hitProps(source,power,inside) {
+    for (const prop of this.props) {
+      const shape=FIXTURE[prop.type];
+      if (shape.hp && prop.hp<=0 || !inside({...prop,radius:shape.radius})) continue;
+      this.touchProp(prop,source,power);
+    }
+  }
+
+  touchProp(prop,source,power=0) {
+    const shape=FIXTURE[prop.type];
+    if (!shape || shape.hp && prop.hp<=0 || !power&&prop.motion>this.t) return;
+    prop.motion=this.t+(power?0.67:0.44);
+    if (shape.hp) {
+      if (power) prop.hp=Math.max(0,prop.hp-Math.round(power));
+      if (prop.hp<=0) {
+        this.effect('burst',prop,{radius:shape.radius*2.1,color:'#cc9d6f'},0.52);
+        this.event('break',prop.x,prop.y);
+        return;
+      }
+      const angle=bearing(source,prop);
+      const destination=polar(prop,angle,power?Math.min(66,22+power*0.88):16);
+      const spot=traceLine(prop,destination,(x,y)=>this.walkable(x,y,shape.radius*0.7)&&!this.props.some(other=>
+        other!==prop&&this.propBlocks(other,x,y,shape.radius))).point;
+      prop.x=spot.x; prop.y=spot.y;
+      prop.angle+=power?0.22:0.10;
+    }
+    if (prop.type==='pool'||prop.type==='fountain') {
+      this.effect('ripple',prop,{radius:shape.radius+12,color:'#81dae7'},0.58);
+    }
+    this.event('prop',prop.x,prop.y,{water:prop.type==='pool'||prop.type==='fountain'});
+  }
+
   noise(source,range) {
-    if (this.heroes.every(h=>h.status!=='up' || distance(h,source)>550)) return;
+    if (this.heroes.every(h=>!h.owner || distance(h,source)>555)) return;
     for (const e of this.enemies) if (e.hp>0 && distance(e,source)<range && this.clear(e,source)) {
       e.hearing=this.t+2;
     }
@@ -609,6 +713,9 @@ class Expedition {
     this.data.stats.kills++;
     this.data.xp+=Math.round(([0,5,12,21,118,230][enemy.rank]+this.map.dungeon*2)*(1+Math.min(0.65,(this.chain-1)*0.032)));
     this.drop(enemy,[0,4,10,17,39,67][enemy.rank]+this.map.dungeon, [0,1,2,4,7,12][enemy.rank]);
+    if (enemy.key && !this.opened.has('lock'+enemy.room) && !this.keys.has(enemy.key)) {
+      this.loot.push({x:enemy.x,y:enemy.y,id:++this.uid,kind:-2,key:enemy.key,qty:1,born:this.t});
+    }
     this.effect('burst',enemy,{radius:enemy.radius*2.9,color:enemy.eyes,tier:enemy.rank>=4?2:0},0.62);
     if (enemy.rank>=4) {
       this.updateGates();
@@ -725,14 +832,12 @@ class Expedition {
     this.follow(hero);
     const leader=this.heroes[hero.leader];
     if (!leader) return;
-    if (hero.holding && distance(hero,leader)>PARTY_LIMIT) hero.holding=false;
     const hold=this.inputs.get(leader.owner);
     const formationHold=hero.holding || hold?.hold && hold.expire>=this.t;
-    const offset=Array.isArray(hero.offset)?{x:hero.offset[0],y:hero.offset[1]}:hero.offset;
-    const ideal={x:leader.x+offset.x,y:leader.y+offset.y};
-    const fallback=polar(leader,bearing(leader,hero),54+hero.kind*18);
-    const dest=this.walkable(ideal.x,ideal.y,15) && this.clear(leader,ideal) ? ideal :
-      this.walkable(fallback.x,fallback.y,15) && this.clear(leader,fallback) ? fallback : leader;
+    const ideal=formationGoal(hero,leader);
+    const flank=polar(leader,leader.angle+PI,48+hero.kind*19);
+    const dest=this.walkable(ideal.x,ideal.y,15,false,true) && this.clear(leader,ideal) ? ideal :
+      this.walkable(flank.x,flank.y,15,false,true) && this.clear(leader,flank) ? flank : leader;
     let followed=false;
     if (!formationHold && distance(hero,dest)>24) {
       const point=this.course(hero,dest);
@@ -773,21 +878,38 @@ class Expedition {
   enemyBehavior(enemy,dt) {
     if (enemy.hp<=0) return;
     const near=this.heroes.filter(h=>h.status==='up' && distance(h,enemy)<555);
-    if (!near.length) {enemy.awake=0; enemy.wind=null; return;}
+    const visible=this.heroes.some(h=>h.owner&&distance(h,enemy)<555);
+    if (!visible) {
+      if (enemy.awake||enemy.alerted||enemy.wind||enemy.hearing) {
+        enemy.awake=0;enemy.alerted=false;enemy.wind=null;enemy.hearing=0;enemy.lastSeen=-100;enemy.path=null;enemy.anchor=null;
+      }
+      return;
+    }
     enemy.awake=1;
+    if (!near.length) {this.patrolEnemy(enemy,dt);return;}
     const seen=near.filter(h=>distance(h,enemy)<(enemy.rank>=4?414:292) && this.clear(enemy,h));
+    if (seen.length) enemy.lastSeen=this.t;
     if (!enemy.alerted && (seen.length || enemy.hearing>this.t)) {
       enemy.alerted=true; enemy.next=this.t+(enemy.rank===5?0.9:0.45)+Math.random()*0.25;
       this.event(enemy.rank===5?'boss':'alert',enemy.x,enemy.y);
     }
-    if (!enemy.alerted) return;
+    if (!enemy.alerted || (!enemy.wind&&!seen.length&&enemy.hearing<=this.t&&this.t-enemy.lastSeen>3.2)) {
+      enemy.alerted=false;
+      this.patrolEnemy(enemy,dt);
+      return;
+    }
     if (enemy.wind) {
       if (this.t>=enemy.wind.until) this.enemyStrike(enemy);
       return;
     }
     const choices=seen.length?seen:near;
-    choices.sort((a,b)=>distance(a,enemy)-distance(b,enemy));
+    choices.sort((a,b)=>distance(a,enemy)-(a.owner?60:0)-distance(b,enemy)+(b.owner?60:0));
     const target=choices[0], d=distance(enemy,target);
+    if (enemy.watch&&distance(target,enemy.watch)>405 && distance(enemy,enemy.home)>92) {
+      const back=this.course(enemy,enemy.home,true);
+      if (back) this.advance(enemy,back,enemy.speed*0.82,dt,true);
+      return;
+    }
     const shield=this.heroes.find(h=>h.kind===2 && h.channel?.slot===1 && h.status==='up' && distance(h,enemy)<skillStats(h,1).range);
     const speed=enemy.speed*(shield?1-Math.min(0.68,skillStats(shield,1).power*1.12):1);
     if (enemy.rank===5 && this.bossRecharge(enemy,dt,speed)) return;
@@ -821,6 +943,25 @@ class Expedition {
     }
     const point=this.course(enemy,target,true);
     if (point) this.advance(enemy,point,speed,dt,true);
+  }
+
+  patrolEnemy(enemy,dt) {
+    if (enemy.rank>=4 || this.t<enemy.patrolAt) return;
+    const step=enemy.patrolStep++;
+    const angle=(enemy.id%4)*PI/2;
+    const stride=enemy.key?37:enemy.reinforcement?65:54+(enemy.id%3)*18;
+    const direction=(step%6===0||step%6===5)?0:angle+(step%4)*PI/2;
+    const goal=direction===0&&(step%6===0||step%6===5)?enemy.home:polar(enemy.home,direction,stride);
+    if (!this.walkable(goal.x,goal.y,Math.min(22,enemy.radius),true,true)) {
+      enemy.patrolAt=this.t+0.30;
+      return;
+    }
+    enemy.patrolStep--;
+    const path=this.course(enemy,goal,true);
+    if (!path || !this.advance(enemy,path,enemy.speed*0.53,dt,true)) {
+      enemy.patrolStep++;
+      enemy.patrolAt=this.t+0.22+(enemy.id%4)*0.19;
+    }
   }
 
   bossRecharge(enemy,dt,speed) {
@@ -862,6 +1003,7 @@ class Expedition {
     const damage=enemy.damage*attack.power;
     const area=(position,r)=> {
       for (const h of this.heroes) if (distance(h,position)<r+h.radius && this.clear(position,h)) this.queueDamage(h,enemy,damage);
+      this.hitProps(enemy,damage,p=>distance(p,position)<r+p.radius&&this.clear(position,p));
       this.effect('danger',position,{radius:r,color,tier:enemy.rank>=4?1:0},0.40);
     };
     this.event('enemy',enemy.x,enemy.y);
@@ -888,6 +1030,8 @@ class Expedition {
       this.effect('arc',enemy,{angle:wind.angle,spread:attack.angle,radius:attack.range,color},0.32);
       for (const h of this.heroes) if (distance(enemy,h)<attack.range+h.radius && this.clear(enemy,h,true) &&
         Math.abs(angleDifference(bearing(enemy,h),wind.angle))<attack.angle) this.queueDamage(h,enemy,damage);
+      this.hitProps(enemy,damage,p=>distance(enemy,p)<attack.range+p.radius && this.clear(enemy,p,true) &&
+        Math.abs(angleDifference(bearing(enemy,p),wind.angle))<attack.angle);
       if (attack.dash) {
         const end=traceLine(enemy,polar(enemy,wind.angle,attack.dash),(x,y)=>this.walkable(x,y,Math.min(enemy.radius,30),true)).point;
         this.move(enemy,end.x-enemy.x,end.y-enemy.y,true);
@@ -919,6 +1063,7 @@ class Expedition {
       if (p.type==='fireball') {
         if (done || !ray.clear) {
           for (const e of this.enemies) if (e.hp>0 && distance(e,p)<p.radius+e.radius && this.clear(p,e)) this.hitEnemy(e,p.damage,this.heroes[p.hero]);
+          this.hitProps(from,p.damage,prop=>distance(prop,p)<p.radius+prop.radius&&this.clear(p,prop));
           this.effect('burst',p,{radius:p.radius,color:p.color,tier:p.tier},0.64);
           if (p.tier>=1) this.fields.push({id:++this.uid,kind:'ember',x:p.x,y:p.y,radius:p.radius*0.72,until:this.t+0.85+p.tier*0.45,
             next:this.t+0.38,interval:0.42,hero:p.hero,power:p.damage*0.32,color:p.color,tier:p.tier});
@@ -929,6 +1074,8 @@ class Expedition {
       if (p.enemy) {
         if (this.heroes.some(h=>h.kind===0 && h.status==='up' && h.guard>this.t && distance(h,p)<skillStats(h,1).range)) continue;
         const target=this.heroes.find(h=>h.status==='up' && segmentDistance(h,from,p)<h.radius+p.radius);
+        const furniture=this.projectileFixture(p,from,target);
+        if (furniture) {this.touchProp(furniture,from,p.damage);continue;}
         if (target) { this.queueDamage(target,this.enemies[p.source],p.damage); continue; }
         if (!ray.clear) {
           const b=this.barriers.find(b=>b.hp>0 && segmentDistance(p,b.a,b.b)<20);
@@ -937,8 +1084,10 @@ class Expedition {
         }
       } else {
         const targets=this.enemies.filter(e=>e.hp>0 && segmentDistance(e,from,p)<e.radius+p.radius && this.clear(from,e));
+        targets.sort((a,b)=>distance(a,from)-distance(b,from));
+        const furniture=this.projectileFixture(p,from,targets[0]);
+        if (furniture) {this.touchProp(furniture,from,p.damage);continue;}
         if (targets.length) {
-          targets.sort((a,b)=>distance(a,from)-distance(b,from));
           this.hitEnemy(targets[0],p.damage,this.heroes[p.hero]); continue;
         }
         if (!ray.clear) continue;
@@ -946,6 +1095,13 @@ class Expedition {
       active.push(p);
     }
     this.projectiles=active;
+  }
+
+  projectileFixture(projectile,from,target) {
+    const max=target?distance(target,from):Infinity;
+    return this.props.filter(v=>v.hp>0&&distance(from,v)<max&&this.clear(from,v)&&
+      segmentDistance(v,from,projectile)<FIXTURE[v.type].radius+projectile.radius)
+      .sort((a,b)=>distance(from,a)-distance(from,b))[0];
   }
 
   updateFields() {
@@ -960,6 +1116,7 @@ class Expedition {
         for (const e of this.enemies) if (e.hp>0 && distance(e,field)<field.radius+e.radius && this.clear(field,e)) {
           this.hitEnemy(e,field.power,this.heroes[field.hero]);
         }
+        this.hitProps(this.heroes[field.hero],field.power,p=>distance(p,field)<field.radius+p.radius&&this.clear(field,p));
         this.effect(field.kind==='hail'?'hail':'burst',field,{radius:field.radius,color:field.color,tier:field.tier},0.31);
       }
     }
@@ -983,8 +1140,13 @@ class Expedition {
     this.barriers=this.barriers.filter(b=>b.until>this.t && b.hp>0);
     this.loot=this.loot.filter(drop=>{
       if (this.t-drop.born<0.35) return true;
-      const picker=this.heroes.find(h=>h.status==='up' && distance(h,drop)<31);
+      const picker=this.heroes.find(h=>h.status==='up' && distance(h,drop)<(drop.kind===-2?50:31) && this.clear(h,drop));
       if (!picker) return true;
+      if (drop.kind===-2) {
+        this.keys.add(drop.key);
+        this.event('key',drop.x,drop.y,{text:'Iron key collected'});
+        return false;
+      }
       if (drop.kind===-1) this.data.coins+=drop.qty;
       else this.data.materials[drop.kind]+=drop.qty;
       this.event('loot',drop.x,drop.y,{coin:drop.kind===-1});
@@ -996,7 +1158,17 @@ class Expedition {
     for (const [id,objId] of this.shops) {
       const obj=this.map.objects.find(o=>o.id===objId);
       const hero=this.hero(id);
-      if (!hero || hero.status!=='up' || distance(hero,obj)>108) this.shops.delete(id);
+      if (!hero || hero.status!=='up' || distance(hero,obj)>INTERACT_RANGE+20) this.shops.delete(id);
+    }
+    for (const hero of this.heroes) if (hero.status==='up'&&hero.walk>this.t) {
+      const touching=new Set();
+      for (const prop of this.props) {
+        const fixture=FIXTURE[prop.type];
+        if (fixture.hp&&prop.hp<=0 || distance(hero,prop)>fixture.radius+16 || !this.clear(hero,prop)) continue;
+        touching.add(prop.id);
+        if (!hero.fixtureContacts.has(prop.id)) this.touchProp(prop,hero);
+      }
+      hero.fixtureContacts=touching;
     }
   }
 
@@ -1023,16 +1195,20 @@ class Expedition {
       enemies:select(this.enemies.filter(e=>e.hp>0),88).map(({id,x,y,hp,awake,alerted,angle,walk,wind,ward,disrupted,anchor,recharges})=>(
         {id,x:r(x),y:r(y),hp:r(hp),awake,alerted,angle:r(angle),walk,wind,ward,disrupted,anchor:anchor?.kind,recharges})),
       projectiles:select(this.projectiles,48).map(({id,x,y,enemy,angle,type,tier,color})=>({id,x:r(x),y:r(y),enemy,angle:r(angle),type,tier,color})),
-      effects:select(this.effects,40), fields:select(this.fields,20), barriers:select(this.barriers,12),loot:select(this.loot,110),
+      effects:select(this.effects,40), fields:select(this.fields,20), barriers:select(this.barriers,12),
+      loot:[...select(this.loot.filter(drop=>drop.kind!==-2),110),...this.loot.filter(drop=>drop.kind===-2&&visible(drop))],
       events:this.events.slice(-34), seats:this.seats, shops:Object.fromEntries(this.shops), opened:[...this.opened],discovered:[...this.discovered],
-      explored:[...this.explored], gates:this.map.gates.map(g=>g.open), drag:[...this.dragClaim].map(([id,c])=>[id,c.kind,c.promoted])
+      explored:[...this.explored], gates:this.map.gates.map(g=>g.open), keys:[...this.keys],
+      props:select(this.props,62).map(({id,x,y,hp,angle,motion})=>({id,x:r(x),y:r(y),hp,angle:r(angle),motion})),
+      drag:[...this.dragClaim].map(([id,c])=>[id,c.kind,c.promoted])
     };
   }
 
   transfer() {
     this.recordRealm();
     return {data:this.data,saved:this.saved,seats:this.seats,t:this.t,serial:this.serial,uid:this.uid,next:this.nextDungeon??null,
-      scene:this.scene,prompt:this.prompt,heroes:this.heroes.map(h=>({x:h.x,y:h.y,hp:h.hp,status:h.status,until:h.until})),map:[this.map.dungeon,this.map.level,this.spawn.id]};
+      scene:this.scene,prompt:this.prompt,heroes:this.heroes.map(h=>({x:h.x,y:h.y,hp:h.hp,status:h.status,until:h.until,
+        offset:h.offset,leader:h.leader,holding:h.holding,holdOwner:h.holdOwner})),map:[this.map.dungeon,this.map.level,this.spawn.id]};
   }
 
   static restore(packet,hooks) {
@@ -1094,7 +1270,7 @@ function findPath(world,a,b,enemy,radius) {
     if (current.x===targetX && current.y===targetY) break;
     for (const [dx,dy] of dirs) {
       const x=current.x+dx,y=current.y+dy,f=key(x,y), next=center(x,y);
-      if (!tiles.floor(x,y) || costs.has(f) && costs.get(f)<=current.cost+1 || !world.walkable(next.x,next.y,radius,enemy)) continue;
+      if (!tiles.floor(x,y) || costs.has(f) && costs.get(f)<=current.cost+1 || !world.walkable(next.x,next.y,radius,enemy,true)) continue;
       const cost=current.cost+1;
       costs.set(f,cost);
       open.push({x,y,score:cost+1.04*dist(x,y),cost,parent:current});

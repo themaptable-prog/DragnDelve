@@ -26,6 +26,7 @@ let game=null, current=null, map=null, modal=null, lobby=null, mode='home', netw
 let saveKey='solo', session=null, localPlayer='solo', mapKey='', bannerUntil=0, toastUntil=0, partyUntil=0;
 let lastEvent=0, sceneKey='', localHero=0, resumePrepped=null, initialRequest=false, lastFrame=performance.now();
 let shopTab=0, shopQuote=null, shopKey='', worldPick=0, worldKey='', worldActive=0, worldTransition=false, armedSlot=null;
+let miniVisible=false, menuBack=null;
 const choicesByPlayer=new Map();
 const playerRates=new Map();
 let nextSnapshot=0, nextHud=0, nextPing=0, nextFocusTry=0, lastProjection=0;
@@ -40,6 +41,15 @@ const input=new DelveInput($('dungeon'),view,{
   party:()=>showParty(),
   full:()=>fullScreen(true),
   escape:()=>escapeGame(),
+  select:(open,kind)=>{
+    const picker=$('heroPick');
+    picker.hidden=!open;
+    if (open) for (const label of picker.children) {
+      const i=+label.dataset.direction,member=current?.heroes[i];
+      label.classList.toggle('selected',i===kind);
+      label.classList.toggle('unavailable',!member||member.kind===localHero||member.owner||member.status!=='up'||Object.values(current.seats).includes(i));
+    }
+  },
   arm:(enabled,slot=2)=>{
     armedSlot=enabled?slot:null;
     if (!enabled) $('aimHint').hidden=true;
@@ -47,7 +57,7 @@ const input=new DelveInput($('dungeon'),view,{
 });
 
 const multiplayer=PlayLink.create({
-  mount:$('playlinkMount'),gameId:'dragndelve',gameVersion:'1.0.0',maxPlayers:4,minPlayers:1,
+  mount:$('playlinkMount'),gameId:'dragndelve',gameVersion:'1.1.0',maxPlayers:4,minPlayers:1,
   initialSettings:{difficulty:prefs.difficulty,resume:false},
   validateSettings:s=>!!s&&ALLOWED_DIFFICULTIES.includes(s.difficulty)&&typeof s.resume==='boolean',
   captureState:()=>game?.transfer(),
@@ -183,7 +193,7 @@ function hooks() {
 }
 function begin(save,seats,make=false) {
   current=null;map=null;mapKey='';sceneKey='';lastEvent=0;nextSnapshot=0;lastProjection=0;
-  input.reset(false);setModal(null,false);show('arena');
+  miniVisible=false;input.reset(false);setModal(null,false);show('arena');
   game=new Expedition(save,seats,hooks());
   if (make) game.checkpoint(game.spawn,true);
   if (save.complete) game.scene='win';
@@ -199,7 +209,7 @@ function startSolo(difficulty,hero,resume=false) {
 }
 function goHome() {
   input.reset(false);networked=false;session=null;game=null;current=null;map=null;mapKey='';sceneKey='';localPlayer='solo';
-  lastEvent=0;setModal(null,false);show('home');updateResume();
+  lastEvent=0;miniVisible=false;setModal(null,false);show('home');updateResume();
 }
 function show(next) {
   mode=next=== 'arena'?'arena':next==='world'?'world':'home';
@@ -250,7 +260,8 @@ function sendSnapshot(to) {
   const packet={kind:'snapshot',session,state};
   let bytes=new TextEncoder().encode(JSON.stringify(packet)).length;
   if (bytes>46500) {
-    state.effects=state.effects.slice(-17);state.events=state.events.slice(-20);state.loot=state.loot.slice(-54);
+    const keys=state.loot.filter(drop=>drop.kind===-2);
+    state.effects=state.effects.slice(-17);state.events=state.events.slice(-20);state.loot=[...state.loot.filter(drop=>drop.kind!==-2).slice(-54),...keys];
     bytes=new TextEncoder().encode(JSON.stringify(packet)).length;
   }
   if (bytes<=47500) multiplayer.send(packet,{to,replaceable:!to});
@@ -300,22 +311,38 @@ function adopt(state) {
   if (modal==='map') drawLocalMap();
 }
 
-function setModal(name,reset=true) {
+function setModal(name,reset=true,back=null) {
   const was=modal;
   if (reset&&(name!==was)) input.reset();
   if (was==='map'&&name!==was) {overlayTouches.clear();mapTap=0;}
   modal=name;
+  menuBack=back;
   if (was==='shop'&&name!==was) command({type:'unshop'});
   $('overlay').hidden=!name;
   if (name) renderPanel();
 }
 function toggleMap() {
-  if (modal==='map') {setModal(null);return true;}
-  if (current?.scene==='play'&&mode==='arena'&&!modal) {setModal('map');return true;}
+  if (modal==='map') {closeMap();return true;}
+  if (current?.scene==='play'&&mode==='arena'&&!modal) {
+    if (miniVisible) {miniVisible=false;drawMiniMap();setModal('map');}
+    else {miniVisible=true;drawMiniMap();}
+    return true;
+  }
   return false;
 }
+function closeMap() {
+  miniVisible=false;
+  setModal(null);
+  drawMiniMap();
+}
+function dismissPanel() {
+  if (modal==='map') {closeMap();return;}
+  if (menuBack) {setModal(menuBack);return;}
+  setModal(null);
+  if (mode==='arena') $('dungeon').focus({preventScroll:true});
+}
 function escapeGame() {
-  if (modal) { if (modal==='victory') leaveRun();else setModal(null);return; }
+  if (modal) { if (modal==='victory') leaveRun();else dismissPanel();return; }
   if (mode==='world'&&!worldTransition) show('home');
   else if (mode==='arena'&&current?.scene==='play') setModal('pause');
 }
@@ -377,13 +404,26 @@ function drawWorld(animate=false) {
 }
 
 function hpColor(hero) {return HEROES[hero.kind].color;}
+function levelDetails() {
+  const member=current.heroes[localHero]||current.heroes[0];
+  const room=map.rooms.reduce((a,b)=>Math.abs(a.y-member.y)<Math.abs(b.y-member.y)?a:b,map.rooms[0]);
+  return {room, dungeon:DUNGEONS[current.dungeon].name, level:map.name, stage:map.stages[room.stage-1]};
+}
+function drawMiniMap() {
+  const display=miniVisible&&current?.scene==='play'&&mode==='arena'&&modal!=='map';
+  $('miniMap').hidden=!display;
+  $('mapToggle').setAttribute('aria-label',display?'Open full map':'Show mini-map');
+  if (!display) return;
+  const {room,dungeon,level,stage}=levelDetails();
+  $('dungeonName').textContent=dungeon+' · '+(current.level+1)+'/5';
+  $('levelName').textContent=level;
+  $('stageName').textContent=stage;
+  drawMap($('miniCanvas'),room.i);
+}
 function hud(now) {
   if (mode!=='arena'||!current||!map) return;
-  const hero=current.heroes[localHero], place=DUNGEONS[current.dungeon];
-  const room=map.rooms.reduce((a,b)=>Math.abs(a.y-hero.y)<Math.abs(b.y-hero.y)?a:b,map.rooms[0]);
-  $('dungeonName').textContent=place.name+' · '+(current.level+1)+'/5';
-  $('levelName').textContent=map.name;
-  $('stageName').textContent=map.stages[room.stage-1];
+  const hero=current.heroes[localHero];
+  drawMiniMap();
   $('goldHud').textContent='◈ '+current.coins;
   $('xpHud').textContent=current.xp+' XP';
   if (!$('partyHud').children.length) {
@@ -437,10 +477,12 @@ function hud(now) {
     btn.querySelector('small').textContent=active?'Active':available>0?available.toFixed(1)+'s':(tier?'Tier '+tier+' · ':'')+['Flick','Hold','Double-tap'][i];
     btn.style.setProperty('--ready',active?1:1-Math.min(1,available/info.cd));
   });
-  const obj=current.scene==='play'&&hero.status==='up'&&!modal?map.objects.filter(o=>!current.opened.includes(o.id)&&distance(hero,o)<85)
-    .sort((a,b)=>distance(hero,a)-distance(hero,b))[0]:null;
+  const obj=current.scene==='play'&&hero.status==='up'&&!modal?map.objects.map(o=>[o,interactionPoint(map,o,hero)])
+    .filter(([o,point])=>!current.opened.includes(o.id)&&distance(hero,point)<=INTERACT_RANGE&&
+      traceLine(hero,point,(x,y)=>realmPoint(map,x,y,current.gates,current.opened,o.type==='door'?o.id:undefined)).clear)
+    .sort((a,b)=>distance(hero,a[1])-distance(hero,b[1]))[0]?.[0]:null;
   $('objectHint').hidden=!obj;
-  if (obj) $('objectHint').textContent=obj.name+' · Tap / E';
+  if (obj) $('objectHint').textContent=obj.type==='door'?(current.keys.includes(obj.key)?'Unlock iron door · Tap / E':'Locked iron door · Find the keykeeper'):obj.name+' · Tap / E';
   $('aimHint').hidden=armedSlot===null||modal||current.scene!=='play';
   if (!$('aimHint').hidden) {
     const s=HEROES[hero.kind].skills[armedSlot];
@@ -501,24 +543,28 @@ function renderPanel() {
       '<table class="control-table"><thead><tr><th>Gesture</th><th>Movement corner</th><th>Action corner</th></tr></thead><tbody>'+
       '<tr><td>Drag</td><td>Walk. Hold the offset to keep moving.</td><td>Aim and release. Flick for a quick attack.</td></tr>'+
       '<tr><td>Tap</td><td>Interact nearby.</td><td>Frequent attack in your most recent aim direction.</td></tr>'+
-      '<tr><td>Double-tap</td><td>Take over a nearby CPU hero.</td><td>Prepare your third ability. Then tap or aim.</td></tr>'+
+      '<tr><td>Double-tap</td><td>Cycle to the next available CPU hero.</td><td>Prepare your third ability. Then tap or aim.</td></tr>'+
       '<tr><td>Hold still</td><td>Keep CPU followers in formation.</td><td>Defend. For Barrier, drag from the hold to place it.</td></tr></tbody></table>'+
+      '<p>To pick a hero, tap the movement corner, then hold the second tap. Aim up for Warrior, right for Ranger, down for Wizard, or left for Priest. Release to switch.</p>'+
       '<p>Double-tap a CPU hero and keep the second tap held to drag them. Pull beyond the formation ring to take control.</p>'+
-      '<p>Plant both thumbs and swipe up to rally or down to hold followers. Tap both to see party status, or double-tap both to open the map.</p>'+
+      '<p>Plant both thumbs and swipe up to rally or down to leave followers holding their ground. Tap both for party status. Double-tap both to cycle the mini-map and full map.</p>'+
       '<h3>Keyboard and mouse</h3><p>WASD or arrow keys move. Aim with the pointer and use 1–3 or click. Hold the skill key to channel. E interacts, Q switches, R rallies, M opens the map, and F requests full screen.</p>'+
       '<div class="panel-actions">'+panelButton('Done','dismiss','primary')+'</div>';
   } else if (modal==='pause') {
     title.textContent=networked?'Expedition menu':'Expedition paused';
     body.innerHTML='<div class="panel-actions">'+panelButton('Resume','dismiss','primary')+
-      panelButton('Controls','help')+panelButton('Settings','settings')+(networked?panelButton('PlayLink lobby','open-playlink')+
+      panelButton('Controls','help')+panelButton('Settings','settings')+panelButton(document.fullscreenElement?'Exit full screen':'Full screen','fullscreen')+
+      (networked?panelButton('PlayLink lobby','open-playlink')+
       panelButton('Co-op preferences','coop-config'):'')+panelButton(networked?'Leave co-op':'Return to title','quit-check','danger')+'</div>';
   } else if (modal==='quit-check') {
     title.textContent='Leave the expedition?';
     body.innerHTML='<p>Progress since the last Waystone is discarded if you reload from that checkpoint.</p><div class="panel-actions">'+
       panelButton('Keep exploring','dismiss','primary')+panelButton(networked?'Leave co-op':'Return to title','quit','danger')+'</div>';
   } else if (modal==='map') {
-    title.textContent='Local map';
-    body.innerHTML='<p>'+map.name+' · Explored rooms and Waystones</p><canvas id="insideMap" class="map-inside" aria-label="Local dungeon map"></canvas>';
+    const {dungeon,level,stage}=levelDetails();
+    title.textContent=level;
+    body.innerHTML='<p>'+dungeon+' · Level '+(current.level+1)+' of 5 · '+stage+'</p>'+
+      '<canvas id="insideMap" class="map-inside" aria-label="Explored rooms, branches and Waystones"></canvas>';
     drawLocalMap();
   } else if (modal==='shop') {
     title.textContent='Runeforge';
@@ -537,51 +583,91 @@ function getShopKey() {
 }
 function renderShop(body) {
   shopKey=getShopKey();
+  const scroll=body.scrollTop;
   const tabs=heroOptions(shopTab,'shophero')+'<button data-shophero="4" aria-pressed="'+(shopTab===4)+'">Exchange<small>Coins for materials</small></button>';
   const stock='<div class="stocks"><b>◈ '+current.coins+'</b><b>'+current.xp+' XP</b>'+MATERIALS.map((name,i)=>
     '<span style="color:'+MATERIAL_COLORS[i]+'">'+name+' '+current.materials[i]+'</span>').join('')+'</div>';
-  let list='';
+  let list='', detail='', payable=false, quantityControls='';
   if (shopTab===4) {
-    const price=8+current.dungeon*2;
+    const quantity=shopQuote?.quantity??3;
+    const price=exchangePrice(quantity,current.dungeon);
+    const chosen=shopQuote?.kind==='buy';
     list=MATERIALS.map((m,i)=>'<button class="shop-row '+(shopQuote?.kind==='buy'&&shopQuote.id===i?'selected':'')+'" data-buy="'+i+
-      '"><div><b>'+m+'</b><small>Receive 3 scraps</small></div><span class="price">'+price+' coins</span></button>').join('');
+      '"><div><b>'+m+'</b><small>'+current.materials[i]+' in stock</small></div><span class="price">'+price+' coins</span></button>').join('');
+    quantityControls='<div class="shop-quantity"><span>Qty</span><button data-quantity="-1" aria-label="Decrease quantity" '+
+      (!chosen||quantity<=1?'disabled':'')+'>−</button><output aria-live="polite">'+(chosen?quantity:'—')+
+      '</output><button data-quantity="1" aria-label="Increase quantity" '+(!chosen||quantity>=99?'disabled':'')+'>+</button></div>';
+    detail=chosen?price+' coins · '+current.coins+' available':'Select a material.';
+    payable=chosen&&current.coins>=price;
   } else {
+    const hero=current.heroes[shopTab];
     list=HEROES[shopTab].skills.map((s,i)=>{
       const level=current.heroes[shopTab].upgrades[i],price=upgradePrice(s,level);
       return '<button class="shop-row '+(shopQuote?.kind==='upgrade'&&shopQuote.id===i?'selected':'')+'" data-upgrade="'+i+'" '+(level>=9?'disabled':'')+
         '><div><b>'+s.name+'</b><small>Rank '+level+'/9 · Tier '+Math.floor(level/3)+'</small><em>'+s.text+'</em></div><span class="price">'+
-        (level>=9?'Mastered':price.xp+' XP<small>'+price.parts.map(([idx,qty])=>qty+' '+MATERIALS[idx]).join(' · ')+'</small>')+'</span></button>';
+        (level>=9?'Mastered':price.xp+' XP<small>'+price.parts.map(([idx,qty])=>
+          '<span class="'+(current.materials[idx]<qty?'short-stock':'')+'">'+MATERIALS[idx]+' '+current.materials[idx]+'/'+qty+'</span>').join('')+'</small>')+'</span></button>';
     }).join('');
+    const chosen=shopQuote?.kind==='upgrade';
+    detail=chosen?HEROES[shopTab].skills[shopQuote.id].name+' · rank '+(shopQuote.rank+1):'Select an upgrade.';
+    if (chosen) {
+      const price=upgradePrice(HEROES[shopTab].skills[shopQuote.id],shopQuote.rank);
+      payable=hero.upgrades[shopQuote.id]===shopQuote.rank&&current.xp>=price.xp&&
+        price.parts.every(([id,qty])=>current.materials[id]>=qty);
+    }
   }
-  const selected=shopQuote?(shopQuote.kind==='buy'?'Trade coins for '+MATERIALS[shopQuote.id]+'.':'Upgrade '+HEROES[shopTab].skills[shopQuote.id].name+'.'):'';
   body.innerHTML=stock+'<div class="option-grid">'+tabs+'</div><div class="shop-list">'+list+'</div>'+
-    (shopQuote?'<div class="shop-confirm"><p>'+selected+' Saved at your next Waystone.</p>'+panelButton('Confirm','purchase','primary')+'</div>':'');
+    '<div class="shop-confirm"><p>'+detail+'</p>'+quantityControls+'<button class="primary" data-action="purchase" '+
+    (payable?'':'disabled')+'>'+ (shopTab===4?'Buy':'Upgrade')+'</button></div>';
+  body.scrollTop=scroll;
 }
 
 function drawLocalMap() {
-  const canvas=$('insideMap');
+  drawMap($('insideMap'));
+}
+
+function drawMap(canvas,nearby) {
   if (!canvas||!current||!map) return;
   const w=canvas.clientWidth,h=canvas.clientHeight;
   if (!w||!h) return;
-  canvas.width=w;canvas.height=h;
+  if (canvas.width!==w||canvas.height!==h) {canvas.width=w;canvas.height=h;}
   const c=canvas.getContext('2d');
-  const used=current.explored;
-  const transform=a=>[22+a.x/(map.width*TILE)*(w-44),16+a.y/(map.height*TILE)*(h-32)];
-  c.lineWidth=2;c.strokeStyle='#687773';
+  c.clearRect(0,0,w,h);
+  const mini=nearby!==undefined, first=mini?Math.max(0,nearby-2):0, last=mini?Math.min(15,nearby+2):15;
+  const used=new Set(current.explored.filter(i=>i>=first&&i<=last));
+  const branches=map.branches.filter(b=>used.has(b.room));
+  const points=map.rooms.slice(first,last+1).concat(branches.map(b=>b.to));
+  const xmin=Math.min(...points.map(p=>p.x))-4*TILE, xmax=Math.max(...points.map(p=>p.x))+4*TILE;
+  const ymin=map.rooms[first].y-5*TILE,ymax=map.rooms[last].y+5*TILE;
+  const margin=mini?7:16;
+  const transform=a=>[margin+(a.x-xmin)/(xmax-xmin)*(w-margin*2),margin+(a.y-ymin)/(ymax-ymin)*(h-margin*2)];
+  c.lineWidth=mini?1.3:2.2;c.strokeStyle='#87958c';
   for (let i=1;i<map.rooms.length;i++) {
-    if (!used.includes(i)||!used.includes(i-1)) continue;
-    const a=transform(map.rooms[i-1]),b=transform(map.rooms[i]),m=(a[1]+b[1])/2;
+    if (!used.has(i)||!used.has(i-1)) continue;
+    const from=map.rooms[i-1], to=map.rooms[i];
+    const a=transform(from),b=transform(to),m=transform({x:0,y:(to.approach.middle+0.5)*TILE})[1];
     c.beginPath();c.moveTo(...a);c.lineTo(a[0],m);c.lineTo(b[0],m);c.lineTo(...b);c.stroke();
   }
-  for (const room of map.rooms) if (used.includes(room.i)) {
-    const [x,y]=transform(room);c.fillStyle=map.theme.trim;c.fillRect(x-4,y-4,8,8);
+  c.strokeStyle='#b4a480';
+  for (const branch of branches) {
+    c.beginPath();c.moveTo(...transform(map.rooms[branch.room]));c.lineTo(...transform(branch.from));c.lineTo(...transform(branch.to));c.stroke();
+  }
+  for (const room of map.rooms) if (used.has(room.i)) {
+    const [x,y]=transform(room);c.fillStyle=map.theme.trim;const size=mini?2:4;
+    c.fillRect(x-size,y-size,size*2,size*2);
+  }
+  for (const door of map.doors) if (used.has(door.room)||used.has(door.room-1)) {
+    const [x,y]=transform({x:door.x+door.w/2,y:door.y+door.h/2});
+    c.fillStyle=current.opened.includes(door.id)?'#778e79':'#deba74';c.fillRect(x-3,y-1.5,6,3);
   }
   for (const obj of map.objects) if (current.discovered.includes(obj.id)) {
+    if (obj.y<ymin||obj.y>ymax) continue;
     const [x,y]=transform(obj);c.fillStyle='#89d5db';c.fillRect(x-3,y-3,6,6);
   }
   for (const hero of current.heroes) {
+    if (hero.x<xmin||hero.x>xmax||hero.y<ymin||hero.y>ymax) continue;
     const [x,y]=transform(hero);c.fillStyle=HEROES[hero.kind].color;
-    c.beginPath();c.arc(x,y,hero.kind===localHero?5:3,0,PI*2);c.fill();
+    c.beginPath();c.arc(x,y,hero.kind===localHero?(mini?3.5:5):(mini?2.2:3),0,PI*2);c.fill();
   }
 }
 
@@ -600,7 +686,7 @@ $('overlay').addEventListener('pointerup',e=>{
   const pair=[...overlayTouches.values()].filter(p=>now-p.at<330);
   if (pair.length>=2&&pair.every(p=>p.released)) {
     if (pair.every(p=>p.valid) && Math.abs(pair[0].at-pair[1].at)<110) {
-      if (mapTap && now-mapTap<310) {mapTap=0;setModal(null);}
+      if (mapTap && now-mapTap<310) {mapTap=0;closeMap();}
       else mapTap=now;
     }
     overlayTouches.clear();
@@ -628,8 +714,13 @@ document.addEventListener('click',e=>{
   if (d.world!==undefined) {worldPick=+d.world;drawWorld();return;}
   if (d.heroSwitch!==undefined&&context()) {command({type:'switch',hero:+d.heroSwitch});return;}
   if (d.shophero!==undefined) {shopTab=+d.shophero;shopQuote=null;renderPanel();return;}
+  if (d.quantity!==undefined&&modal==='shop'&&shopQuote?.kind==='buy') {
+    shopQuote.quantity=clamp(shopQuote.quantity + +d.quantity,1,99);
+    renderPanel();return;
+  }
   if (d.buy!==undefined||d.upgrade!==undefined) {
-    shopQuote=d.buy!==undefined?{kind:'buy',id:+d.buy}:{kind:'upgrade',id:+d.upgrade,rank:current.heroes[shopTab].upgrades[+d.upgrade]};
+    shopQuote=d.buy!==undefined?{kind:'buy',id:+d.buy,quantity:shopQuote?.quantity??3}:
+      {kind:'upgrade',id:+d.upgrade,rank:current.heroes[shopTab].upgrades[+d.upgrade]};
     renderPanel();return;
   }
   const action=d.action;
@@ -642,8 +733,9 @@ document.addEventListener('click',e=>{
   }
   if (action==='dismiss') {
     if (modal==='victory') leaveRun();
-    else {setModal(null);if(mode==='arena') $('dungeon').focus({preventScroll:true});}
+    else dismissPanel();
   }
+  if (action==='help'||action==='settings') setModal(action,true,modal==='pause'?'pause':null);
   if (action==='continue') startSolo(prefs.difficulty,prefs.hero,true);
   if (action==='start') {
     if (validSave('solo')) setModal('overwrite');
@@ -673,7 +765,7 @@ document.addEventListener('click',e=>{
   if (action==='interact') {fullScreen();command({type:'interact'});}
   if (action==='purchase'&&modal==='shop'&&shopQuote) {
     const quote=shopQuote;shopQuote=null;
-    if (quote.kind==='buy') command({type:'buy',material:quote.id});
+    if (quote.kind==='buy') command({type:'buy',material:quote.id,quantity:quote.quantity});
     else command({type:'upgrade',hero:shopTab,slot:quote.id,expected:quote.rank});
     renderPanel();
   }

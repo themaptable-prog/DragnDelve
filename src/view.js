@@ -133,9 +133,11 @@ class DungeonView {
     const open=new Set(state.opened);
     const sources=[];
     const time=state.t;
-    const clear=(x,y)=>map.floor(Math.floor(x/TILE),Math.floor(y/TILE)) &&
-      !map.gates.some((g,i)=>!state.gates[i]&&x>=g.x&&x<g.x+g.w&&y>=g.y&&y<g.y+g.h);
+    const clear=(x,y)=>realmPoint(map,x,y,state.gates,open);
     const seen=(a,b)=>traceLine(a,b,clear).clear;
+    for (const entry of state.props) if (visible(entry,65)) {
+      this.fixture(c,entry,map.props[entry.id],time,map.theme);
+    }
     for (let i=0;i<map.torches.length;i++) {
       const prop=map.torches[i];
       if (!visible(prop,220)) continue;
@@ -147,6 +149,7 @@ class DungeonView {
       if (amount>0.03) sources.push({...prop,radius:(prop.type==='candle'?122:prop.type==='hearth'?245:190),color:map.theme.light,strength:amount*0.67});
     }
     for (const obj of map.objects) if (visible(obj,190)) {
+      if (obj.type==='door') continue;
       this.object(c,obj,open.has(obj.id),time,obj.id===state.checkpoint,map.theme);
       if (obj.type!=='chest') sources.push({...obj,radius:obj.type==='checkpoint'?194:140,
         color:obj.type==='shop'?'#d3a0ff':obj.type==='exit'?'#ffce7c':'#91deed',strength:0.69});
@@ -159,6 +162,7 @@ class DungeonView {
       if (ready) sources.push({...anchor,radius:131,color,strength:0.58});
     }
     for (let i=0;i<map.gates.length;i++) if (!state.gates[i]) this.gate(c,map.gates[i],time);
+    for (const door of map.doors) this.ironDoor(c,door,open.has(door.id),state.keys.includes(door.key));
     for (const b of state.barriers) if (visible(b,130)) this.barrier(c,b);
     for (const field of state.fields) if (visible(field,180)) this.field(c,field,time);
     for (const item of state.loot) if (visible(item)) this.drop(c,item,time);
@@ -182,7 +186,7 @@ class DungeonView {
     }
     for (const e of state.effects) if (e.kind!=='number' && visible(e,245)) {
       this.effect(c,e,time);
-      if (e.kind!=='target') {
+      if (e.kind!=='target'&&e.kind!=='ripple') {
         const strength=clamp((e.until-time)/(e.until-e.start),0,1)*0.83;
         sources.push({x:e.x2?(e.x+e.x2)*0.5:e.x,y:e.y2?(e.y+e.y2)*0.5:e.y,
           radius:clamp((e.radius||e.width*4||75)+50,72,239),color:e.color,strength});
@@ -343,9 +347,9 @@ class DungeonView {
     if (base.rank>=2 && enemy.alerted) {
       c.fillStyle='#150e1b';c.fillRect(p.x-size*0.4,p.y-size*0.78,size*0.8,4);
       c.fillStyle=base.rank>=4?'#e48654':'#d0a765';c.fillRect(p.x-size*0.4,p.y-size*0.78,size*0.8*enemy.hp/base.maxHp,3);
-      if (base.rank>=3) {
+      if (base.rank>=3||base.key) {
         c.fillStyle=base.rank>=4?'#ffd7a0':'#ffdca6';c.font='bold 13px monospace';c.textAlign='center';
-        c.fillText(base.rank>=4?base.name:base.rank===3?'Champion':'Elite',p.x,p.y-size*0.84-3);
+        c.fillText(base.key?'Keykeeper':base.rank>=4?base.name:base.rank===3?'Champion':'Elite',p.x,p.y-size*0.84-3);
       }
     }
   }
@@ -409,6 +413,77 @@ class DungeonView {
     }
   }
 
+  ironDoor(c,door,open,ready) {
+    const {x,y,w,h}=door;
+    c.fillStyle='#322d35';
+    c.fillRect(x,y,w,h);
+    if (open) {
+      c.fillStyle='#4d4850';
+      c.fillRect(x+8,y,w-16,h);
+      c.fillStyle='#817467';
+      c.fillRect(x+8,y,w-16,3);c.fillRect(x+8,y+h-3,w-16,3);
+      return;
+    }
+    for (let offset=6;offset<w-4;offset+=12) {
+      c.fillStyle=offset%5?'#63616a':'#77717a';
+      c.fillRect(x+offset,y+2,7,h-4);
+    }
+    c.fillStyle='#a49886';
+    c.fillRect(x,y+9,w,3);c.fillRect(x,y+h-10,w,3);
+    c.fillStyle=ready?'#ffcf78':'#b88a58';c.fillRect(x+w/2-6,y+h/2-7,12,14);
+    c.fillStyle='#2c2930';c.fillRect(x+w/2-1,y+h/2-4,3,8);
+  }
+
+  fixture(c,entry,base,t,theme) {
+    const type=base.type, active=Math.max(0,entry.motion-t), wobble=Math.sin(t*29+entry.id)*active;
+    c.save();c.translate(entry.x,entry.y);
+    c.rotate(entry.angle+wobble*(type==='curtain'?0.16:0.09));
+    if (FIXTURE[type].hp&&entry.hp<=0) {
+      c.fillStyle='#4a322e';
+      for (let i=0;i<7;i++) {
+        c.save();c.translate(Math.sin(i*2.4)*19,Math.cos(i*2.1)*14);c.rotate(i*0.66);
+        c.fillRect(-3,-2,6+i,3);c.restore();
+      }
+    } else if (type==='carpet') {
+      c.fillStyle='#3a2739';c.fillRect(-29,-39,58,78);
+      c.fillStyle=theme.trim;c.fillRect(-26,-37,52,74);
+      c.fillStyle='#602f50';c.fillRect(-22,-33,44,66);
+      c.strokeStyle='#a76b73';c.lineWidth=2;
+      for(let i=-22;i<=22;i+=22){c.beginPath();c.moveTo(-12,i);c.lineTo(0,i-7);c.lineTo(12,i);c.lineTo(0,i+7);c.closePath();c.stroke();}
+      c.fillStyle='#a88768';for(let i=-22;i<23;i+=6){c.fillRect(i,-42+wobble*5,3,6);c.fillRect(i,38-wobble*5,3,6);}
+    } else if (type==='curtain') {
+      c.fillStyle='#8e7458';c.fillRect(-27,-19,54,4);
+      for (let i=-24;i<24;i+=6) {
+        c.fillStyle=i%4===0?'#673e5e':'#95556a';
+        c.fillRect(i,-15,6,30+Math.sin(i*0.2+t*15)*active*8);
+      }
+      c.fillStyle='#ae8263';c.fillRect(-24,13,48,2);
+    } else if (type==='fountain'||type==='pool') {
+      const size=type==='pool'?39:25;
+      c.fillStyle='#39454c';c.beginPath();c.ellipse(0,0,size+4,size*0.80+4,0,0,PI*2);c.fill();
+      c.fillStyle='#487c89';c.beginPath();c.ellipse(0,0,size,size*0.80,0,0,PI*2);c.fill();
+      c.fillStyle='#95c4c4';
+      for (let i=-2;i<=2;i++) c.fillRect(-12+Math.sin(t*3+i*1.2)*size*0.38,i*size*0.22,11+(i+2)%3*3,1.5);
+      if (type==='fountain') {
+        c.fillStyle='#59737b';c.fillRect(-5,-17,10,19);c.fillStyle='#a5dce1';
+        c.fillRect(-3,-22,6,10);c.fillRect(4,-14+Math.sin(t*9)*4,2,12);
+      }
+    } else if (type==='chair'||type==='table') {
+      const width=type==='chair'?22:44, depth=type==='chair'?24:32;
+      c.fillStyle='#332627';c.fillRect(-width/2,-depth/2+5,width,depth);
+      c.fillStyle='#9a6547';c.fillRect(-width/2,-depth/2,width,depth-5);
+      c.fillStyle='#c09260';c.fillRect(-width/2,-depth/2,width,3);
+      c.fillStyle='#633f35';c.fillRect(-width/2+3,-4,width-6,2);c.fillRect(-width/2+3,5,width-6,2);
+      if(type==='chair'){c.fillStyle='#bf8260';c.fillRect(-width/2-2,-depth/2-6,width+4,6);}
+      else {c.fillStyle='#ba9b67';c.fillRect(-13,-9,7,8);c.fillStyle='#75604d';c.fillRect(6,-6,8,9);}
+    } else {
+      c.fillStyle='#5b453f';c.fillRect(-12,-11,24,21);
+      c.fillStyle='#ae8069';c.fillRect(-8,-14,16,4);c.fillRect(-11,-6,22,3);
+      c.fillStyle='#d3a98a';c.fillRect(-6,-3,4,9);
+    }
+    c.restore();
+  }
+
   barrier(c,b) {
     const d=distance(b.a,b.b);
     c.save();c.translate(b.x,b.y);c.rotate(bearing(b.a,b.b));c.translate(-d/2,0);
@@ -423,6 +498,11 @@ class DungeonView {
 
   drop(c,item,t) {
     const y=item.y-3+Math.sin(t*4+item.id)*2;
+    if (item.kind===-2) {
+      c.strokeStyle='#ffda79';c.lineWidth=3;c.beginPath();c.arc(item.x-4,y,4,0,PI*2);c.stroke();
+      c.fillStyle='#fff0a5';c.fillRect(item.x,y-1,11,3);c.fillRect(item.x+7,y+1,3,4);
+      return;
+    }
     c.fillStyle=item.kind===-1?'#ffd879':MATERIAL_COLORS[item.kind];
     c.fillRect(item.x-3,y-3,6,6);
     c.fillStyle='#fff1c1';c.fillRect(item.x-2,y-3,2,2);
@@ -512,7 +592,7 @@ class DungeonView {
     } else {
       const r=(e.radius||45)*(e.kind==='target'?1:0.45+travel*0.54);
       c.beginPath();c.arc(e.x,e.y,r,0,PI*2);c.stroke();
-      c.globalAlpha=alpha*(e.kind==='danger'?0.4:0.18);c.fill();
+      if (e.kind!=='ripple') {c.globalAlpha=alpha*(e.kind==='danger'?0.4:0.18);c.fill();}
       c.globalAlpha=alpha*0.78;
       if (e.kind==='burst'||e.kind==='disrupt') for (let i=0;i<11+(e.tier||0)*7;i++) {
         const p=polar(e,i*2.399,(r*0.4+(i%7)*r*0.15)*travel+10);
@@ -557,14 +637,23 @@ class DungeonView {
 
   hitAt(x,y,state,map,kind) {
     const spot=this.screenPoint(x,y);
-    const reach=clamp(36/this.camera.scale,24,54);
+    const reach=clamp(TOUCH_REACH/this.camera.scale,37,70);
     const cpu=state.heroes.filter(h=>h.kind!==kind&&!h.owner&&h.status==='up'&&distance(this.position(h),spot)<reach);
     cpu.sort((a,b)=>distance(this.position(a),spot)-distance(this.position(b),spot));
     if (cpu.length) return {type:'companion',kind:cpu[0].kind,id:'hero'+cpu[0].kind};
     if (state.heroes[kind]?.status==='up') {
       const hero=state.heroes[kind];
-      const item=map.objects.find(o=>distance(o,spot)<reach&&distance(o,hero)<101&&!state.opened.includes(o.id));
+      const open=new Set(state.opened);
+      const within=o=>{
+        const point=interactionPoint(map,o,hero);
+        return distance(point,hero)<=INTERACT_RANGE&&traceLine(hero,point,(x,y)=>realmPoint(map,x,y,state.gates,open,o.type==='door'?o.id:undefined)).clear;
+      };
+      const item=map.objects.filter(o=>distance(interactionPoint(map,o,spot),spot)<reach&&!open.has(o.id)&&within(o))
+        .sort((a,b)=>distance(a,spot)-distance(b,spot))[0];
       if (item) return {type:'object',id:item.id};
+      const prop=state.props.filter(o=>distance(o,spot)<Math.min(reach,FIXTURE[map.props[o.id].type].radius+12)&&
+        (o.hp>0||FIXTURE[map.props[o.id].type].hp===0)&&within(o)).sort((a,b)=>distance(a,spot)-distance(b,spot))[0];
+      if (prop) return {type:'fixture',id:prop.id};
     }
     return null;
   }

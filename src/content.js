@@ -3,6 +3,8 @@
 const TILE = 48;
 const HERO_SPEED = 157;
 const PARTY_LIMIT = 205;
+const INTERACT_RANGE = 132;
+const TOUCH_REACH = 48;
 const SAVE_VERSION = 1;
 const PI = Math.PI;
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
@@ -14,6 +16,11 @@ const polar = (origin, angle, length) => ({x: origin.x + Math.cos(angle) * lengt
 const MATERIALS = ['Metal', 'Cloth', 'Wood', 'Paper', 'Runes'];
 const MATERIAL_COLORS = ['#a3d5de', '#eaa4bb', '#c88858', '#f6dfaa', '#c18aff'];
 const ALLOWED_DIFFICULTIES = ['Easy', 'Medium', 'Hard'];
+const FIXTURE = {
+  carpet:{radius:47,hp:0}, curtain:{radius:29,hp:0}, pool:{radius:42,hp:0},
+  fountain:{radius:29,hp:0,solid:true}, chair:{radius:13,hp:24,solid:true},
+  table:{radius:24,hp:62,solid:true}, urn:{radius:14,hp:30,solid:true}
+};
 
 const HEROES = [
   {name:'Warrior', color:'#ef6555', light:'#ff9975', hp:176, armor:0.21, defense:0.12, rate:1, damage:1, skills:[
@@ -133,8 +140,8 @@ function skillStats(hero, slot) {
     range:base.range * (1 + 0.028 * level + 0.09 * tier),
     width:(base.width || 0) * (1 + 0.034 * level + 0.13 * tier),
     cd:base.cd * (1 - 0.026 * level - 0.045 * tier),
-    duration:(base.duration || 0) + tier * 0.46,
-    interval:(base.interval || 0) * (1 - 0.04 * level - 0.065 * tier)
+    duration:base.duration ? base.duration + tier * 0.46 : 0,
+    interval:base.interval ? base.interval * (1 - 0.04 * level - 0.065 * tier) : 0
   };
 }
 
@@ -142,12 +149,16 @@ function upgradePrice(skill, level) {
   return {xp:18 + level * 18 + Math.floor(level / 3) * 21, parts:[[skill.stock[0], 3 + level * 2],[skill.stock[1], 2 + level]]};
 }
 
+function exchangePrice(quantity, dungeon) {
+  return Math.ceil(quantity*(8+dungeon*2)/3);
+}
+
 function makeDungeon(dungeon, level) {
   const theme = DUNGEONS[dungeon];
-  const [name, route, branches, encounters, stages, mini] = theme.levels[level];
+  const [name, route, sideRoutes, encounters, stages, mini] = theme.levels[level];
   const height = 387, width = 124;
   const tiles = new Uint8Array(width * height);
-  const rooms = [], objects = [], torches = [], enemies = [], anchors = [], gates = [];
+  const rooms = [], objects = [], torches = [], enemies = [], anchors = [], gates = [], doors = [], branches = [], props = [];
   const floor = (x,y) => x >= 0 && y >= 0 && x < width && y < height ? tiles[y * width + x] : 0;
   function carve(x, y, w, h, style) {
     for (let py = y; py < y + h; py++) {
@@ -165,7 +176,8 @@ function makeDungeon(dungeon, level) {
   const salt = dungeon * 113 + level * 53;
   const hash = n => ((Math.imul(n + salt, 1103515245) ^ Math.imul(n + 829, 171779)) >>> 13) >>> 0;
   const progress = dungeon * 5 + level;
-  function addEnemy(index, x, y, rank) {
+  let roomIndex=0;
+  function addEnemy(index, x, y, rank, extra={}) {
     const type = theme.roster[index % theme.roster.length];
     const entry = ENEMY_TYPES[type];
     const named = rank === 4 ? mini : rank === 5 ? theme.boss : theme.nouns[index % theme.roster.length];
@@ -181,11 +193,13 @@ function makeDungeon(dungeon, level) {
     enemies.push({...center(x,y), id:enemies.length, hp, maxHp:hp, speed:entry.speed * (rank >= 4 ? 1.05 : 1),
       name:named, shape:rank === 5 ? theme.shape : entry.shape, rank, attacks, eyes:entry.eyes,
       armor:(entry.armor || 0) + (rank >= 4 ? 0.10 : 0),
-      damage:(rank >= 4 ? 24 + rank * 2 : entry.damage) * (1 + progress * 0.042), radius:[0,15,19,23,33,theme.shape === 'dragon' ? 53 : 41][rank]
+      damage:(rank >= 4 ? 24 + rank * 2 : entry.damage) * (1 + progress * 0.042), radius:[0,15,19,23,33,theme.shape === 'dragon' ? 53 : 41][rank],
+      room:roomIndex,...extra
     });
     return enemies.length - 1;
   }
   for (let i = 0; i < 16; i++) {
+    roomIndex=i;
     const x = 23 + +route[i] * 12;
     const y = 14 + i * 23 + (i % 3);
     const stage = i < 5 ? 1 : i < 10 ? 2 : 3;
@@ -199,6 +213,7 @@ function makeDungeon(dungeon, level) {
     if (prev) {
       const radius = (i + dungeon + level) % 4 === 0 ? 1 : 2 + hash(i + 31) % 2;
       const middle = link(prev.mx,prev.my,x,y,radius,stage);
+      room.approach={middle,radius};
       for (const dx of [-1,1]) {
         if (Math.abs(x-prev.mx) > 10) torches.push({...center(Math.round((2*x+prev.mx)/3),middle + dx * radius), type:'hanging', stage});
       }
@@ -237,13 +252,14 @@ function makeDungeon(dungeon, level) {
     if (i === 15) {
       objects.push({...center(x,y+ry-2),id:'exit',type:'exit',name:progress === 24 ? 'Claim the dragon’s hoard' : 'Open the next passage',stage});
     }
-    if (i === 0 || i === 15 || bossRoom || !+branches[i-1]) continue;
-    const branch = +branches[i-1];
+    if (i === 0 || i === 15 || bossRoom || !+sideRoutes[i-1]) continue;
+    const branch = +sideRoutes[i-1];
     const side = (x > 73 || (x > 41 && branch % 2 === 0)) ? -1 : 1;
     const length = 12 + branch * 2;
     const bx = x + side * length;
     const by = y + (i % 2 ? -3 : 3);
     const branchRadius = branch >= 3 ? 6 : 4;
+    branches.push({room:i,from:center(x,by),to:center(bx,by),grade:branch});
     carve(Math.min(x,bx),by-1,Math.abs(x-bx)+1,3,stage);
     carve(bx-branchRadius,by-4,2*branchRadius+1,9,stage);
     torches.push({...center(bx,by-3),type:branch > 2 ? 'hearth' : 'hanging',stage});
@@ -254,7 +270,109 @@ function makeDungeon(dungeon, level) {
       for (let n=0; n < branch+2; n++) addEnemy(i+n+1,bx + (n % 3) - 1,by + Math.floor(n/3) - 1,n === 0 ? 3 : 1);
     }
   }
+  const fixturesByDungeon=[
+    ['carpet','curtain','chair','table','fountain','urn'],
+    ['pool','urn','chair','fountain','table','curtain'],
+    ['carpet','fountain','curtain','table','chair','pool'],
+    ['table','urn','pool','chair','curtain','carpet'],
+    ['pool','curtain','urn','table','carpet','fountain']
+  ];
+  const originalEnemies=enemies.length;
+  const placements=fixturesByDungeon[dungeon];
+  function lockedPassage(before,after) {
+    const minY=before.my-10, maxY=after.my+10;
+    const candidates=[];
+    for (let y=before.my+5;y<after.my-4;y++) {
+      let x=0;
+      while (x<width) {
+        if (!floor(x,y)) {x++;continue;}
+        const left=x;
+        while (floor(x,y)) x++;
+        if (x-left>=3) candidates.push({left,right:x-1,row:y,width:x-left});
+      }
+    }
+    candidates.sort((a,b)=>a.width-b.width||Math.abs(a.row-after.approach.middle)-Math.abs(b.row-after.approach.middle));
+    for (const cut of candidates) {
+      const seen=new Uint8Array((maxY-minY+1)*width);
+      const queue=[before.mx+(before.my-minY)*width];
+      seen[queue[0]]=1;
+      const exit=after.mx+(after.my-minY)*width;
+      for (let index=0;index<queue.length&&!seen[exit];index++) {
+        const current=queue[index],cx=current%width,cy=Math.floor(current/width)+minY;
+        for (const [dx,dy] of [[0,-1],[0,1],[-1,0],[1,0]]) {
+          const x=cx+dx,y=cy+dy;
+          if (y<minY||y>maxY||!floor(x,y)||y===cut.row&&x>=cut.left&&x<=cut.right) continue;
+          const key=x+(y-minY)*width;
+          if (seen[key]) continue;
+          seen[key]=1;queue.push(key);
+        }
+      }
+      if (seen[exit]) continue;
+      const midpoint=Math.round((cut.left+cut.right)/2);
+      for (const offset of [2,3,1,4]) {
+        for (const x of [midpoint,midpoint-1,midpoint+1]) {
+          const y=cut.row-offset;
+          if (seen[x+(y-minY)*width]&&floor(x-1,y)&&floor(x+1,y)) return {...cut,guardX:x,guardY:y};
+        }
+      }
+    }
+    return null;
+  }
+  for (const room of rooms) {
+    roomIndex=room.i;
+    const side=hash(room.i+63)%2?1:-1;
+    const offsets=[
+      [room.rx-2,room.ry-1],[-room.rx+2,-room.ry+2],[-room.rx+2,room.ry-2]
+    ];
+    for (let index=0;index<offsets.length;index++) {
+      if (room.guardian!==undefined&&index===2) continue;
+      const [dx,dy]=offsets[index];
+      const type=room.i===0 ? ['carpet','chair','fountain'][index] : placements[(room.i+level+room.stage*(index+1)+index)%placements.length];
+      const position=center(room.mx+dx*side,room.my+dy);
+      if (FIXTURE[type].solid&&anchors.some(anchor=>distance(position,anchor)<98)) continue;
+      props.push({...position,id:props.length,type,angle:(index%2?PI/2:0),hp:FIXTURE[type].hp});
+    }
+    const branch=branches.find(b=>b.room===room.i);
+    if (branch) {
+      const type=placements[(room.i+level+2)%placements.length];
+      props.push({x:branch.to.x+side*TILE,y:branch.to.y+2*TILE,id:props.length,type,angle:PI/2,hp:FIXTURE[type].hp});
+    }
+    if ([3,7,12].includes(room.i) && (room.i!==7 || (level+dungeon)%2===0)) {
+      const passage=lockedPassage(rooms[room.i-1],room);
+      if (passage) {
+        const {left,row,guardX,guardY,width}=passage;
+        const id='lock'+room.i;
+        const key='iron'+room.i;
+        const points=center(left+(width-1)/2,row);
+        const guard=addEnemy((room.i+1)%5,guardX,guardY,2,{key,reinforcement:true,watch:points});
+        doors.push({id,key,guard,room:room.i,x:left*TILE,y:row*TILE,w:width*TILE,h:TILE});
+        objects.push({...points,id,type:'door',name:'Iron door',key,stage:room.stage});
+      }
+    }
+    if (room.i && room.i!==14 && room.guardian===undefined && room.i!==5 && room.i!==10 && (progress<5 || room.i%3===1)) {
+      const {middle,radius}=room.approach;
+      if (!doors.some(d=>d.room===room.i)) {
+        const approach=Math.max(middle+radius,room.my-room.ry-3);
+        addEnemy(room.i+level,room.mx,approach,1,{reinforcement:true});
+        if (progress<2 && (room.i<5 || room.i%3===1)) addEnemy(room.i+level+1,room.mx+Math.min(radius,1),approach+1,1,{reinforcement:true});
+      }
+    }
+  }
   const guardians = rooms.filter(room => room.guardian !== undefined).map(room => room.guardian);
   for (const gate of gates) gate.guardian = guardians[0];
-  return {dungeon,level,progress,name,theme,stages:stages.split('|'),tiles,width,height,floor,rooms,objects,torches,enemies,anchors,gates,guardians};
+  return {dungeon,level,progress,name,theme,stages:stages.split('|'),tiles,width,height,floor,rooms,objects,torches,enemies,anchors,gates,guardians,
+    originalEnemies,branches,doors,props};
+}
+
+function realmPoint(map,x,y,gates,opened,ignoreDoor) {
+  const inside=area=>x>=area.x&&x<area.x+area.w&&y>=area.y&&y<area.y+area.h;
+  return !!map.floor(Math.floor(x/TILE),Math.floor(y/TILE)) &&
+    !map.gates.some((gate,i)=>!(gates?.[i]??gate.open)&&inside(gate)) &&
+    !map.doors.some(door=>door.id!==ignoreDoor&&!(opened.has?.(door.id)??opened.includes(door.id))&&inside(door));
+}
+
+function interactionPoint(map,obj,hero) {
+  if (obj.type!=='door') return obj;
+  const door=map.doors.find(d=>d.id===obj.id);
+  return {x:clamp(hero.x,door.x+12,door.x+door.w-12),y:obj.y};
 }

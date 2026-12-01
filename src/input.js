@@ -46,7 +46,8 @@ class DelveInput {
     e.preventDefault();
     this.api.unlock();
     const now=performance.now(), zone=this.zone(e.clientX,e.clientY);
-    const hit=this.view.hitAt(e.clientX,e.clientY,state.state,state.map,state.kind);
+    const target=this.view.hitAt(e.clientX,e.clientY,state.state,state.map,state.kind);
+    const hit=target?.type==='fixture'&&zone!=='world'?null:target;
     const actionArmed=this.armed>now && zone!=='move' && hit?.type!=='companion';
     const prior=this.taps.companion;
     const heroDrag=!actionArmed&&hit?.type==='companion'&&prior?.target===hit.kind&&now-prior.at<TAP_GAP;
@@ -57,6 +58,8 @@ class DelveInput {
     if ([...this.points.values()].some(p=>p.role===role || this.actionRole(p.role)&&this.actionRole(role))) return;
     const p={id:e.pointerId,x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,now,role,base:zone,hit,mode:'still',max:0,
       direct:zone==='world',sent:0,device:e.pointerType};
+    const moveTap=this.taps.move;
+    p.pick=role==='move'&&!hit&&moveTap&&now-moveTap.at<TAP_GAP&&Math.hypot(moveTap.x-p.x,moveTap.y-p.y)<70;
     this.points.set(p.id,p);
     this.canvas.setPointerCapture?.(e.pointerId);
     if (role==='companion') {
@@ -73,9 +76,9 @@ class DelveInput {
       this.updateSpecial(p,state,now);
       return;
     }
-    if ((role==='move'||role==='action')&&!hit) {
+    if ((role==='move'||role==='action')&&!hit&&!p.pick) {
       const mate=[...this.points.values()].find(q=>q!==p && ((q.role==='move'&&role==='action') || (q.role==='action'&&role==='move')) &&
-        q.mode==='still' && !q.hit && q.max<TOUCH_SLOP && now-q.now<110);
+        q.mode==='still' && !q.hit && !q.pick && q.max<TOUCH_SLOP && now-q.now<110);
       if (mate) this.pair={a:mate,b:p,at:now};
     }
   }
@@ -127,6 +130,7 @@ class DelveInput {
     if (p.mode==='companion') this.send('dragEnd');
     this.points.delete(p.id);
     if (p.role==='move') this.move(0,0,false,true);
+    if (p.mode==='heroPick') this.api.select?.(false);
     this.preview=null;
   }
 
@@ -175,6 +179,12 @@ class DelveInput {
     if (!c || p.mode==='chord') return;
     if (p.role==='companion') {this.updateCompanion(p,now);return;}
     if (p.role==='move') {
+      if (p.mode==='heroPick') {
+        this.api.select?.(true,this.heroDirection(p));return;
+      }
+      if (p.pick&&p.mode==='still'&&now-p.now>=HOLD_TIME&&p.max<=TOUCH_SLOP) {
+        p.mode='heroPick';this.taps.move=null;this.api.select?.(true);return;
+      }
       if (p.max>TOUCH_SLOP) {
         p.mode='move';
         this.taps.move=null;
@@ -259,6 +269,9 @@ class DelveInput {
     if (p.hit?.type==='companion') {
       this.taps.companion={at:now,target:p.hit.kind};return;
     }
+    if (p.hit?.type==='fixture') {
+      this.send('touchProp',{prop:p.hit.id});return;
+    }
     if (p.role==='mouse') {
       const c=this.context();
       if (c) this.send('cast',{slot:0,...this.view.screenPoint(p.x,p.y),quick:true});
@@ -282,6 +295,12 @@ class DelveInput {
     if (p.role==='companion') {
       this.send('dragEnd');this.preview=null;return;
     }
+    if (p.mode==='heroPick') {
+      const kind=this.heroDirection(p);
+      if (kind!==undefined) this.send('switch',{hero:kind});
+      this.api.select?.(false);
+      return;
+    }
     if (p.role==='move'&&(p.mode==='move'||p.mode==='hold'||p.max>TOUCH_SLOP)) {
       this.move(0,0,false,true);return;
     }
@@ -304,12 +323,19 @@ class DelveInput {
     if (p.mode==='still'&&p.max<=TOUCH_SLOP) this.tap(p,now);
   }
 
+  heroDirection(p) {
+    const dx=p.x-p.x0,dy=p.y-p.y0;
+    if (Math.hypot(dx,dy)<23) return undefined;
+    return Math.abs(dx)>Math.abs(dy)?dx>0?1:3:dy<0?0:2;
+  }
+
   keydown(e) {
     if (e.altKey||e.metaKey||e.ctrlKey) return;
     const key=e.key.toLowerCase();
     if (key==='escape') {this.api.escape();return;}
-    if (/INPUT|SELECT|TEXTAREA|BUTTON/.test(e.target.tagName)) return;
+    if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
     if (key==='m') { if (this.api.map()) e.preventDefault();return; }
+    if (e.target.tagName==='BUTTON') return;
     const c=this.context();
     if (!c) return;
     const keys=['w','a','s','d','arrowup','arrowleft','arrowdown','arrowright','e','1','2','3','m','q','r','f',' '];
@@ -417,5 +443,6 @@ class DelveInput {
     this.lastVector={x:0,y:0,hold:false};this.taps={};this.armed=0;this.preview=null;this.pair=null;
     this.armedSlot=2;
     this.api.arm(false);
+    this.api.select?.(false);
   }
 }

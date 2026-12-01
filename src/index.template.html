@@ -38,21 +38,23 @@
     <canvas id="dungeon" aria-label="Dungeon and characters" tabindex="-1"></canvas>
     <div class="arena-hud">
       <header class="ingame-top">
-        <div class="location">
-          <p id="dungeonName"></p>
-          <h1 id="levelName"></h1>
-          <p id="stageName"></p>
-        </div>
         <div class="hud-right">
           <div class="hud-tools">
-            <button data-action="map" aria-label="Local map" title="Local map (M)">◇</button>
-            <button data-action="fullscreen" aria-label="Full screen" title="Full screen (F)">⛶</button>
+            <button id="mapToggle" data-action="map" aria-label="Show mini-map" title="Map (M)">◇</button>
             <button data-open="pause" aria-label="Game menu" title="Game menu (Esc)">☰</button>
           </div>
           <p class="wallet"><span id="goldHud"></span> <span id="xpHud"></span></p>
         </div>
       </header>
       <div id="partyHud" class="party-hud" aria-label="Party health"></div>
+      <aside id="miniMap" class="mini-map" aria-label="Mini-map" hidden>
+        <div class="location">
+          <p id="dungeonName"></p>
+          <h1 id="levelName"></h1>
+          <p id="stageName"></p>
+        </div>
+        <canvas id="miniCanvas" aria-label="Nearby rooms and branches"></canvas>
+      </aside>
       <div class="combat-hud">
         <div id="chainHud" class="chain" hidden>
           <div><span id="chainText"></span><span id="chainTime"></span></div>
@@ -64,6 +66,10 @@
         </div>
       </div>
       <output id="toast" class="toast" aria-live="polite"></output>
+      <div id="heroPick" class="hero-pick" aria-label="Choose a hero" hidden>
+        <span data-direction="0" style="--hero:#ef6555">↑ Warrior</span><span data-direction="1" style="--hero:#83cb73">→ Ranger</span>
+        <span data-direction="2" style="--hero:#69a9ff">↓ Wizard</span><span data-direction="3" style="--hero:#f2cb62">← Priest</span>
+      </div>
       <div class="bottom-hud">
         <button id="objectHint" class="object-hint" data-action="interact" hidden></button>
         <output id="aimHint" class="aim-hint" hidden></output>

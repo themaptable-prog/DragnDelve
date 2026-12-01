@@ -144,6 +144,8 @@ class DelveAudio {
       case 'heal': note(72,0.47,0.105);note(79,0.36,0.060,'sine',0,0.08);break;
       case 'loot': note(e.coin?87:76,0.16,0.14,'sine',0,0.00);note(e.coin?94:84,0.12,0.09,'sine',0,0.031);break;
       case 'break': noise(0.36,0.34,940);note(33,0.27,0.18,'triangle',0.53);break;
+      case 'prop': if (e.water) {note(75,0.22,0.07,'sine',0.62);noise(0.10,0.10,1340);} else noise(0.095,0.12,500);break;
+      case 'key': note(77,0.29,0.18);note(89,0.26,0.11,'triangle',0,0.09);break;
       case 'victory': case 'checkpoint': case 'chest': {
         const pitches=e.type==='victory'?[57,64,69,76]:e.type==='checkpoint'?[62,69,74]:[67,74,79];
         pitches.forEach((p,i)=>note(p,0.86-i*0.08,0.17-i*0.028,'sine',0,0.075*i));
