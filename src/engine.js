@@ -1,0 +1,1108 @@
+'use strict';
+
+const FORMATION = [[-63,63],[63,63],[0,112],[0,-65]];
+const VALID_MODES = new Set(['checkpoint','shop','chest','exit','back']);
+const DIFFICULTY_SCALE = {Easy:0.75, Medium:1, Hard:1.24};
+const newCampaign = difficulty => ({
+  version:SAVE_VERSION, difficulty, dungeon:0, level:0, furthest:0, complete:false, checkpoint:'camp0',
+  coins:0, xp:0, materials:[0,0,0,0,0], upgrades:HEROES.map(() => [0,0,0]), realms:{}, stats:{kills:0, time:0}
+});
+
+function isCampaign(value) {
+  return !!value && value.version === SAVE_VERSION && ALLOWED_DIFFICULTIES.includes(value.difficulty) &&
+    Number.isInteger(value.dungeon) && value.dungeon >= 0 && value.dungeon < 5 && Number.isInteger(value.level) &&
+    value.level >= 0 && value.level < 5 && Number.isInteger(value.furthest) && value.furthest >= value.dungeon && value.furthest < 5 &&
+    ['camp0','camp5','camp10','camp14'].includes(value.checkpoint) &&
+    [value.xp,value.coins].every(n => Number.isFinite(n) && n >= 0) &&
+    value.materials?.length === 5 && value.materials.every(n => Number.isInteger(n) && n >= 0) &&
+    value.upgrades?.length === 4 && value.upgrades.every(u => u?.length === 3 && u.every(n => Number.isInteger(n) && n >= 0 && n <= 9)) &&
+    value.realms && typeof value.realms === 'object' && Number.isFinite(value.stats?.kills) && Number.isFinite(value.stats?.time);
+}
+
+function segmentDistance(point, a, b) {
+  const dx=b.x-a.x, dy=b.y-a.y;
+  const f=clamp(((point.x-a.x)*dx+(point.y-a.y)*dy)/(dx*dx+dy*dy || 1),0,1);
+  return Math.hypot(point.x-(a.x+dx*f),point.y-(a.y+dy*f));
+}
+
+class Expedition {
+  constructor(save, seats, hooks={}) {
+    this.data = structuredClone(save);
+    this.saved = structuredClone(save);
+    this.hooks = hooks;
+    this.seats = {...seats};
+    this.online = new Set(Object.keys(seats));
+    this.t = 0;
+    this.uid = 0;
+    this.serial = 0;
+    this.lastHit = -100;
+    this.chain = 0;
+    this.events = [];
+    this.inputs = new Map();
+    this.shops = new Map();
+    this.loadRealm(save.dungeon,save.level,save.checkpoint);
+  }
+
+  loadRealm(dungeon, level, checkpoint='camp0') {
+    this.serial++;
+    this.map = makeDungeon(dungeon,level);
+    this.data.dungeon=dungeon;
+    this.data.level=level;
+    this.data.checkpoint=checkpoint;
+    const realm=this.data.realms[this.map.progress] || {};
+    this.spawn=this.map.objects.find(o=>o.id===checkpoint) || this.map.objects[0];
+    this.enemies=this.map.enemies.map(template=>({...template, awake:0, alerted:false, hearing:0, angle:-PI/2,
+      next:0, cds:{}, ward:0, disrupted:0, anchor:null, anchorIntent:0, path:null, ...(realm.enemies?.[template.id] || {})}));
+    this.opened=new Set(realm.opened || []);
+    this.discovered=new Set(realm.discovered || ['camp0']);
+    this.explored=new Set(realm.explored || []);
+    this.loot=(realm.loot || []).map(item=>({...item,id:++this.uid,born:this.t-1}));
+    this.projectiles=[];
+    this.effects=[];
+    this.barriers=[];
+    this.fields=[];
+    this.shops.clear();
+    this.lastHit=-100;
+    this.chain=0;
+    this.lastAttack=-100;
+    this.lastEngaged=-100;
+    this.defeats=0;
+    this.scene='recover';
+    this.sceneUntil=this.t+1.35;
+    this.prompt=this.map.name;
+    this.inputs.clear();
+    this.dragClaim=new Map();
+    this.heroes=HEROES.map((hero,kind)=>{
+      const offset=[[-33,-29],[33,-29],[-33,29],[33,29]][kind];
+      return {kind,x:this.spawn.x+offset[0],y:this.spawn.y+offset[1],radius:15,hp:hero.hp,maxHp:hero.hp, angle:PI/2,
+        upgrades:this.data.upgrades[kind],owner:null,leader:null,offset:FORMATION[kind],followAt:0,followLocked:false,manualOffset:false,
+        status:'up',until:0,lastHurt:-100,guard:0,global:0,cds:[0,0,0],channel:null,pending:[],revive:0,path:null};
+    });
+    this.syncSeats();
+    this.updateGates();
+  }
+
+  syncSeats() {
+    for (const hero of this.heroes) hero.owner=null;
+    for (const [player,kind] of Object.entries(this.seats)) {
+      if (this.online.has(player)) {
+        const hero=this.heroes[kind];
+        if (hero) {
+          hero.owner=player; hero.leader=null; hero.holding=false;
+        }
+      }
+    }
+    for (const hero of this.heroes) if (!hero.owner) this.follow(hero,true);
+  }
+
+  setOnline(players) {
+    const previous=this.online;
+    this.online=new Set(players);
+    for (const id of previous) if (!this.online.has(id)) {
+      const hero=this.hero(id);
+      if (hero) this.stopChannel(hero);
+      this.inputs.delete(id); this.shops.delete(id); this.dragClaim.delete(id);
+    }
+    this.syncSeats();
+  }
+
+  hero(player) { return this.heroes[this.seats[player]]; }
+
+  event(type,x,y,extra={}) {
+    this.events.push({id:++this.uid,type,x,y,...extra});
+    if (this.events.length>90) this.events.shift();
+  }
+
+  effect(kind, origin, data={}, time=0.36) {
+    this.effects.push({kind,x:origin.x,y:origin.y,start:this.t,until:this.t+time,...data});
+  }
+
+  updateGates() {
+    for (const gate of this.map.gates) gate.open=this.enemies[gate.guardian].hp<=0;
+  }
+
+  pointWalkable(x,y,enemy=false) {
+    if (!this.map.floor(Math.floor(x/TILE),Math.floor(y/TILE))) return false;
+    for (const g of this.map.gates) if (!g.open && x>=g.x && x<g.x+g.w && y>=g.y && y<g.y+g.h) return false;
+    if (enemy) {
+      for (const b of this.barriers) if (b.hp>0 && segmentDistance({x,y},b.a,b.b)<13) return false;
+    }
+    return true;
+  }
+
+  walkable(x,y,r=0,enemy=false) {
+    return this.pointWalkable(x,y,enemy) && (r===0 || (
+      this.pointWalkable(x-r,y-r,enemy) && this.pointWalkable(x+r,y-r,enemy) &&
+      this.pointWalkable(x-r,y+r,enemy) && this.pointWalkable(x+r,y+r,enemy)));
+  }
+
+  clear(a,b,enemy=false, radius=0) {
+    return traceLine(a,b,(x,y)=>this.walkable(x,y,radius,enemy)).clear;
+  }
+
+  move(unit,x,y,enemy=false) {
+    const before={x:unit.x,y:unit.y};
+    const r=Math.min(unit.radius || 14,enemy ? 33 : 20);
+    if (this.walkable(unit.x+x,unit.y,r,enemy)) unit.x+=x;
+    if (this.walkable(unit.x,unit.y+y,r,enemy)) unit.y+=y;
+    return distance(unit,before)>0.01;
+  }
+
+  course(unit,target,enemy=false) {
+    const r=Math.min(unit.radius || 14, enemy ? 32 : 15);
+    const direct=distance(unit,target);
+    if (direct<6) return null;
+    if (direct<650 && this.clear(unit,target,enemy,r*0.8)) {
+      unit.path=null;
+      return target;
+    }
+    const targetKey=Math.floor(target.x/TILE)+Math.floor(target.y/TILE)*this.map.width;
+    if (!unit.path || unit.path.key!==targetKey && this.t>unit.path.until || this.t>unit.path.until+1) {
+      unit.path={key:targetKey,until:this.t+0.30+Math.random()*0.22,steps:findPath(this,unit,target,enemy,r*0.68)};
+    }
+    const steps=unit.path.steps;
+    while (steps.length && distance(unit,steps[0])<17) steps.shift();
+    return steps[0] || (direct<100 && this.clear(unit,target,enemy) ? target : null);
+  }
+
+  follow(hero, force=false) {
+    const humans=this.heroes.filter(h=>h.owner && h.status==='up');
+    if (!humans.length) return;
+    const nearest=humans.reduce((a,b)=>distance(hero,a)<distance(hero,b)?a:b);
+    let leader=this.heroes[hero.leader];
+    if (!leader || !leader.owner || leader.status!=='up') {
+      hero.leader=nearest.kind; hero.followLocked=false; hero.manualOffset=false; hero.followAt=0;
+      hero.offset=FORMATION[hero.kind]; hero.holding=false;
+      return;
+    }
+    if (hero.holding || nearest===leader || distance(hero,nearest)>94) {
+      hero.followAt=0;
+      if (humans.every(a=>a===leader || distance(a,leader)>190)) hero.followLocked=false;
+      return;
+    }
+    if (!force && !hero.followLocked && distance(hero,nearest)+22<distance(hero,leader)) {
+      if (!hero.followAt) hero.followAt=this.t+0.86;
+      if (this.t>=hero.followAt) {
+        hero.leader=nearest.kind; hero.followLocked=true; hero.manualOffset=false; hero.offset=FORMATION[hero.kind]; hero.followAt=0;
+      }
+    }
+  }
+
+  setSeat(player,other,keepPoint=null) {
+    const old=this.hero(player);
+    if (!old || !other || other.owner || other.status!=='up' || Object.values(this.seats).includes(other.kind)) return false;
+    this.stopChannel(old);
+    this.inputs.delete(player);
+    old.owner=null; old.leader=other.kind; old.holding=false; old.followLocked=true; old.manualOffset=true;
+    old.offset={x:clamp(old.x-other.x,-PARTY_LIMIT,PARTY_LIMIT),y:clamp(old.y-other.y,-PARTY_LIMIT,PARTY_LIMIT)};
+    this.seats[player]=other.kind;
+    other.owner=player; other.leader=null; other.holding=false;
+    if (keepPoint) this.dragClaim.set(player,{kind:other.kind,promoted:true,target:keepPoint,expires:this.t+1.2});
+    else this.dragClaim.delete(player);
+    this.event('switch',other.x,other.y,{player,hero:other.kind});
+    return true;
+  }
+
+  command(player, msg) {
+    const hero=this.hero(player);
+    if (!hero || !this.online.has(player) || !msg || typeof msg.type!=='string') return;
+    if (msg.type==='move') {
+      if (![msg.x,msg.y].every(Number.isFinite)) return;
+      const magnitude=Math.hypot(msg.x,msg.y);
+      this.inputs.set(player,{x:msg.x/Math.max(1,magnitude),y:msg.y/Math.max(1,magnitude),expire:this.t+0.45,hold:msg.hold===true});
+      return;
+    }
+    if (msg.type==='unshop') { this.shops.delete(player); return; }
+    if (msg.type==='cancel') {
+      this.stopChannel(hero); this.dragClaim.delete(player); this.inputs.delete(player);
+      return;
+    }
+    if (msg.type==='enter' && this.scene==='world' && player===this.hooks.controller?.()) {
+      if (!this.data.complete && Number.isInteger(msg.dungeon) && msg.dungeon===this.nextDungeon) {
+        this.loadRealm(msg.dungeon,0);
+        this.checkpoint(this.spawn,true);
+      }
+      return;
+    }
+    if (this.scene!=='play') return;
+    if (msg.type==='switch') {
+      const pick=this.heroes.filter(h=>!h.owner && h.status==='up' && !Object.values(this.seats).includes(h.kind) && distance(h,hero)<PARTY_LIMIT*1.3);
+      const other=Number.isInteger(msg.hero) ? pick.find(h=>h.kind===msg.hero) : pick.sort((a,b)=>distance(hero,a)-distance(hero,b))[0];
+      if (other && this.clear(hero,other)) this.setSeat(player,other);
+      return;
+    }
+    if (hero.status!=='up') return;
+    if (msg.type==='rally' || msg.type==='holdParty') {
+      for (const companion of this.heroes.filter(h=>!h.owner && h.leader===hero.kind)) {
+        companion.holding=msg.type==='holdParty';
+        if (!companion.holding) { companion.offset=FORMATION[companion.kind]; companion.manualOffset=false; }
+      }
+      this.event('command',hero.x,hero.y,{player,text:msg.type==='rally'?'Followers rallied':'Followers holding'});
+      return;
+    }
+    if (msg.type==='drag' || msg.type==='dragEnd') { this.positionCompanion(player,hero,msg); return; }
+    if (msg.type==='interact') { this.interact(player,hero,msg); return; }
+    if (msg.type==='buy' || msg.type==='upgrade') { this.purchase(player,hero,msg); return; }
+    if (msg.type==='aim' || msg.type==='end') {
+      if (hero.channel && (msg.slot===hero.channel.slot || msg.type==='end' && msg.slot===undefined)) {
+        if (msg.type==='end') this.stopChannel(hero);
+        else if (this.validPoint(msg)) hero.channel.aim={x:msg.x,y:msg.y};
+      }
+      return;
+    }
+    if (msg.type!=='cast' || !Number.isInteger(msg.slot) || msg.slot<0 || msg.slot>2 || this.shops.has(player)) return;
+    if (msg.x!==undefined && !this.validPoint(msg)) return;
+    this.cast(hero,msg.slot,msg.x===undefined?null:{x:msg.x,y:msg.y},msg.channel===true,msg.quick===true);
+  }
+
+  validPoint(value) {
+    return Number.isFinite(value.x) && Number.isFinite(value.y) &&
+      value.x > -TILE && value.y > -TILE && value.x < (this.map.width+1)*TILE && value.y < (this.map.height+1)*TILE;
+  }
+
+  positionCompanion(player,hero,msg) {
+    const claim=this.dragClaim.get(player);
+    if (msg.type==='dragEnd') {
+      if (claim && !claim.promoted) {
+        const target=this.heroes[claim.kind];
+        target.offset={x:target.x-hero.x,y:target.y-hero.y}; target.manualOffset=true;
+      }
+      this.dragClaim.delete(player);
+      return;
+    }
+    if (!this.validPoint(msg) || !Number.isInteger(msg.hero)) return;
+    const target=this.heroes[msg.hero];
+    if (!target || target.status!=='up') return;
+    if (claim?.promoted) {
+      if (claim.kind!==msg.hero) return;
+      claim.target={x:msg.x,y:msg.y}; claim.expires=this.t+1.2;
+      return;
+    }
+    if (target.owner || Object.values(this.seats).includes(target.kind) || distance(hero,target)>PARTY_LIMIT*1.3 || !this.clear(hero,target)) return;
+    for (const [id,value] of this.dragClaim) if (id!==player && value.kind===msg.hero && value.expires>this.t) return;
+    if (claim && claim.kind!==target.kind) return;
+    const angle=bearing(hero,msg);
+    const d=distance(hero,msg);
+    const limited=polar(hero,angle,Math.min(d,PARTY_LIMIT));
+    const point=traceLine(target,limited,(x,y)=>this.pointWalkable(x,y)).point;
+    const routeClear=d>PARTY_LIMIT+19 && this.clear(target,polar(hero,angle,PARTY_LIMIT+23),false,10);
+    const state=claim || {kind:target.kind,overAt:0,promoted:false};
+    state.expires=this.t+1.2; state.target=point;
+    if (routeClear && distance(hero,target)>PARTY_LIMIT-42) {
+      if (!state.overAt) state.overAt=this.t+0.16;
+      if (this.t>=state.overAt && this.setSeat(player,target,{x:msg.x,y:msg.y})) return;
+    } else state.overAt=0;
+    target.leader=hero.kind; target.followLocked=true; target.holding=false;
+    this.dragClaim.set(player,state);
+  }
+
+  nearestObject(hero,reach=85) {
+    return this.map.objects.filter(o=>!this.opened.has(o.id) && distance(hero,o)<reach && this.clear(hero,o))
+      .sort((a,b)=>distance(hero,a)-distance(hero,b))[0];
+  }
+
+  interact(player,hero,msg) {
+    const obj=typeof msg.id==='string' ? this.map.objects.find(o=>o.id===msg.id) : this.nearestObject(hero);
+    if (!obj || !VALID_MODES.has(obj.type) || distance(hero,obj)>90 || !this.clear(hero,obj) || this.opened.has(obj.id)) return;
+    if (obj.type==='checkpoint') { this.checkpoint(obj); return; }
+    if (obj.type==='shop') { this.shops.set(player,obj.id); this.stopChannel(hero); return; }
+    if (obj.type==='chest') {
+      this.opened.add(obj.id);
+      this.drop(obj,(obj.grade||1)*8+5, (obj.grade||1)*3+4);
+      this.event('chest',obj.x,obj.y);
+      this.effect('burst',obj,{radius:70,color:'#f6ca70'},0.54);
+      return;
+    }
+    if (obj.type==='exit' && this.map.guardians.some(id=>this.enemies[id].hp>0)) {
+      this.event('command',obj.x,obj.y,{player,text:'Defeat the guardians to open this passage.'});
+      return;
+    }
+    this.recordRealm();
+    if (obj.type==='back') {
+      const prev=this.map.progress-1;
+      this.loadRealm(Math.floor(prev/5),prev%5,'camp14');
+      this.checkpoint(this.spawn,true);
+      return;
+    }
+    if (this.map.progress===24) {
+      this.data.complete=true;
+      this.scene='win';
+      this.prompt='The hoard is yours.';
+      this.save();
+      this.event('victory',hero.x,hero.y);
+    } else if (this.map.level===4) {
+      this.nextDungeon=this.map.dungeon+1;
+      this.data.furthest=Math.max(this.nextDungeon,this.data.furthest);
+      this.data.dungeon=this.nextDungeon; this.data.level=0; this.data.checkpoint='camp0';
+      this.scene='world';
+      this.prompt='The route to '+DUNGEONS[this.nextDungeon].name+' is open.';
+      this.save();
+      this.event('victory',hero.x,hero.y);
+    } else {
+      this.loadRealm(this.map.dungeon,this.map.level+1);
+      this.checkpoint(this.spawn,true);
+    }
+  }
+
+  purchase(player,hero,msg) {
+    const shop=this.map.objects.find(o=>o.id===this.shops.get(player) && o.type==='shop');
+    if (!shop || distance(hero,shop)>108) return;
+    if (msg.type==='buy') {
+      if (!Number.isInteger(msg.material) || msg.material<0 || msg.material>=5) return;
+      const cost=8+this.map.dungeon*2;
+      if (this.data.coins<cost) { this.event('command',hero.x,hero.y,{player,text:'The party needs '+cost+' coins.'}); return; }
+      this.data.coins-=cost;
+      this.data.materials[msg.material]+=3;
+    } else {
+      if (!Number.isInteger(msg.hero) || !Number.isInteger(msg.slot) || msg.slot<0 || msg.slot>2 || !this.heroes[msg.hero]) return;
+      const upgrades=this.data.upgrades[msg.hero];
+      const current=upgrades[msg.slot];
+      if (current>=9 || msg.expected!==current) return;
+      const price=upgradePrice(HEROES[msg.hero].skills[msg.slot],current);
+      if (this.data.xp<price.xp || price.parts.some(([kind,qty])=>this.data.materials[kind]<qty)) {
+        this.event('command',hero.x,hero.y,{player,text:'The party needs more XP or materials.'}); return;
+      }
+      this.data.xp-=price.xp;
+      for (const [kind,qty] of price.parts) this.data.materials[kind]-=qty;
+      upgrades[msg.slot]++;
+      if (upgrades[msg.slot]%3===0) this.event('command',hero.x,hero.y,{player,text:'Tier '+(upgrades[msg.slot]/3)+' unlocked'});
+    }
+    this.event('shop',hero.x,hero.y,{player});
+  }
+
+  recordRealm() {
+    const enemies={};
+    for (const e of this.enemies) {
+      const base=this.map.enemies[e.id];
+      if (e.hp<=0) enemies[e.id]={hp:0};
+      else if (Math.round(e.hp)!==base.hp || Math.hypot(e.x-base.x,e.y-base.y)>2) enemies[e.id]={hp:Math.ceil(e.hp),x:Math.round(e.x),y:Math.round(e.y)};
+    }
+    this.data.realms[this.map.progress]={enemies,opened:[...this.opened],discovered:[...this.discovered],
+      explored:[...this.explored],loot:this.loot.map(({x,y,kind,qty})=>({x:Math.round(x),y:Math.round(y),kind,qty}))};
+  }
+
+  save() {
+    this.saved=structuredClone(this.data);
+    this.hooks.save?.(this.saved);
+  }
+
+  checkpoint(obj,silent=false) {
+    this.spawn=obj;
+    this.data.checkpoint=obj.id;
+    this.discovered.add(obj.id);
+    for (const hero of this.heroes) {
+      if (hero.status!=='up') {
+        const offset=FORMATION[hero.kind];
+        hero.x=obj.x+offset[0]*0.4; hero.y=obj.y+offset[1]*0.4;
+        hero.status='up'; hero.revive=0; hero.pending=[]; hero.hp=hero.maxHp*0.75;
+      }
+    }
+    this.recordRealm();
+    this.save();
+    if (!silent) {
+      this.event('checkpoint',obj.x,obj.y);
+      this.effect('burst',obj,{radius:155,color:'#a5e9e3'},0.85);
+      this.scene='recover'; this.sceneUntil=this.t+1.35; this.prompt='Checkpoint secured';
+      this.inputs.clear();
+      for (const hero of this.heroes) this.stopChannel(hero);
+    }
+  }
+
+  rollback() {
+    this.data=structuredClone(this.saved);
+    this.loadRealm(this.saved.dungeon,this.saved.level,this.saved.checkpoint);
+    this.prompt='Returning to the Waystone';
+    this.sceneUntil=this.t+2.4;
+  }
+
+  aim(hero, stats, target, quick=false) {
+    const aimed=target && distance(hero,target)>5;
+    let angle=aimed ? bearing(hero,target) : hero.angle;
+    let length=aimed ? Math.min(stats.range,distance(hero,target)) : stats.range;
+    if (quick && ['fireball','arrows','beam'].includes(stats.mode)) {
+      const choices=this.enemies.filter(e=>e.hp>0 && distance(hero,e)<stats.range+1 &&
+        Math.abs(angleDifference(bearing(hero,e),angle))<0.30 && this.clear(hero,e));
+      choices.sort((a,b)=>distance(hero,a)-distance(hero,b));
+      if (choices.length) { angle=bearing(hero,choices[0]); length=distance(hero,choices[0]); }
+      else length=stats.range;
+    }
+    if (['line','arrows','beam','sweep','square'].includes(stats.mode)) length=stats.range;
+    if (!aimed && stats.mode==='barrier') length=109;
+    const destination=polar(hero,angle,length);
+    const clipped=aimTrace(hero,destination,stats.mode,(x,y)=>this.pointWalkable(x,y));
+    return {angle,x:clipped.point.x,y:clipped.point.y,valid:distance(hero,clipped.point)>28,raw:destination};
+  }
+
+  cast(hero,slot,target,channel,quick=false) {
+    const skill=skillStats(hero,slot);
+    if (hero.channel || this.t<hero.global || this.t<hero.cds[slot]) { if (hero.owner) this.event('unready',hero.x,hero.y,{player:hero.owner}); return false; }
+    const aim=this.aim(hero,skill,target,quick);
+    if (['barrier','hail','fireball'].includes(skill.mode) && !aim.valid) return false;
+    hero.angle=aim.angle;
+    hero.aimed=true;
+    hero.lastCast=this.t;
+    const blessed=this.blessed(hero);
+    const rate=HEROES[hero.kind].rate*(blessed?1.52:1);
+    hero.global=this.t+0.31/rate;
+    this.lastAttack=this.t;
+    this.noise(hero,hero.owner?330:235);
+    if (skill.duration) {
+      const tapTime={arrows:0.59,shield:0.65,chant:0.95,beam:0.58}[skill.mode];
+      hero.channel={slot,start:this.t,until:this.t+(channel?skill.duration:tapTime),tick:this.t,aim:target||aim,quick};
+      if (hero.owner) this.event('cast',hero.x,hero.y,{hero:hero.kind,slot});
+      this.channelTick(hero);
+    } else {
+      hero.cds[slot]=this.t+skill.cd/rate;
+      this.resolve(hero,skill,aim);
+      this.event('cast',hero.x,hero.y,{hero:hero.kind,slot});
+    }
+    return true;
+  }
+
+  stopChannel(hero) {
+    if (!hero.channel) return;
+    const slot=hero.channel.slot;
+    hero.channel=null;
+    hero.cds[slot]=this.t+skillStats(hero,slot).cd/(HEROES[hero.kind].rate*(this.blessed(hero)?1.52:1));
+    hero.global=Math.max(hero.global,this.t+0.14);
+  }
+
+  blessed(hero) {
+    return this.heroes.some(p=>p.kind===3 && p.status==='up' && p.channel?.slot===1 && distance(p,hero)<skillStats(p,1).range);
+  }
+
+  protected(hero) {
+    return this.heroes.some(p=>p.kind===0 && p.status==='up' && p.guard>this.t && distance(p,hero)<skillStats(p,1).range);
+  }
+
+  channelTick(hero) {
+    const active=hero.channel;
+    if (!active) return;
+    if (this.t>=active.until || hero.status!=='up') { this.stopChannel(hero); return; }
+    if (this.t+0.0001<active.tick) return;
+    const skill=skillStats(hero,active.slot);
+    active.tick=this.t+skill.interval/(this.blessed(hero)&&skill.mode!=='chant'?1.36:1);
+    if (skill.mode==='chant') {
+      for (const member of this.heroes) if (member.status==='up' && distance(member,hero)<skill.range && this.clear(member,hero)) {
+        member.hp=Math.min(member.maxHp,member.hp+skill.power);
+      }
+      if (Math.round((this.t-active.start)*2)%3===0) this.event('heal',hero.x,hero.y);
+    } else if (skill.mode!=='shield') {
+      const aim=this.aim(hero,skill,active.aim,active.quick);
+      active.quick=false;
+      hero.angle=aim.angle;
+      this.resolve(hero,skill,aim);
+    }
+  }
+
+  resolve(hero,skill,aim) {
+    const {mode,range,width,power,tier}=skill;
+    const color=mode==='fireball'?'#ff9e53':HEROES[hero.kind].light;
+    const end={x:aim.x,y:aim.y};
+    const scale=HEROES[hero.kind].damage*(this.blessed(hero)?1.40:1)*(hero.owner?1:0.76);
+    const hurt=(enemy,m=1)=>this.hitEnemy(enemy,power*m*scale,hero);
+    const sameSide=(e,r=range)=>distance(e,hero)<r+e.radius && this.clear(hero,e);
+    const show=(kind,data={},time)=>this.effect(kind,hero,{angle:aim.angle,color,tier,...data},time);
+    if (mode==='guard') {
+      hero.guard=this.t+1.02+tier*0.22;
+      for (const other of this.heroes) if (distance(hero,other)<range) {
+        other.pending.length=0;
+      }
+      this.projectiles=this.projectiles.filter(p=>!p.enemy || distance(p,hero)>range);
+      for (const enemy of this.enemies) if (enemy.hp>0 && sameSide(enemy)) {
+        hurt(enemy,Math.abs(angleDifference(bearing(hero,enemy),aim.angle))<1.3 ? 1 : 0.58);
+        this.knock(enemy,hero,43+10*tier);
+        if (tier>=2) enemy.disrupted=this.t+1.4;
+      }
+      show('bubble',{radius:range},0.58);
+      show('arc',{radius:range,spread:1.25},0.32);
+      return;
+    }
+    if (mode==='barrier') {
+      const a=polar(end,aim.angle+PI/2,width/2), b=polar(end,aim.angle-PI/2,width/2);
+      const left=traceLine(end,a,(x,y)=>this.pointWalkable(x,y)).point;
+      const right=traceLine(end,b,(x,y)=>this.pointWalkable(x,y)).point;
+      this.barriers.push({id:++this.uid,x:end.x,y:end.y,a:left,b:right,hp:power,maxHp:power,until:this.t+9+tier*2.5,tier});
+      show('burst',{x:end.x,y:end.y,radius:width*0.52},0.32);
+      return;
+    }
+    if (mode==='hail') {
+      this.fields.push({id:++this.uid,kind:'hail',x:end.x,y:end.y,radius:width,until:this.t+0.77+tier*0.33,
+        next:this.t+0.32,interval:0.34,hero:hero.kind,power:power*scale*0.70,tier,color});
+      show('target',{x:end.x,y:end.y,radius:width},0.32);
+      return;
+    }
+    if (mode==='fireball') {
+      this.projectiles.push({id:++this.uid,x:hero.x,y:hero.y,enemy:false,angle:aim.angle,endX:end.x,endY:end.y,
+        expiry:this.t+1,speed:880,radius:width,damage:power*scale,hero:hero.kind,type:'fireball',tier,color});
+      return;
+    }
+    if (mode==='arrows') {
+      const angles=tier>=2?[aim.angle-0.075,aim.angle,aim.angle+0.075]:[aim.angle];
+      for (const angle of angles) {
+        this.projectiles.push({id:++this.uid,x:hero.x,y:hero.y,enemy:false,angle,endX:null,endY:null,
+          expiry:this.t+range/780,speed:780,radius:Math.max(4,width*0.40),damage:power*scale*(angles.length>1?0.76:1),
+          hero:hero.kind,type:'arrow',tier,color});
+      }
+      this.event('bow',hero.x,hero.y);
+      return;
+    }
+    if (mode==='disrupt') {
+      for (const enemy of this.enemies) if (enemy.hp>0 && sameSide(enemy)) {
+        enemy.disrupted=this.t+4.7+tier*1.4; enemy.disruptPower=Math.min(0.82,power);
+        if (tier>=2 && enemy.wind) { enemy.wind=null; enemy.next=this.t+0.7; }
+      }
+      show('disrupt',{radius:range},0.7);
+      return;
+    }
+    if (mode==='line' || mode==='beam') {
+      for (const enemy of this.enemies) if (enemy.hp>0 && sameSide(enemy) &&
+          segmentDistance(enemy,hero,end)<width+enemy.radius && Math.cos(angleDifference(bearing(hero,enemy),aim.angle))>0) hurt(enemy);
+      show(mode,{x2:end.x,y2:end.y,width},mode==='beam'?0.27:0.24);
+      return;
+    }
+    if (mode==='sweep') {
+      const spread=0.92+tier*0.21;
+      for (const enemy of this.enemies) if (enemy.hp>0 && sameSide(enemy) && Math.abs(angleDifference(bearing(hero,enemy),aim.angle))<spread) {
+        hurt(enemy); this.knock(enemy,hero,27+tier*15);
+      }
+      show('arc',{radius:range,spread},0.32);
+      return;
+    }
+    if (mode==='square') {
+      for (const enemy of this.enemies) {
+        const dx=enemy.x-hero.x, dy=enemy.y-hero.y;
+        const forward=dx*Math.cos(aim.angle)+dy*Math.sin(aim.angle);
+        const side=-dx*Math.sin(aim.angle)+dy*Math.cos(aim.angle);
+        if (enemy.hp>0 && forward>=-enemy.radius && forward<range+enemy.radius && Math.abs(side)<range/2+enemy.radius && this.clear(hero,enemy)) {
+          hurt(enemy);
+          if (tier) this.knock(enemy,hero,30+tier*10);
+        }
+      }
+      show('square',{radius:range},0.44);
+      if (tier>=2) this.fields.push({id:++this.uid,kind:'echo',...polar(hero,aim.angle,range),radius:range*0.70,tier,color,
+        next:this.t+0.28,until:this.t+0.31,interval:1,hero:hero.kind,power:power*scale*0.70});
+    }
+  }
+
+  noise(source,range) {
+    if (this.heroes.every(h=>h.status!=='up' || distance(h,source)>550)) return;
+    for (const e of this.enemies) if (e.hp>0 && distance(e,source)<range && this.clear(e,source)) {
+      e.hearing=this.t+2;
+    }
+  }
+
+  hitEnemy(enemy,power,source) {
+    if (enemy.hp<=0) return;
+    const blocked=enemy.ward>this.t ? 0.44 : 1;
+    const amount=Math.max(1,Math.round(power*(1-enemy.armor)*blocked));
+    enemy.hp=Math.max(0,enemy.hp-amount);
+    enemy.hearing=this.t+2.9;
+    enemy.alerted=true;
+    if (this.t-this.lastHit>30) this.chain=0;
+    this.lastHit=this.t;
+    this.lastEngaged=this.t;
+    this.effect('number',enemy,{text:String(amount),color:blocked<1?'#a9cbda':'#fff1cb',dy:enemy.radius},0.58);
+    this.event('hit',enemy.x,enemy.y);
+    if (enemy.hp>0) return;
+    this.chain++;
+    this.data.stats.kills++;
+    this.data.xp+=Math.round(([0,5,12,21,118,230][enemy.rank]+this.map.dungeon*2)*(1+Math.min(0.65,(this.chain-1)*0.032)));
+    this.drop(enemy,[0,4,10,17,39,67][enemy.rank]+this.map.dungeon, [0,1,2,4,7,12][enemy.rank]);
+    this.effect('burst',enemy,{radius:enemy.radius*2.9,color:enemy.eyes,tier:enemy.rank>=4?2:0},0.62);
+    if (enemy.rank>=4) {
+      this.updateGates();
+      this.event('victory',enemy.x,enemy.y);
+    }
+  }
+
+  nextLanding(origin,x,y) {
+    const end={x,y};
+    const point=traceLine(origin,end,(a,b)=>this.pointWalkable(a,b)).point;
+    return {x:point.x,y:point.y};
+  }
+
+  drop(origin,coins,parts) {
+    const count=Math.max(1,Math.min(6,Math.ceil(coins/6)));
+    for (let i=0;i<count+parts;i++) {
+      const scatter=polar(origin,i*2.399+Math.random(),18+Math.random()*(i>=count?69:51));
+      const at=this.nextLanding(origin,scatter.x,scatter.y);
+      const kind=i<count ? -1 : Math.floor(Math.random()*5);
+      const qty=kind===-1 ? Math.floor(coins/count)+(i<coins%count?1:0) : origin.rank>=3 ? 2 : 1;
+      this.loot.push({...at,id:++this.uid,kind,qty,born:this.t});
+    }
+  }
+
+  knock(enemy,source,amount) {
+    if (enemy.hp<=0) return;
+    const factor=enemy.rank>=4 ? 0.14 : enemy.rank===3 ? 0.58 : 1;
+    const dir=bearing(source,enemy);
+    const end=polar(enemy,dir,amount*factor);
+    const clipped=traceLine(enemy,end,(x,y)=>this.walkable(x,y,Math.min(enemy.radius,30),true)).point;
+    this.move(enemy,clipped.x-enemy.x,clipped.y-enemy.y,true);
+  }
+
+  queueDamage(hero,enemy,damage,other=false) {
+    if (hero.status!=='up'||this.protected(hero)) return;
+    const type=HEROES[hero.kind];
+    const disruption=enemy.disrupted>this.t ? enemy.disruptPower||0.35 : 0;
+    const accuracy=(enemy.rank>=4?0.98:0.91)-type.defense-disruption*0.31;
+    if (Math.random()>accuracy) {
+      this.effect('number',hero,{text:'Miss',color:'#aebea9',dy:19},0.40);
+      return;
+    }
+    const shield=this.heroes.find(h=>h.kind===2 && h.channel?.slot===1 && h.status==='up' && distance(h,enemy)<skillStats(h,1).range);
+    const low=0.68+Math.pow(Math.random(),1+disruption*4)*0.32;
+    const multiplier=DIFFICULTY_SCALE[this.data.difficulty]*(shield?1-Math.min(skillStats(shield,1).power,0.74):1);
+    const amount=Math.max(1,Math.round(damage*low*(1-type.armor)*multiplier*(1-disruption*0.13)*(other?0.9:1)));
+    hero.pending.push({at:this.t+0.18,amount});
+  }
+
+  applyDamage(hero,dmg) {
+    if (hero.status!=='up' || this.protected(hero)) return;
+    hero.hp=Math.max(0,hero.hp-dmg);
+    hero.lastHurt=this.t;
+    this.effect('number',hero,{text:'−'+dmg,color:'#ff9290',dy:24},0.63);
+    this.event('hurt',hero.x,hero.y,{hero:hero.kind});
+    if (hero.hp>0) return;
+    this.stopChannel(hero);
+    hero.pending=[];
+    hero.status=this.data.difficulty==='Easy'?'stunned':'fallen';
+    hero.until=this.t+10; hero.revive=0;
+    this.event('down',hero.x,hero.y,{hero:hero.kind});
+    this.effect('burst',hero,{radius:36,color:HEROES[hero.kind].color},0.65);
+  }
+
+  updateHero(hero,dt) {
+    while (hero.pending.length && hero.pending[0].at<=this.t) this.applyDamage(hero,hero.pending.shift().amount);
+    if (hero.status==='stunned') {
+      if (this.t>=hero.until) {hero.status='up'; hero.hp=hero.maxHp*0.35; this.event('heal',hero.x,hero.y);}
+      return;
+    }
+    if (hero.status==='fallen') {
+      if (this.data.difficulty!=='Medium') return;
+      const reviver=this.heroes.find(h=>h.status==='up' && h.owner && distance(h,hero)<32 &&
+        Math.hypot(this.inputs.get(h.owner)?.x||0,this.inputs.get(h.owner)?.y||0)<0.13 && (h.lastCast||-100)<this.t-0.24 && !h.channel);
+      if (!reviver) {hero.revive=0; return;}
+      if (hero.reviver!==reviver.kind) hero.revive=0;
+      hero.reviver=reviver.kind;
+      hero.revive+=dt;
+      if (hero.revive>=10) {hero.hp=hero.maxHp*0.45; hero.status='up'; hero.revive=0; this.event('heal',hero.x,hero.y);}
+      return;
+    }
+    if (this.t-hero.lastHurt>3.4) hero.hp=Math.min(hero.maxHp,hero.hp+(2.2+hero.maxHp*0.0058)*dt);
+    if (hero.owner) {
+      const claim=this.dragClaim.get(hero.owner);
+      let input=this.inputs.get(hero.owner);
+      if (claim?.promoted && claim.expires>this.t) {
+        const point=this.course(hero,claim.target);
+        const d=point?distance(hero,point):0;
+        input=d>5?{x:(point.x-hero.x)/d,y:(point.y-hero.y)/d,expire:this.t+1}:null;
+      }
+      if (claim && !claim.promoted) input=null;
+      if (input && input.expire>=this.t) {
+        if (Math.hypot(input.x,input.y)>0.12) {
+          if ((hero.lastCast||-100)<this.t-0.8 && !hero.channel) hero.angle=Math.atan2(input.y,input.x);
+          this.move(hero,input.x*HERO_SPEED*dt,input.y*HERO_SPEED*dt);
+          hero.walk=this.t+0.1;
+        }
+      }
+    } else {
+      this.controlCompanion(hero,dt);
+    }
+    this.channelTick(hero);
+  }
+
+  controlCompanion(hero,dt) {
+    const claims=[...this.dragClaim.entries()];
+    const ordering=claims.find(([,claim])=>!claim.promoted && claim.kind===hero.kind && claim.expires>this.t);
+    if (ordering) {
+      const {target}=ordering[1];
+      const waypoint=this.course(hero,target);
+      if (waypoint) this.advance(hero,waypoint,HERO_SPEED,dt);
+      return;
+    }
+    this.follow(hero);
+    const leader=this.heroes[hero.leader];
+    if (!leader) return;
+    if (hero.holding && distance(hero,leader)>PARTY_LIMIT) hero.holding=false;
+    const hold=this.inputs.get(leader.owner);
+    const formationHold=hero.holding || hold?.hold && hold.expire>=this.t;
+    const offset=Array.isArray(hero.offset)?{x:hero.offset[0],y:hero.offset[1]}:hero.offset;
+    const ideal={x:leader.x+offset.x,y:leader.y+offset.y};
+    const fallback=polar(leader,bearing(leader,hero),54+hero.kind*18);
+    const dest=this.walkable(ideal.x,ideal.y,15) && this.clear(leader,ideal) ? ideal :
+      this.walkable(fallback.x,fallback.y,15) && this.clear(leader,fallback) ? fallback : leader;
+    let followed=false;
+    if (!formationHold && distance(hero,dest)>24) {
+      const point=this.course(hero,dest);
+      if (point) followed=this.advance(hero,point,HERO_SPEED,dt);
+    }
+    const threats=this.enemies.filter(e=>e.hp>0 && e.alerted && distance(e,hero)<375 && this.clear(hero,e));
+    if (!threats.length || this.t<hero.global || hero.channel) return;
+    threats.sort((a,b)=>distance(a,hero)-distance(b,hero));
+    const target=threats[0], d=distance(hero,target);
+    if (!followed && !formationHold && distance(hero,leader)<PARTY_LIMIT-40 && hero.kind%3===0 && d>96 && d<210 && distance(target,leader)<245) {
+      this.advance(hero,target,HERO_SPEED,dt);
+    }
+    const weak=this.heroes.some(h=>h.status==='up' && h.hp/h.maxHp<0.64 && distance(h,hero)<245);
+    const imminent=threats.some(e=>e.wind && distance(e,hero)<145);
+    if (hero.cds[1]<=this.t && ((hero.kind===0 && imminent) || (hero.kind===2 && d<168) ||
+      (hero.kind===3 && weak) || (hero.kind===1 && d<161 && threats.length>2))) {
+      const aim=hero.kind===1?polar(hero,bearing(hero,target),Math.min(d*0.62,109)):target;
+      if (this.cast(hero,1,aim,hero.kind===2||hero.kind===3)) return;
+    }
+    if (hero.cds[2]<=this.t && d<skillStats(hero,2).range && (threats.length>1 || target.rank>=2)) {
+      if (this.cast(hero,2,target,hero.kind===2)) return;
+    }
+    if (hero.cds[0]<=this.t && d<skillStats(hero,0).range) this.cast(hero,0,target,false);
+  }
+
+  advance(unit,to,speed,dt,enemy=false) {
+    const d=distance(unit,to);
+    if (d<3) return false;
+    const direction=bearing(unit,to);
+    const angle=direction;
+    if (!unit.channel && ((unit.lastCast||-100)<this.t-0.64 || enemy)) unit.angle=angle;
+    const step=Math.min(d,speed*dt);
+    const moved=this.move(unit,Math.cos(angle)*step,Math.sin(angle)*step,enemy);
+    if (moved) unit.walk=this.t+0.12;
+    return moved;
+  }
+
+  enemyBehavior(enemy,dt) {
+    if (enemy.hp<=0) return;
+    const near=this.heroes.filter(h=>h.status==='up' && distance(h,enemy)<555);
+    if (!near.length) {enemy.awake=0; enemy.wind=null; return;}
+    enemy.awake=1;
+    const seen=near.filter(h=>distance(h,enemy)<(enemy.rank>=4?414:292) && this.clear(enemy,h));
+    if (!enemy.alerted && (seen.length || enemy.hearing>this.t)) {
+      enemy.alerted=true; enemy.next=this.t+(enemy.rank===5?0.9:0.45)+Math.random()*0.25;
+      this.event(enemy.rank===5?'boss':'alert',enemy.x,enemy.y);
+    }
+    if (!enemy.alerted) return;
+    if (enemy.wind) {
+      if (this.t>=enemy.wind.until) this.enemyStrike(enemy);
+      return;
+    }
+    const choices=seen.length?seen:near;
+    choices.sort((a,b)=>distance(a,enemy)-distance(b,enemy));
+    const target=choices[0], d=distance(enemy,target);
+    const shield=this.heroes.find(h=>h.kind===2 && h.channel?.slot===1 && h.status==='up' && distance(h,enemy)<skillStats(h,1).range);
+    const speed=enemy.speed*(shield?1-Math.min(0.68,skillStats(shield,1).power*1.12):1);
+    if (enemy.rank===5 && this.bossRecharge(enemy,dt,speed)) return;
+    const barrier=this.barriers.find(b=>b.hp>0 && segmentDistance(enemy,b.a,b.b)<enemy.radius+32 &&
+      segmentDistance(b,target,enemy)<83);
+    const available=enemy.attacks.filter(key=>{
+      const skill=ENEMY_ATTACKS[key];
+      return (enemy.cds[key]||0)<=this.t && d<skill.range+target.radius*0.4 &&
+        (key!=='ward'||enemy.hp<enemy.maxHp*0.91) && this.clear(enemy,target);
+    });
+    if (this.t>=enemy.next && (available.length || barrier)) {
+      let type=available[0] || enemy.attacks[0];
+      if (available.length>1) {
+        if (enemy.rank===5 && available.length>2) type=available[1+Math.floor(Math.random()*(available.length-1))];
+        else if (Math.random()<0.56) type=available[Math.floor(Math.random()*available.length)];
+      }
+      const skill=ENEMY_ATTACKS[type];
+      const angle=bearing(enemy,barrier||target);
+      const pos=(skill.type==='self'||skill.type==='ward') ? enemy :
+        polar(enemy,angle,Math.min(distance(enemy,barrier||target),skill.range));
+      enemy.wind={type,angle,x:pos.x,y:pos.y,until:this.t+skill.wind*(enemy.disrupted>this.t?1.29:1),start:this.t,barrier:barrier?.id};
+      enemy.angle=angle;
+      if (enemy.rank>=4) this.event('wind',enemy.x,enemy.y);
+      return;
+    }
+    const preferred=ENEMY_ATTACKS[enemy.attacks[0]];
+    const targetDistance=preferred.type==='bolt' ? 175 : preferred.type==='circle' || preferred.type==='ward' ? 101 : 38;
+    if (d<targetDistance && this.clear(enemy,target,true)) {
+      if (d<enemy.radius+19) this.advance(enemy,polar(enemy,bearing(target,enemy),TILE),speed*0.3,dt,true);
+      return;
+    }
+    const point=this.course(enemy,target,true);
+    if (point) this.advance(enemy,point,speed,dt,true);
+  }
+
+  bossRecharge(enemy,dt,speed) {
+    const anchors=this.map.anchors.filter(a=>a.guardian===enemy.id);
+    if (!anchors.length) return false;
+    if (!enemy.anchor && this.t>enemy.anchorIntent) {
+      const modes=anchors.filter(a=>(enemy.recharges?.[a.kind]||0)<this.t && enemy.hp<enemy.maxHp*(a.kind==='heal'?0.73:0.92));
+      if (modes.length) enemy.anchor=modes.find(a=>a.kind==='heal')||modes[0];
+      enemy.anchorIntent=this.t+6;
+    }
+    if (!enemy.anchor) return false;
+    const target=enemy.anchor;
+    if (distance(enemy,target)<44) {
+      enemy.recharges||={};
+      enemy.recharges[target.kind]=this.t+(target.kind==='heal'?31:21);
+      if (target.kind==='heal') enemy.hp=Math.min(enemy.maxHp,enemy.hp+enemy.maxHp*0.075);
+      else { enemy.cds={}; enemy.next=this.t+0.35; }
+      this.effect('burst',target,{radius:117,color:target.kind==='heal'?'#b1efad':'#ffe998',tier:2},0.8);
+      this.event('wind',target.x,target.y);
+      enemy.anchor=null;
+      return true;
+    }
+    const point=this.course(enemy,target,true);
+    if (point && this.advance(enemy,point,speed*1.32,dt,true)) return true;
+    enemy.anchor=null;
+    return false;
+  }
+
+  enemyStrike(enemy) {
+    const wind=enemy.wind;
+    enemy.wind=null;
+    const attack=ENEMY_ATTACKS[wind.type];
+    const disrupted=enemy.disrupted>this.t;
+    const multiplier=(disrupted?1.42+(enemy.disruptPower||0.35)*0.36:1);
+    enemy.cds[wind.type]=this.t+attack.cd*multiplier;
+    enemy.next=this.t+(enemy.rank===5?1.04:enemy.rank===4?0.65:0.47)*multiplier;
+    this.lastAttack=this.t; this.lastEngaged=this.t;
+    const color=enemy.rank===5?'#ff754d':'#f39a81';
+    const damage=enemy.damage*attack.power;
+    const area=(position,r)=> {
+      for (const h of this.heroes) if (distance(h,position)<r+h.radius && this.clear(position,h)) this.queueDamage(h,enemy,damage);
+      this.effect('danger',position,{radius:r,color,tier:enemy.rank>=4?1:0},0.40);
+    };
+    this.event('enemy',enemy.x,enemy.y);
+    const b=this.barriers.find(v=>v.id===wind.barrier && v.hp>0);
+    if (b) {
+      b.hp-=damage*1.28;
+      this.effect('burst',b,{radius:25,color:'#eeac74'},0.24);
+      if (b.hp<=0) this.event('break',b.x,b.y);
+      return;
+    }
+    if (attack.type==='ward') {
+      enemy.ward=this.t+1.65;
+      this.effect('bubble',enemy,{radius:enemy.radius+19,color:'#ffd08c'},1.5);
+      for (const h of this.heroes) if (distance(enemy,h)<70 && this.clear(h,enemy)) this.queueDamage(h,enemy,damage);
+      return;
+    }
+    if (attack.type==='bolt'||attack.type==='volley') {
+      const offsets=attack.type==='volley' ? [-0.32,-0.15,0,0.15,0.32] : [0];
+      for (const extra of offsets) this.projectiles.push({id:++this.uid,enemy:true,source:enemy.id,x:enemy.x,y:enemy.y,
+        angle:wind.angle+extra,speed:attack.speed,damage,radius:8,expiry:this.t+attack.range/attack.speed,type:'bolt',color,tier:enemy.rank>=4?1:0});
+      return;
+    }
+    if (attack.type==='arc') {
+      this.effect('arc',enemy,{angle:wind.angle,spread:attack.angle,radius:attack.range,color},0.32);
+      for (const h of this.heroes) if (distance(enemy,h)<attack.range+h.radius && this.clear(enemy,h,true) &&
+        Math.abs(angleDifference(bearing(enemy,h),wind.angle))<attack.angle) this.queueDamage(h,enemy,damage);
+      if (attack.dash) {
+        const end=traceLine(enemy,polar(enemy,wind.angle,attack.dash),(x,y)=>this.walkable(x,y,Math.min(enemy.radius,30),true)).point;
+        this.move(enemy,end.x-enemy.x,end.y-enemy.y,true);
+      }
+      return;
+    }
+    area(wind,attack.radius);
+    if (attack.type==='rain') {
+      for (const h of this.heroes) if (h.status==='up' && distance(h,enemy)<430 && distance(h,wind)>attack.radius) {
+        this.fields.push({id:++this.uid,kind:'rain',x:h.x,y:h.y,radius:attack.radius*0.78,until:this.t+0.85,next:this.t+0.63,
+          interval:1,enemy:enemy.id,power:damage,color,tier:1});
+      }
+    }
+    if (attack.linger) this.fields.push({id:++this.uid,kind:'pool',x:wind.x,y:wind.y,radius:attack.radius,
+      until:this.t+attack.linger,next:this.t+0.72,interval:0.75,enemy:enemy.id,power:damage*0.56,color,tier:0});
+  }
+
+  updateProjectiles(dt) {
+    const active=[];
+    for (const p of this.projectiles) {
+      if (this.t>=p.expiry) continue;
+      const from={x:p.x,y:p.y};
+      const advance=polar(p,p.angle,p.speed*dt);
+      const end=p.type==='fireball'?{x:p.endX,y:p.endY}:null;
+      const done=end && distance(from,end)<=p.speed*dt;
+      const next=done?end:advance;
+      const ray=traceLine(from,next,(x,y)=>this.pointWalkable(x,y,p.enemy));
+      p.x=ray.point.x; p.y=ray.point.y;
+      if (p.type==='fireball') {
+        if (done || !ray.clear) {
+          for (const e of this.enemies) if (e.hp>0 && distance(e,p)<p.radius+e.radius && this.clear(p,e)) this.hitEnemy(e,p.damage,this.heroes[p.hero]);
+          this.effect('burst',p,{radius:p.radius,color:p.color,tier:p.tier},0.64);
+          if (p.tier>=1) this.fields.push({id:++this.uid,kind:'ember',x:p.x,y:p.y,radius:p.radius*0.72,until:this.t+0.85+p.tier*0.45,
+            next:this.t+0.38,interval:0.42,hero:p.hero,power:p.damage*0.32,color:p.color,tier:p.tier});
+          this.event('fire',p.x,p.y);
+        } else active.push(p);
+        continue;
+      }
+      if (p.enemy) {
+        if (this.heroes.some(h=>h.kind===0 && h.status==='up' && h.guard>this.t && distance(h,p)<skillStats(h,1).range)) continue;
+        const target=this.heroes.find(h=>h.status==='up' && segmentDistance(h,from,p)<h.radius+p.radius);
+        if (target) { this.queueDamage(target,this.enemies[p.source],p.damage); continue; }
+        if (!ray.clear) {
+          const b=this.barriers.find(b=>b.hp>0 && segmentDistance(p,b.a,b.b)<20);
+          if (b) {b.hp-=p.damage; if (b.hp<=0) this.event('break',b.x,b.y);}
+          continue;
+        }
+      } else {
+        const targets=this.enemies.filter(e=>e.hp>0 && segmentDistance(e,from,p)<e.radius+p.radius && this.clear(from,e));
+        if (targets.length) {
+          targets.sort((a,b)=>distance(a,from)-distance(b,from));
+          this.hitEnemy(targets[0],p.damage,this.heroes[p.hero]); continue;
+        }
+        if (!ray.clear) continue;
+      }
+      active.push(p);
+    }
+    this.projectiles=active;
+  }
+
+  updateFields() {
+    for (const field of this.fields) {
+      if (field.next>this.t || field.until<this.t) continue;
+      field.next=this.t+field.interval;
+      if (field.enemy!==undefined) {
+        for (const h of this.heroes) if (distance(h,field)<field.radius+h.radius && this.clear(field,h)) {
+          this.queueDamage(h,this.enemies[field.enemy],field.power,true);
+        }
+      } else {
+        for (const e of this.enemies) if (e.hp>0 && distance(e,field)<field.radius+e.radius && this.clear(field,e)) {
+          this.hitEnemy(e,field.power,this.heroes[field.hero]);
+        }
+        this.effect(field.kind==='hail'?'hail':'burst',field,{radius:field.radius,color:field.color,tier:field.tier},0.31);
+      }
+    }
+  }
+
+  step(dt) {
+    this.t+=dt;
+    if (this.scene!=='play') {
+      if (this.scene==='recover' && this.t>=this.sceneUntil) this.scene='play';
+      return;
+    }
+    this.data.stats.time+=dt;
+    for (const [id,claim] of this.dragClaim) if (claim.expires<this.t) this.dragClaim.delete(id);
+    for (const h of this.heroes) this.updateHero(h,dt);
+    if (this.data.difficulty!=='Easy' && this.heroes.every(h=>h.status==='fallen')) { this.rollback(); return; }
+    for (const enemy of this.enemies) this.enemyBehavior(enemy,dt);
+    this.updateProjectiles(dt);
+    this.updateFields();
+    this.fields=this.fields.filter(f=>f.until>this.t);
+    this.effects=this.effects.filter(f=>f.until>this.t);
+    this.barriers=this.barriers.filter(b=>b.until>this.t && b.hp>0);
+    this.loot=this.loot.filter(drop=>{
+      if (this.t-drop.born<0.35) return true;
+      const picker=this.heroes.find(h=>h.status==='up' && distance(h,drop)<31);
+      if (!picker) return true;
+      if (drop.kind===-1) this.data.coins+=drop.qty;
+      else this.data.materials[drop.kind]+=drop.qty;
+      this.event('loot',drop.x,drop.y,{coin:drop.kind===-1});
+      return false;
+    });
+    for (const room of this.map.rooms) {
+      if (!this.explored.has(room.i) && this.heroes.some(h=>h.status==='up' && h.owner && distance(h,room)<175)) this.explored.add(room.i);
+    }
+    for (const [id,objId] of this.shops) {
+      const obj=this.map.objects.find(o=>o.id===objId);
+      const hero=this.hero(id);
+      if (!hero || hero.status!=='up' || distance(hero,obj)>108) this.shops.delete(id);
+    }
+  }
+
+  mood() {
+    const active=this.enemies.filter(e=>e.hp>0 && e.awake && e.alerted);
+    if (active.some(e=>e.rank===5)) return 'boss';
+    if (active.some(e=>e.wind) || active.length && (this.t-this.lastEngaged<5 || this.t-this.lastAttack<2.1)) return 'combat';
+    if (this.t-this.lastHit<30) return 'victory';
+    if (active.length) return 'alert';
+    return 'idle';
+  }
+
+  snapshot() {
+    const r=n=>Math.round(n*10)/10;
+    const visible=e=>this.heroes.some(h=>distance(e,h)<920);
+    const select=(entries,limit)=>entries.filter(visible).slice(-limit);
+    return {
+      t:this.t,serial:this.serial,scene:this.scene,prompt:this.prompt, dungeon:this.map.dungeon,level:this.map.level,next:this.nextDungeon??null,
+      difficulty:this.data.difficulty,furthest:this.data.furthest,complete:this.data.complete,
+      xp:this.data.xp,coins:this.data.coins,materials:this.data.materials,stats:this.data.stats,checkpoint:this.spawn.id,
+      chain:this.t-this.lastHit<30?this.chain:0, remaining:Math.max(0,30-(this.t-this.lastHit)),mood:this.mood(),
+      heroes:this.heroes.map(({kind,x,y,hp,maxHp,angle,status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed})=>(
+        {kind,x:r(x),y:r(y),hp:r(hp),maxHp,angle:r(angle),status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed})),
+      enemies:select(this.enemies.filter(e=>e.hp>0),88).map(({id,x,y,hp,awake,alerted,angle,walk,wind,ward,disrupted,anchor,recharges})=>(
+        {id,x:r(x),y:r(y),hp:r(hp),awake,alerted,angle:r(angle),walk,wind,ward,disrupted,anchor:anchor?.kind,recharges})),
+      projectiles:select(this.projectiles,48).map(({id,x,y,enemy,angle,type,tier,color})=>({id,x:r(x),y:r(y),enemy,angle:r(angle),type,tier,color})),
+      effects:select(this.effects,40), fields:select(this.fields,20), barriers:select(this.barriers,12),loot:select(this.loot,110),
+      events:this.events.slice(-34), seats:this.seats, shops:Object.fromEntries(this.shops), opened:[...this.opened],discovered:[...this.discovered],
+      explored:[...this.explored], gates:this.map.gates.map(g=>g.open), drag:[...this.dragClaim].map(([id,c])=>[id,c.kind,c.promoted])
+    };
+  }
+
+  transfer() {
+    this.recordRealm();
+    return {data:this.data,saved:this.saved,seats:this.seats,t:this.t,serial:this.serial,uid:this.uid,next:this.nextDungeon??null,
+      scene:this.scene,prompt:this.prompt,heroes:this.heroes.map(h=>({x:h.x,y:h.y,hp:h.hp,status:h.status,until:h.until})),map:[this.map.dungeon,this.map.level,this.spawn.id]};
+  }
+
+  static restore(packet,hooks) {
+    const world=new Expedition(packet.data,packet.seats,hooks);
+    world.saved=structuredClone(packet.saved);
+    world.t=packet.t; world.uid=packet.uid; world.serial=packet.serial;
+    if (packet.scene==='world' || packet.scene==='win') {
+      world.loadRealm(...packet.map);
+      world.scene=packet.scene; world.prompt=packet.prompt; world.nextDungeon=packet.next;
+    } else {
+      packet.heroes.forEach((hero,i)=>Object.assign(world.heroes[i],hero));
+      world.sceneUntil=world.t+0.65;
+    }
+    return world;
+  }
+}
+
+function aimTrace(origin,destination,mode,walkable) {
+  const line=traceLine(origin,destination,walkable);
+  if (line.clear || mode!=='hail' || !walkable(destination.x,destination.y)) return line;
+  const angle=bearing(origin,destination)+PI/2;
+  for (const offset of [-21,21]) {
+    const edge=polar(destination,angle,offset);
+    if (traceLine(origin,edge,walkable).clear && traceLine(edge,destination,walkable).clear) {
+      return {clear:true,point:destination};
+    }
+  }
+  return line;
+}
+
+function traceLine(a,b,walkable) {
+  const dx=b.x-a.x,dy=b.y-a.y;
+  const count=Math.max(1,Math.ceil(Math.hypot(dx,dy)/10));
+  let x=a.x,y=a.y;
+  for (let i=1;i<=count;i++) {
+    const px=a.x+dx*i/count, py=a.y+dy*i/count;
+    if (!walkable(px,py)) return {clear:false,point:{x,y}};
+    x=px; y=py;
+  }
+  return {clear:true,point:{x,y}};
+}
+
+function findPath(world,a,b,enemy,radius) {
+  const tiles=world.map;
+  const beginX=Math.floor(a.x/TILE), beginY=Math.floor(a.y/TILE);
+  const targetX=Math.floor(b.x/TILE),targetY=Math.floor(b.y/TILE);
+  const key=(x,y)=>y*tiles.width+x;
+  const dist=(x,y)=>Math.abs(targetX-x)+Math.abs(targetY-y);
+  const steps=[], open=[{x:beginX,y:beginY,score:dist(beginX,beginY),cost:0,parent:null}];
+  const costs=new Map([[key(beginX,beginY),0]]);
+  const dirs=[[1,0],[-1,0],[0,1],[0,-1]];
+  let candidate=open[0], count=0;
+  while (open.length && count++<620) {
+    let best=0;
+    for (let i=1;i<open.length;i++) if (open[i].score<open[best].score) best=i;
+    const current=open[best];
+    open[best]=open[open.length-1]; open.pop();
+    if (dist(current.x,current.y)<dist(candidate.x,candidate.y)) candidate=current;
+    if (current.x===targetX && current.y===targetY) break;
+    for (const [dx,dy] of dirs) {
+      const x=current.x+dx,y=current.y+dy,f=key(x,y), next=center(x,y);
+      if (!tiles.floor(x,y) || costs.has(f) && costs.get(f)<=current.cost+1 || !world.walkable(next.x,next.y,radius,enemy)) continue;
+      const cost=current.cost+1;
+      costs.set(f,cost);
+      open.push({x,y,score:cost+1.04*dist(x,y),cost,parent:current});
+    }
+  }
+  while (candidate?.parent) {
+    steps.push(center(candidate.x,candidate.y));
+    candidate=candidate.parent;
+  }
+  return steps.reverse();
+}

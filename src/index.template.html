@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1117">
+<meta name="description" content="Drag’nDelve is a four-hero, torchlit dungeon crawl. Explore 25 handcrafted levels solo or with friends.">
+<title>Drag’nDelve</title>
+<style>/* GAME_STYLE */</style>
+</head>
+<body>
+<main id="app">
+  <section id="home" class="home" aria-label="Drag’nDelve main menu">
+    <div class="cover" aria-hidden="true"></div>
+    <div class="home-panel">
+      <div class="title-block">
+        <div class="brand-mark" aria-hidden="true"><span></span><b>✦</b><span></span></div>
+        <h1>Drag’nDelve</h1>
+        <p>Four heroes. Five dungeons. One way down.</p>
+      </div>
+      <div class="home-actions">
+        <button class="primary" data-open="new">New expedition <span aria-hidden="true">↗</span></button>
+        <button data-action="continue" id="resume">Continue <span id="resumeDetail"></span></button>
+        <div class="two-buttons">
+          <button data-action="multiplayer">Co-op</button><button data-action="world">Overworld</button>
+        </div>
+      </div>
+      <div class="meta-actions">
+        <button data-open="help">Controls</button>
+        <button data-open="settings">Settings</button>
+        <button data-action="fullscreen">Full screen</button>
+      </div>
+    </div>
+    <p class="cover-caption">The Broken Keep</p>
+  </section>
+
+  <section id="arena" aria-label="Dungeon exploration" hidden>
+    <canvas id="dungeon" aria-label="Dungeon and characters" tabindex="-1"></canvas>
+    <div class="arena-hud">
+      <header class="ingame-top">
+        <div class="location">
+          <p id="dungeonName"></p>
+          <h1 id="levelName"></h1>
+          <p id="stageName"></p>
+        </div>
+        <div class="hud-right">
+          <div class="hud-tools">
+            <button data-action="map" aria-label="Local map" title="Local map (M)">◇</button>
+            <button data-action="fullscreen" aria-label="Full screen" title="Full screen (F)">⛶</button>
+            <button data-open="pause" aria-label="Game menu" title="Game menu (Esc)">☰</button>
+          </div>
+          <p class="wallet"><span id="goldHud"></span> <span id="xpHud"></span></p>
+        </div>
+      </header>
+      <div id="partyHud" class="party-hud" aria-label="Party health"></div>
+      <div class="combat-hud">
+        <div id="chainHud" class="chain" hidden>
+          <div><span id="chainText"></span><span id="chainTime"></span></div>
+          <i id="chainBar"></i>
+        </div>
+        <div id="bossHud" class="boss-hud" hidden>
+          <div><span id="bossName"></span><span id="bossAction"></span></div>
+          <i id="bossHp"></i>
+        </div>
+      </div>
+      <output id="toast" class="toast" aria-live="polite"></output>
+      <div class="bottom-hud">
+        <button id="objectHint" class="object-hint" data-action="interact" hidden></button>
+        <output id="aimHint" class="aim-hint" hidden></output>
+        <div id="skillsHud" class="skills-hud"></div>
+        <div id="touchGuide" class="touch-guide" hidden><span></span><span></span></div>
+      </div>
+    </div>
+    <div id="veil" class="veil" aria-live="polite" hidden>
+      <p id="veilTop"></p><strong id="veilText"></strong>
+    </div>
+  </section>
+
+  <section id="worldScreen" class="world-screen" aria-label="Overworld" hidden>
+    <header class="world-header">
+      <div><p class="overline">Drag’nDelve</p><h1 id="worldTitle">Overworld</h1></div>
+      <div class="meta-actions"><button data-action="fullscreen">Full screen</button><button id="worldBack" data-action="world-back">Back</button></div>
+    </header>
+    <div class="world-map" id="worldMap" aria-label="Route between the five dungeons">
+      <svg id="worldTrails" aria-hidden="true" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg>
+      <div id="mapMarkers"></div>
+      <div id="worldHelmet" class="world-helmet" aria-hidden="true"><span></span></div>
+    </div>
+    <div class="world-footer">
+      <div id="worldDetail"></div>
+      <button class="primary" id="worldEnter" data-action="world-enter">Enter dungeon <span aria-hidden="true">↗</span></button>
+    </div>
+  </section>
+
+  <div id="overlay" class="overlay" hidden>
+    <section id="panel" class="panel" role="dialog" aria-modal="true" aria-labelledby="panelTitle">
+      <header class="panel-head"><h2 id="panelTitle"></h2><button data-action="dismiss" aria-label="Close">×</button></header>
+      <div id="panelBody" class="panel-body"></div>
+    </section>
+  </div>
+  <div id="playlinkMount"></div>
+  <output id="banner" class="banner" role="status" hidden></output>
+</main>
+<script>/* PLAYLINK_SOURCE */</script>
+<script>/* GAME_SOURCE */</script>
+</body>
+</html>
