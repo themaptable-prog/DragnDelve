@@ -47,10 +47,11 @@ h1,h2,h3,p{margin:0}
 .two-buttons{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .meta-actions{display:flex;flex-wrap:wrap;gap:5px;margin-top:20px}
 .meta-actions button{background:#111b21b3;font-size:13px;min-height:35px;padding:6px 11px;color:var(--muted)}
+.build-number{align-self:center;color:var(--muted);font-size:11px;padding-inline:5px}
 .cover-caption{position:absolute;bottom:clamp(15px,3vw,44px);right:clamp(15px,3vw,44px);font:italic 16px Georgia,serif;color:#e5c98d;text-shadow:0 1px 8px #000}
-#arena{position:fixed;inset:0;background:#070a10;overflow:hidden;touch-action:none}
+#arena{position:fixed;inset:0;background:#070a10;overflow:hidden}
 #dungeon{width:100%;height:100%;display:block;touch-action:none;outline:none}
-.arena-hud{position:absolute;inset:0;pointer-events:none;user-select:none;padding:calc(env(safe-area-inset-top) + 9px) max(12px,env(safe-area-inset-left))}
+.arena-hud{position:absolute;inset:0;pointer-events:none;user-select:none;padding:calc(env(safe-area-inset-top) + 9px) max(12px,env(safe-area-inset-left));opacity:var(--hud-opacity,1)}
 .ingame-top{display:flex;align-items:flex-start;justify-content:flex-end;gap:8px}
 .location{padding:8px 11px 9px;border-left:2px solid var(--gold-deep);background:linear-gradient(90deg,#0b121bf0,#0b121b60 87%,transparent);max-width:66%}
 .location h1{font-family:Georgia,serif;font-size:clamp(20px,3.3vw,34px);font-weight:600;line-height:1.07;letter-spacing:-.03em}
@@ -70,7 +71,7 @@ h1,h2,h3,p{margin:0}
 .hud-tools button{pointer-events:auto;text-align:center;min-width:35px;min-height:36px;padding:3px 6px;background:#111a22e8;color:var(--gold);font-size:17px}
 .wallet{white-space:nowrap;color:#f3ce82;background:#101820e0;border:1px solid #394141;border-radius:3px;padding:3px 5px;font-size:11px;font-variant-numeric:tabular-nums}
 .wallet span+span{color:#a8cfd1;margin-left:5px}
-.party-hud{display:flex;gap:4px;max-width:390px;margin:7px 0 0}
+.party-hud{display:flex;gap:4px;width:max-content;max-width:100%;margin:7px 0 0}
 .party-member{min-width:45px;padding:4px 6px;background:#101820d9;border:1px solid #465351;border-bottom:2px solid var(--hero);border-radius:3px;overflow:hidden;pointer-events:auto}
 .party-member:disabled{opacity:.84;cursor:default}
 .party-member.local{border-color:var(--hero);color:#fff1d4}
@@ -92,7 +93,7 @@ h1,h2,h3,p{margin:0}
 .skill-icon{position:relative;color:#e3dbc9;background:#121b24e9;font-size:10px;padding:4px 5px;min-height:33px;border-color:#53605d;border-radius:3px;text-align:center;pointer-events:none;white-space:nowrap;overflow:hidden;min-width:72px}
 .skill-icon b{font-weight:600}
 .skill-icon em{color:var(--skill);font:14px Georgia,serif;margin-right:2px}
-.skill-icon small{font-size:8px;display:block;color:#bcb8ac;margin-top:2px}
+.skill-icon small{font-size:8px;display:block;color:#bcb8ac;margin-top:2px;max-width:105px;overflow:hidden;text-overflow:ellipsis}
 .skill-icon.waiting{filter:saturate(.55)}
 .skill-icon.armed{border-color:var(--skill);box-shadow:0 0 12px color-mix(in srgb,var(--skill),transparent 61%)}
 .skill-icon i{transform:scaleX(var(--ready,1));transform-origin:left;position:absolute;bottom:0;left:0;width:100%;height:2px;background:var(--skill)}
@@ -100,7 +101,34 @@ h1,h2,h3,p{margin:0}
 .object-hint,.aim-hint{color:#efcf95;background:#101a23ed;border:1px solid #625b4c;border-radius:4px;font-size:12px;padding:5px 12px;min-height:32px;text-align:center}
 .object-hint{pointer-events:auto}
 .aim-hint{color:#e5edf3;border-color:#7a9f9f}
-.touch-guide{width:100%;display:grid;grid-template-columns:1fr 1fr;text-align:center;font:11px monospace;color:#cfcabb;letter-spacing:.1em;text-transform:uppercase;margin-bottom:5px}
+.zone-guide,.zone-box{position:absolute;color:#89dbb5;border:1px dashed currentColor;background:#62c99e1a}
+.zone-guide[data-zone-role="action"],.zone-box[data-zone-role="action"]{color:#ffc987;background:#e7a75118}
+.zone-guide{pointer-events:none;display:grid;align-items:end;justify-items:center;padding:8px 4px;font-size:10px;font-weight:700;letter-spacing:.06em}
+.zone-editor{position:fixed;inset:0;z-index:35;user-select:none;overscroll-behavior:none;background:#0b1419f0}
+.zone-canvas{position:absolute;inset:0;touch-action:none}
+.zone-editor::before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,transparent calc(50% - .5px),#55635b 50%,transparent calc(50% + .5px))}
+.zone-toolbar{position:absolute;z-index:2;top:max(10px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(520px,calc(100% - 22px));max-height:calc(100dvh - 20px);overflow-y:auto;touch-action:pan-y;background:#152127;border:1px solid #566356;border-radius:6px;padding:9px 12px}
+.zone-heading,.zone-buttons{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.zone-heading strong{font:600 21px Georgia,serif;color:var(--gold)}
+.zone-heading span,.zone-toolbar p{color:var(--muted);font-size:12px}
+.zone-toolbar p{margin:5px 0 7px}
+.zone-buttons{justify-content:flex-end;flex-wrap:wrap}
+.zone-buttons button{min-height:34px;padding:5px 9px;font-size:12px}
+.zone-box{z-index:1;display:grid;place-items:center;border-width:2px;border-radius:5px;cursor:move;touch-action:none}
+.zone-box span{pointer-events:none;font-weight:700;font-size:clamp(10px,2.6vw,14px)}
+.zone-box:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.zone-grip{position:absolute;width:min(42px,35%);height:min(42px,49%);display:grid;place-items:center;cursor:nwse-resize}
+.zone-grip::after{content:"";display:block;width:12px;height:12px;border:2px solid currentColor;border-top:none;border-left:none}
+.top-grip{left:0;top:0;transform:rotate(180deg)}
+.bottom-grip{right:0;bottom:0}
+.dev-note{font-size:13px!important}
+.dev-fields{display:grid;gap:6px;margin-top:8px}
+.dev-slider{display:grid;grid-template-columns:1fr auto;align-items:center;gap:3px 8px;color:var(--paper);font-size:13px;padding:7px 3px;border-bottom:1px solid #314043}
+.dev-slider output{font-variant-numeric:tabular-nums;color:var(--gold)}
+.dev-slider input{grid-column:1/-1;width:100%;margin:0;min-height:30px;accent-color:var(--gold);touch-action:pan-y}
+.dev-group{border:1px solid #435252;border-radius:4px;margin:4px 0;padding:8px 10px}
+.dev-group summary{cursor:pointer;color:#ddcda6;font-weight:650}
+.dev-footer{position:sticky;bottom:0;display:flex;justify-content:flex-end;gap:7px;padding:9px 0 4px;margin-top:12px;background:var(--panel);border-top:1px solid #404c48}
 .toast{position:absolute;left:50%;bottom:23%;transform:translateX(-50%);width:max-content;max-width:85vw;text-align:center;background:#131d24ed;border:1px solid #64574a;border-radius:4px;padding:8px 12px;font-size:12px;color:#eed7a8;opacity:0;transition:opacity .15s}
 .toast.visible{opacity:1}
 .hero-pick{position:absolute;left:50%;bottom:29%;transform:translateX(-50%);display:grid;grid-template-columns:repeat(3,max-content);gap:5px;font-size:12px;text-align:center}
@@ -131,16 +159,40 @@ h1,h2,h3,p{margin:0}
 #worldDetail h2{font:600 clamp(19px,3.5vw,33px) Georgia,serif;color:#f0d19b}
 #worldDetail p{font-size:12px;color:var(--muted);margin-top:3px}
 .world-footer button{flex-shrink:0}
-.overlay{position:fixed;inset:0;z-index:10;display:grid;place-items:center;padding:calc(env(safe-area-inset-top) + 10px) 11px calc(env(safe-area-inset-bottom) + 10px);background:#060a10b9;backdrop-filter:blur(4px);overscroll-behavior:contain}
-.panel{width:min(100%,650px);max-height:100%;display:flex;flex-direction:column;background:var(--panel);border:1px solid #69604e;border-radius:7px;box-shadow:0 18px 70px #000a}
-.panel-head{padding:14px 17px 10px;display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid #313c3d}
+.overlay{position:fixed;inset:0;z-index:10;display:flex;justify-content:center;align-items:center;overflow:hidden;padding:calc(env(safe-area-inset-top) + 10px) 11px calc(env(safe-area-inset-bottom) + 10px);background:#060a10b9;backdrop-filter:blur(4px);overscroll-behavior:contain}
+.panel{width:min(100%,650px);min-height:0;max-height:100%;display:flex;flex-direction:column;overflow:hidden;background:var(--panel);border:1px solid #69604e;border-radius:7px;box-shadow:0 18px 70px #000a}
+.panel-head{flex:none;padding:14px 17px 10px;display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid #313c3d}
 .panel-head h2{font:700 clamp(24px,5vw,37px) Georgia,serif;color:#f1d198;letter-spacing:-.04em}
 .panel-head button{min-width:36px;min-height:35px;text-align:center;padding:0 7px;font-size:22px}
-.panel-body{overflow:auto;padding:14px 17px 17px;overscroll-behavior:contain}
+.panel-body{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;touch-action:pan-y pinch-zoom;padding:14px 17px 17px;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .panel-body p{color:#d0c9b7;font-size:14px;line-height:1.5;margin-bottom:10px}
 .panel-body h3{font:600 22px Georgia,serif;color:#f0d29f;margin:12px 0 7px}
 .panel-body h3:first-child{margin-top:0}
 .panel-actions{display:grid;gap:7px;margin-top:13px}
+.hud-preview{position:relative;width:min(100%,350px);height:clamp(220px,56dvh,480px);margin:10px auto;border:1px solid #5a6358;background:#141c25;overflow:hidden;touch-action:pan-y;border-radius:5px}
+.hud-preview[data-layout="landscape"]{width:100%;height:clamp(166px,42dvh,350px)}
+.hud-preview canvas{width:100%;height:100%;display:block;opacity:.52;pointer-events:none}
+.hud-edit-card{position:absolute;display:grid;place-items:center;padding:3px;text-align:center;min-height:0;line-height:1.05;font-size:clamp(9px,2vw,12px);background:#0c1c22e8;border-style:dashed;border-color:#72b0a2;cursor:grab;touch-action:none}
+.hud-edit-card.selected,.hud-edit-card:focus{z-index:2;border-color:#e7bb73;background:#334138}
+.gesture-row{display:grid;grid-template-columns:1fr minmax(100px,45%);align-items:center;gap:5px 10px;padding:6px 0;border-bottom:1px solid #314043;font-size:13px}
+.gesture-row small{display:block;color:var(--muted)}
+.gesture-row select,.panel-select select{min-width:0;background:#172126;color:var(--paper);padding:6px 4px;border:1px solid var(--line);border-radius:3px}
+.panel-select{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:7px 0;font-size:13px}
+.gesture-test{touch-action:none;min-height:85px;display:grid;place-content:center;text-align:center;padding:9px;margin:8px 0;background:#111e24;border:1px dashed #628174;border-radius:5px;user-select:none;color:var(--gold);font-size:13px}
+.gesture-error{color:#f0a59d!important}
+@media(max-height:420px){
+  .panel-head{padding-block:6px}
+  .panel-body .dev-footer,.panel-body .shop-confirm{position:static}
+}
+.arena-hud :is(.hud-tools button,.wallet,.party-member,.mini-map,.chain,.boss-hud,.skill-icon,.object-hint,.aim-hint,.toast,.hero-pick span){
+  background:color-mix(in srgb,#111a22ef var(--hud-bg,100%),transparent);
+  border-color:color-mix(in srgb,#768179 var(--hud-bg,100%),transparent);
+  text-shadow:0 1px 2px #080b10,0 0 4px #080b10
+}
+.arena-hud .location{background:color-mix(in srgb,#0b121bd0 var(--hud-bg,100%),transparent);
+  border-color:color-mix(in srgb,var(--gold-deep) var(--hud-bg,100%),transparent)}
+.arena-hud .party-member.local,.arena-hud .skill-icon.armed{border-color:color-mix(in srgb,var(--hero,var(--skill,#e5bd78)) var(--hud-bg,100%),transparent)}
+.arena-hud .hero-pick span.selected{background:color-mix(in srgb,#38493d var(--hud-bg,100%),transparent);color:#fff0bc}
 .option-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:6px;margin-bottom:12px}
 .option-grid button{line-height:1.3}
 .option-grid button[aria-pressed=true]{border-color:var(--selection,var(--gold));box-shadow:0 -2px inset var(--selection,var(--gold));background:#222b29}
@@ -228,6 +280,7 @@ h1,h2,h3,p{margin:0}
         <button data-open="help">Controls</button>
         <button data-open="settings">Settings</button>
         <button data-action="fullscreen">Full screen</button>
+        <span class="build-number" aria-label="Version 1.3">v1.3</span>
       </div>
     </div>
     <p class="cover-caption">The Broken Keep</p>
@@ -235,14 +288,16 @@ h1,h2,h3,p{margin:0}
 
   <section id="arena" aria-label="Dungeon exploration" hidden>
     <canvas id="dungeon" aria-label="Dungeon and characters" tabindex="-1"></canvas>
-    <div class="arena-hud">
+    <div id="zone-guide-left" class="zone-guide" aria-hidden="true" hidden></div>
+    <div id="zone-guide-right" class="zone-guide" aria-hidden="true" hidden></div>
+    <div id="arenaHud" class="arena-hud">
       <header class="ingame-top">
         <div class="hud-right">
-          <div class="hud-tools">
+          <div id="hudTools" class="hud-tools">
             <button id="mapToggle" data-action="map" aria-label="Show mini-map" title="Map (M)">◇</button>
             <button data-open="pause" aria-label="Game menu" title="Game menu (Esc)">☰</button>
           </div>
-          <p class="wallet"><span id="goldHud"></span> <span id="xpHud"></span></p>
+          <p id="hudWallet" class="wallet"><span id="goldHud"></span> <span id="xpHud"></span></p>
         </div>
       </header>
       <div id="partyHud" class="party-hud" aria-label="Party health"></div>
@@ -273,7 +328,6 @@ h1,h2,h3,p{margin:0}
         <button id="objectHint" class="object-hint" data-action="interact" hidden></button>
         <output id="aimHint" class="aim-hint" hidden></output>
         <div id="skillsHud" class="skills-hud"></div>
-        <div id="touchGuide" class="touch-guide" hidden><span></span><span></span></div>
       </div>
     </div>
     <div id="veil" class="veil" aria-live="polite" hidden>
@@ -303,6 +357,20 @@ h1,h2,h3,p{margin:0}
       <div id="panelBody" class="panel-body"></div>
     </section>
   </div>
+  <section id="zoneEditor" class="zone-editor" role="dialog" aria-modal="true" aria-label="Touch zone layout" hidden>
+    <div class="zone-canvas" aria-hidden="true"></div>
+    <div class="zone-toolbar">
+      <div class="zone-heading"><strong>Touch zones</strong><span id="zoneOrientation"></span></div>
+      <p>Move a box, resize with its grips, or drag in empty space on either side to draw a new zone.</p>
+      <div class="zone-buttons"><button data-action="zones-reset">Reset this orientation</button><button data-action="zones-cancel">Cancel</button><button class="primary" data-action="zones-save">Save</button></div>
+    </div>
+    <div id="edit-zone-left" class="zone-box" data-zone-side="left" tabindex="0">
+      <span></span><i class="zone-grip top-grip" data-grip="trim"></i><i class="zone-grip bottom-grip" data-grip="grow"></i>
+    </div>
+    <div id="edit-zone-right" class="zone-box" data-zone-side="right" tabindex="0">
+      <span></span><i class="zone-grip top-grip" data-grip="trim"></i><i class="zone-grip bottom-grip" data-grip="grow"></i>
+    </div>
+  </section>
   <div id="playlinkMount"></div>
   <output id="banner" class="banner" role="status" hidden></output>
 </main>
@@ -12928,7 +12996,8 @@ const markup=`<style>
 *,*::before,*::after{box-sizing:border-box}
 main,dialog{font:var(--playlink-font, 15px/1.45 system-ui,sans-serif);color:var(--pl-text);background:var(--pl-bg);border:1px solid var(--pl-line);border-radius:var(--pl-radius);padding:clamp(12px,3vw,24px)}
 main{--pl-bg:var(--playlink-bg,#161b25);--pl-panel:var(--playlink-panel,#212836);--pl-text:var(--playlink-text,#f1f5ff);--pl-muted:var(--playlink-muted,#bec8db);--pl-line:var(--playlink-border,#62718a);--pl-button:var(--playlink-button,#303c51);--pl-accent:var(--playlink-accent,#a3d2ff);--pl-on-accent:var(--playlink-on-accent,#152337);--pl-danger:var(--playlink-danger,#6c2732);--pl-on-danger:var(--playlink-on-danger,#fff1f1);--pl-radius:var(--playlink-radius,12px)}
-main:fullscreen{overflow:auto;border:0;border-radius:0}
+main{max-height:calc(100dvh - 24px);overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y}
+main:fullscreen{max-height:none;overflow:auto;border:0;border-radius:0}
 h1,h2,p{margin:0}
 h1{font-size:1.35em} h2{font-size:1.15em}
 p,details,ul,ol{margin-block:8px}
@@ -12971,7 +13040,7 @@ small{display:block}
 #net-peer-code{font:700 1.5em ui-monospace,monospace;letter-spacing:.06em}
 #net-qr{display:block;width:min(100%,390px,54dvh);height:auto;aspect-ratio:1;image-rendering:pixelated;background:white;margin:8px auto}
 #net-video{max-width:100%;max-height:45vh}
-dialog{width:min(540px,calc(100% - 24px));max-height:85dvh;margin:auto}
+dialog{width:min(540px,calc(100% - 24px));max-height:85dvh;margin:auto;overflow-y:auto;touch-action:pan-y}
 dialog::backdrop{background:#060a13b8}
 #modal-body{margin:10px 0 14px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -15603,29 +15672,34 @@ const DUNGEONS = [
     ]}
 ];
 
-function skillStats(hero, slot) {
+function skillStats(hero, slot, tuning) {
   const base = HEROES[hero.kind].skills[slot];
   const level = hero.upgrades[slot];
   const tier = Math.floor(level / 3);
+  const value=key=>tuned(tuning,'skill.'+hero.kind+'.'+slot+'.'+key);
+  const growth=tuned(tuning,'cast.rankGrowth');
+  const size=tuned(tuning,'cast.range');
   return {...base, level, tier,
-    power:base.power * (1 + 0.10 * level + 0.15 * tier),
-    range:base.range * (1 + 0.028 * level + 0.09 * tier),
-    width:(base.width || 0) * (1 + 0.034 * level + 0.13 * tier),
-    cd:base.cd * (1 - 0.026 * level - 0.045 * tier),
-    duration:base.duration ? base.duration + tier * 0.46 : 0,
-    interval:base.interval ? base.interval * (1 - 0.04 * level - 0.065 * tier) : 0
+    power:value('power')*tuned(tuning,'cast.power')*(1+growth*(0.10*level+0.15*tier)),
+    range:value('range')*size*(1+growth*(0.028*level+0.09*tier)),
+    width:base.width?value('width')*size*(1+growth*(0.034*level+0.13*tier)):0,
+    cd:Math.max(0.02,value('cd')*tuned(tuning,'cast.cooldown')*(1-growth*(0.026*level+0.045*tier))),
+    duration:base.duration?(value('duration')+tier*0.46*growth)*tuned(tuning,'cast.duration'):0,
+    interval:base.interval?Math.max(0.04,value('interval')*tuned(tuning,'cast.interval')*(1-growth*(0.04*level+0.065*tier))):0
   };
 }
 
-function upgradePrice(skill, level) {
-  return {xp:18 + level * 18 + Math.floor(level / 3) * 21, parts:[[skill.stock[0], 3 + level * 2],[skill.stock[1], 2 + level]]};
+function upgradePrice(skill, level, tuning) {
+  const part=n=>Math.max(1,Math.ceil(n*tuned(tuning,'loot.upgradeParts')));
+  return {xp:Math.ceil((18+level*18+Math.floor(level/3)*21)*tuned(tuning,'loot.upgradeXP')),
+    parts:[[skill.stock[0],part(3+level*2)],[skill.stock[1],part(2+level)]]};
 }
 
-function exchangePrice(quantity, dungeon) {
-  return Math.ceil(quantity*(8+dungeon*2)/3);
+function exchangePrice(quantity, dungeon, tuning) {
+  return Math.ceil(quantity*(8+dungeon*2)/3*tuned(tuning,'loot.exchange'));
 }
 
-function makeDungeon(dungeon, level) {
+function makeDungeon(dungeon, level, density=tuned(null,'enemy.count')) {
   const theme = DUNGEONS[dungeon];
   const [name, route, sideRoutes, encounters, stages, mini] = theme.levels[level];
   const height = 387, width = 124;
@@ -15666,7 +15740,7 @@ function makeDungeon(dungeon, level) {
       name:named, shape:rank === 5 ? theme.shape : entry.shape, rank, attacks, eyes:entry.eyes,
       armor:(entry.armor || 0) + (rank >= 4 ? 0.10 : 0),
       damage:(rank >= 4 ? 24 + rank * 2 : entry.damage) * (1 + progress * 0.042), radius:[0,15,19,23,33,theme.shape === 'dragon' ? 53 : 41][rank],
-      room:roomIndex,...extra
+      room:roomIndex,species:type,...extra
     });
     return enemies.length - 1;
   }
@@ -15832,8 +15906,69 @@ function makeDungeon(dungeon, level) {
   }
   const guardians = rooms.filter(room => room.guardian !== undefined).map(room => room.guardian);
   for (const gate of gates) gate.guardian = guardians[0];
+  const baseline=enemies.length;
+  if (density<1) {
+    const optional=enemies.filter(e=>e.rank<4&&!e.key).sort((a,b)=>hash(a.id+131)-hash(b.id+131));
+    for (const enemy of optional.slice(Math.round(optional.length*density))) enemy.disabled=true;
+  }
+  if (density>1) {
+    const packs=[];
+    for (const room of rooms) {
+      if ([0,5,10,14].includes(room.i)||room.guardian!==undefined) continue;
+      const slots=[];
+      for (let dy=-room.ry+1;dy<room.ry;dy++) for (let dx=-room.rx+1;dx<room.rx;dx++) {
+        const x=room.mx+dx,y=room.my+dy,spot=center(x,y);
+        if (enemies.some(e=>distance(e,spot)<60)||props.some(p=>FIXTURE[p.type].solid&&distance(p,spot)<48)||
+            doors.some(d=>spot.x>=d.x&&spot.x<d.x+d.w&&Math.abs(spot.y-d.y)<TILE*2)) continue;
+        slots.push({x,y,order:hash(x*409+y)});
+      }
+      slots.sort((a,b)=>a.order-b.order);
+      const spaced=[];
+      for (const p of slots) if (spaced.every(s=>Math.hypot(s.x-p.x,s.y-p.y)>1.1)) spaced.push(p);
+      if (spaced.length) packs.push({room:room.i,spaced,slots});
+    }
+    const goal=baseline+Math.round((density-1)*(baseline-guardians.length-doors.length));
+    for (let wave=0;enemies.length<goal&&packs.some(p=>p.spaced[wave]);wave++) {
+      for (const pack of packs) {
+        const slot=pack.spaced[wave];
+        if (!slot||enemies.length>=goal) continue;
+        roomIndex=pack.room;
+        addEnemy((pack.room+wave+level)%5,slot.x,slot.y,wave>2&&(pack.room+wave)%5===0?2:1,{densityExtra:true});
+      }
+    }
+    // Keep the v1.2 positions and IDs, then add closer formations beyond the old density range.
+    const offsets=[[.27,.25],[-.25,-.27],[.28,-.23],[-.27,.28]];
+    for (const [layer,[dx,dy]] of offsets.entries()) {
+      if (enemies.length>=goal) break;
+      for (let wave=0;enemies.length<goal&&packs.some(p=>p.slots[wave]);wave++) {
+        for (const pack of packs) {
+          const slot=pack.slots[wave];
+          if (!slot||enemies.length>=goal) continue;
+          const x=slot.x+dx,y=slot.y+dy,spot=center(x,y);
+          if (props.some(p=>FIXTURE[p.type].solid&&distance(p,spot)<FIXTURE[p.type].radius+17)) continue;
+          roomIndex=pack.room;
+          addEnemy((pack.room+wave+layer+level)%5,x,y,(wave+pack.room)%9===0?2:1,{densityExtra:true});
+        }
+      }
+    }
+  }
   return {dungeon,level,progress,name,theme,stages:stages.split('|'),tiles,width,height,floor,rooms,objects,torches,enemies,anchors,gates,guardians,
-    originalEnemies,branches,doors,props};
+    originalEnemies,branches,doors,props,density,baseline};
+}
+
+function enemyStats(enemy,tuning) {
+  const type=ENEMY_TYPES[enemy.species];
+  const guardian=enemy.rank>=4;
+  const baseHp=guardian?enemy.maxHp*tuned(tuning,enemy.rank===5?'enemy.bossHealth':'enemy.miniHealth'):
+    enemy.maxHp*tuned(tuning,'species.'+enemy.species+'.hp')/type.hp;
+  const baseDamage=guardian?enemy.damage*tuned(tuning,'enemy.bossDamage'):
+    enemy.damage*tuned(tuning,'species.'+enemy.species+'.damage')/type.damage;
+  return {
+    maxHp:Math.max(1,Math.round(baseHp*tuned(tuning,'enemy.health'))),
+    damage:baseDamage*tuned(tuning,'enemy.damage'),
+    speed:enemy.speed*tuned(tuning,'enemy.speed')*tuned(tuning,'species.'+enemy.species+'.speed')/type.speed,
+    armor:Math.min(0.95,tuned(tuning,'species.'+enemy.species+'.armor')+(guardian?0.10:0))
+  };
 }
 
 function realmPoint(map,x,y,gates,opened,ignoreDoor) {
@@ -15852,10 +15987,166 @@ function interactionPoint(map,obj,hero) {
 
 'use strict';
 
+const QUICK_TUNING = ['enemy.count','enemy.health','enemy.damage'];
+const TUNING_GROUPS = [
+  ['Encounters',[
+    ['enemy.count','Monster count',1.35,0.60,2,0.05,'×'],
+    ['enemy.health','Monster health',1.25,0.40,3,0.05,'×'],
+    ['enemy.damage','Monster damage',1.20,0.40,3,0.05,'×'],
+    ['enemy.speed','Monster movement',1,0.4,2,0.05,'×'],
+    ['enemy.awake','Activation distance',555,250,1100,5,' px'],
+    ['enemy.sight','Detection distance',292,120,650,1,' px'],
+    ['enemy.bossSight','Guardian detection distance',414,180,800,1,' px'],
+    ['enemy.alert','Alert memory',3.2,0.6,15,0.1,' s'],
+    ['enemy.patrol','Patrol speed',0.53,0.10,1.2,0.01,'×'],
+    ['enemy.miniHealth','Mini-boss health',1,0.25,3,0.05,'×'],
+    ['enemy.bossHealth','Dungeon boss health',1,0.25,3,0.05,'×'],
+    ['enemy.bossDamage','Guardian damage',1,0.25,3,0.05,'×'],
+    ['enemy.Easy','Easy damage scaling',0.9,0.25,2.5,0.01,'×'],
+    ['enemy.Medium','Medium damage scaling',1,0.25,2.5,0.01,'×'],
+    ['enemy.Hard','Hard damage scaling',1.24,0.25,2.5,0.01,'×']
+  ]],
+  ['Party and recovery',[
+    ['party.speed','Movement speed',HERO_SPEED,70,300,1,' px/s'],
+    ['party.formation','Formation spacing',1,0.5,1.7,0.05,'×'],
+    ['party.tether','Companion drag radius',PARTY_LIMIT,100,390,1,' px'],
+    ['party.reach','Interaction distance',INTERACT_RANGE,70,240,1,' px'],
+    ['party.cpuDamage','CPU ally damage',0.76,0.1,2,0.01,'×'],
+    ['party.stun','Easy recovery time',10,1,25,0.25,' s'],
+    ['party.revive','Medium revive time',10,1,25,0.25,' s'],
+    ['party.regenDelay','Health regen delay',3.4,0.25,15,0.05,' s'],
+    ['party.regen','Health regen rate',1,0,4,0.05,'×'],
+    ['party.stunHealth','Easy recovery health',0.35,0.05,1,0.01,'×'],
+    ['party.reviveHealth','Medium revive health',0.45,0.05,1,0.01,'×'],
+    ['party.campHealth','Waystone revival health',0.75,0.05,1,0.01,'×']
+  ]],
+  ['Abilities and combat',[
+    ['cast.power','Ability power',1,0.25,3,0.05,'×'],
+    ['cast.range','Ability range and area',1,0.5,1.8,0.05,'×'],
+    ['cast.cooldown','Ability cooldowns',1,0.25,3,0.05,'×'],
+    ['cast.duration','Channel duration',1,0.4,3,0.05,'×'],
+    ['cast.interval','Channel damage interval',1,0.5,2.5,0.05,'×'],
+    ['cast.lock','Global cast delay',0.31,0.05,1,0.01,' s'],
+    ['cast.guard','Guard Sweep window',1.02,0.25,4,0.01,' s'],
+    ['cast.reaction','Reactive damage window',0.18,0.05,0.50,0.01,' s'],
+    ['cast.chantSpeed','Healing Chant cast speed',1.52,1,3,0.01,'×'],
+    ['cast.chantDamage','Healing Chant damage',1.4,1,3,0.01,'×'],
+    ['cast.rankGrowth','Upgrade and tier growth',1,0,1.5,0.05,'×'],
+    ['cast.knock','Knockback distance',1,0,2,0.05,'×'],
+    ['cast.warn','Enemy wind-up time',1,0.35,2.5,0.05,'×'],
+    ['cast.enemyCooldown','Enemy attack cooldowns',1,0.35,3,0.05,'×']
+  ]],
+  ['Loot, experience and shops',[
+    ['loot.xp','Monster XP',1,0,4,0.05,'×'],
+    ['loot.chainTime','XP chain window',30,5,90,1,' s'],
+    ['loot.chainStep','Chain bonus per kill',0.032,0,0.15,0.001,'×'],
+    ['loot.chainCap','Maximum chain bonus',0.65,0,2,0.01,'×'],
+    ['loot.coins','Coin drops',1,0,4,0.05,'×'],
+    ['loot.parts','Material drops',1,0,4,0.05,'×'],
+    ['loot.collect','Loot pickup distance',31,15,90,1,' px'],
+    ['loot.exchange','Shop coin prices',1,0.25,4,0.05,'×'],
+    ['loot.upgradeXP','Upgrade XP cost',1,0.25,4,0.05,'×'],
+    ['loot.upgradeParts','Upgrade material cost',1,0.25,4,0.05,'×']
+  ]],
+  ['Boss recovery',[
+    ['boss.heal','Health restored at an anchor',0.075,0.01,0.30,0.005,'×'],
+    ['boss.healDelay','Healing anchor cooldown',31,8,90,1,' s'],
+    ['boss.hasteDelay','Haste anchor cooldown',21,5,75,1,' s'],
+    ['boss.seek','Anchor decision interval',6,1,20,0.25,' s'],
+    ['boss.run','Anchor approach speed',1.32,0.50,2.5,0.01,'×']
+  ]],
+  ['Lighting and furniture',[
+    ['env.heroLight','Hero light radius',1,0.55,1.75,0.05,'×'],
+    ['env.torchRange','Torch ignition distance',1,0.5,2,0.05,'×'],
+    ['env.lightPower','Light intensity',1,0.5,1.65,0.05,'×'],
+    ['env.fixtureDamage','Furniture damage received',1,0,3,0.05,'×'],
+    ['env.slide','Furniture slide distance',1,0,2,0.05,'×']
+  ]],
+  ['Touch gestures · this device',[
+    ['touch.tapGap','Double-tap window',235,130,450,5,' ms'],
+    ['touch.hold','Hold delay',205,110,450,5,' ms'],
+    ['touch.slop','Drag threshold',10,4,24,1,' px'],
+    ['touch.walk','Drag for full movement',47,22,110,1,' px'],
+    ['touch.aim','Aim sensitivity',1.85,0.6,3.5,0.05,'×'],
+    ['touch.picker','Hero picker throw',23,12,55,1,' px'],
+    ['touch.reach','Tap target radius',TOUCH_REACH,24,100,1,' px']
+  ]]
+];
+
+const statLabels={hp:'Health', armor:'Armor', defense:'Dodge chance', rate:'Cast speed', damage:'Damage', speed:'Movement speed',
+  range:'Range',width:'Area width',power:'Power',cd:'Cooldown',duration:'Channel duration',interval:'Channel interval',
+  angle:'Arc angle',wind:'Wind-up time',dash:'Dash length',radius:'Impact radius',linger:'Effect duration'};
+function statSlider(id, label, prop, value, suffix='') {
+  let bottom,top,step,unit='';
+  if (['armor','defense'].includes(prop)) [bottom,top,step]=[0,0.85,0.01];
+  else if (['cd','duration','interval','wind','linger'].includes(prop)) {
+    [bottom,top,step,unit]=[Math.max(0.05,value*0.25),value*3,0.01,' s'];
+  } else if (prop==='angle') [bottom,top,step,unit]=[0.12,Math.min(3.13,value*3),0.01,' rad'];
+  else if (value>=9) {
+    [bottom,top,step]=[Math.max(1,Math.round(value*0.35)),Math.round(value*2.5),1];
+    if (['range','width','radius','dash','speed'].includes(prop)) unit=prop==='speed'?' px/s':' px';
+  } else [bottom,top,step]=[Math.max(0.02,value*0.2),value*3,0.01];
+  return [id,label+(suffix?' · '+suffix:''),value,+bottom.toFixed(2),+top.toFixed(2),step,unit];
+}
+
+for (const [kind,hero] of HEROES.entries()) {
+  const fields=['hp','armor','defense','rate','damage'].map(k=>statSlider('hero.'+kind+'.'+k,statLabels[k],k,hero[k]));
+  hero.skills.forEach((skill,slot)=>{
+    for (const prop of ['power','range','width','cd','duration','interval']) {
+      if (skill[prop]!==undefined) fields.push(statSlider('skill.'+kind+'.'+slot+'.'+prop,skill.name,prop,skill[prop],statLabels[prop]));
+    }
+  });
+  TUNING_GROUPS.push([hero.name,fields]);
+}
+
+const monsterNames={skulk:'Rats',swarm:'Bats',knight:'Knights',hex:'Hex casters',slinger:'Archers',ooze:'Oozes',
+  wisp:'Wisps',lurker:'Spiders',husk:'Husks',shield:'Shield bearers',drake:'Drakes',ember:'Embers'};
+for (const [name,entry] of Object.entries(ENEMY_TYPES)) {
+  const fields=['hp','speed','damage','armor'].map(k=>statSlider('species.'+name+'.'+k,statLabels[k],k,entry[k]??0));
+  TUNING_GROUPS.push([monsterNames[name],fields]);
+}
+
+for (const [name,entry] of Object.entries(ENEMY_ATTACKS)) {
+  const fields=Object.entries(entry).filter(([,v])=>typeof v==='number')
+    .map(([k,v])=>statSlider('attack.'+name+'.'+k,statLabels[k],k,v));
+  TUNING_GROUPS.push([entry.label,fields]);
+}
+
+const TUNING_FIELDS = new Map(TUNING_GROUPS.flatMap(([,fields])=>fields.map(field=>{
+  const [key,label,initial,min,max,step,unit]=field;
+  return [key,[key,label,initial,min,+(max*5).toFixed(4),step,unit]];
+})));
+function tuned(tuning,id) {
+  return tuning?.[id] ?? TUNING_FIELDS.get(id)[2];
+}
+function sanitizeTuning(profile) {
+  const clean={};
+  if (!profile || typeof profile!=='object' || Array.isArray(profile)) return clean;
+  for (const [key,value] of Object.entries(profile)) {
+    const field=TUNING_FIELDS.get(key);
+    if (!field || !Number.isFinite(value)) continue;
+    const [, ,initial,min,max,step]=field;
+    const adjusted=clamp(+(Math.round(value/step)*step).toFixed(4),min,max);
+    if (Math.abs(adjusted-initial)>0.00005) clean[key]=adjusted;
+  }
+  return clean;
+}
+function tunedHero(tuning,kind,stat) {
+  return tuned(tuning,'hero.'+kind+'.'+stat);
+}
+function tunedAttack(tuning,key) {
+  const base=ENEMY_ATTACKS[key];
+  if (!tuning || !Object.keys(tuning).some(id=>id.startsWith('attack.'+key+'.'))) return base;
+  return Object.fromEntries(Object.entries(base).map(([prop,value])=>
+    [prop,typeof value==='number'?tuned(tuning,'attack.'+key+'.'+prop):value]));
+}
+
+
+'use strict';
+
 const FORMATION = [{forward:-66,side:-63},{forward:-66,side:63},{forward:-112,side:0}];
 const SPAWN_OFFSETS = [[-33,-29],[33,-29],[-33,29],[33,29]];
 const VALID_MODES = new Set(['checkpoint','shop','chest','exit','back','door']);
-const DIFFICULTY_SCALE = {Easy:0.90, Medium:1, Hard:1.24};
 const newCampaign = difficulty => ({
   version:SAVE_VERSION, difficulty, dungeon:0, level:0, furthest:0, complete:false, checkpoint:'camp0',
   coins:0, xp:0, materials:[0,0,0,0,0], upgrades:HEROES.map(() => [0,0,0]), realms:{}, stats:{kills:0, time:0}
@@ -15884,9 +16175,10 @@ function formationOffset(hero,leader) {
   return {forward:dx*Math.cos(angle)+dy*Math.sin(angle),side:-dx*Math.sin(angle)+dy*Math.cos(angle)};
 }
 
-function formationGoal(hero,leader) {
+function formationGoal(hero,leader,spacing=1) {
   const slot=hero.kind-(hero.kind>leader.kind?1:0);
-  const {forward,side}=hero.offset || FORMATION[slot];
+  const basis=FORMATION[slot];
+  const {forward,side}=hero.offset || {forward:basis.forward*spacing,side:basis.side*spacing};
   const angle=leader.angle;
   return {x:leader.x+Math.cos(angle)*forward-Math.sin(angle)*side,y:leader.y+Math.sin(angle)*forward+Math.cos(angle)*side};
 }
@@ -15896,6 +16188,7 @@ class Expedition {
     this.data = structuredClone(save);
     this.saved = structuredClone(save);
     this.hooks = hooks;
+    this.setTuning(this.data.tuning);
     this.seats = {...seats};
     this.online = new Set(Object.keys(seats));
     this.t = 0;
@@ -15911,11 +16204,13 @@ class Expedition {
 
   loadRealm(dungeon, level, checkpoint='camp0') {
     this.serial++;
-    this.map = makeDungeon(dungeon,level);
+    const realm=this.data.realms[dungeon*5+level] || {};
+    const [, , ,minDensity,maxDensity]=TUNING_FIELDS.get('enemy.count');
+    const density=Number.isFinite(realm.density)?clamp(realm.density,minDensity,maxDensity):this.value('enemy.count');
+    this.map = makeDungeon(dungeon,level,density);
     this.data.dungeon=dungeon;
     this.data.level=level;
     this.data.checkpoint=checkpoint;
-    const realm=this.data.realms[this.map.progress] || {};
     this.spawn=this.map.objects.find(o=>o.id===checkpoint) || this.map.objects[0];
     this.opened=new Set(realm.opened || []);
     this.keys=new Set(realm.keys || []);
@@ -15927,11 +16222,18 @@ class Expedition {
       this.opened.add(door.id);
     }
     this.props=this.map.props.map(prop=>({...prop,...realm.props?.[prop.id],motion:0}));
-    this.enemies=this.map.enemies.map(template=>({...template, awake:0, alerted:false, hearing:0, angle:-PI/2,
-      home:{x:template.x,y:template.y},patrolStep:0,patrolAt:this.t,lastSeen:-100,
-      next:0, cds:{}, ward:0, disrupted:0, anchor:null, anchorIntent:0, path:null,
-      ...(legacy&&template.reinforcement&&(template.key?this.opened.has('lock'+template.room):this.explored.has(template.room))?{hp:0}:{}),
-      ...(realm.enemies?.[template.id] || {})}));
+    this.enemies=this.map.enemies.map(template=>{
+      const saved=realm.enemies?.[template.id];
+      const stats=enemyStats(template,this.tuning);
+      const migrated=legacy&&template.reinforcement&&(template.key?this.opened.has('lock'+template.room):this.explored.has(template.room));
+      const populated=!Number.isFinite(realm.density)&&template.densityExtra&&template.room<=settled;
+      const fraction=saved?.hp!==undefined?clamp(saved.hp/(saved.maxHp||template.hp),0,1):1;
+      return {...template,awake:0,alerted:false,hearing:0,angle:-PI/2,
+        home:{x:template.x,y:template.y},patrolStep:0,patrolAt:this.t,lastSeen:-100,
+        next:0,cds:{},ward:0,disrupted:0,anchor:null,anchorIntent:0,path:null,
+        ...(saved?.x!==undefined?{x:saved.x,y:saved.y}:{}),...stats,
+        hp:template.disabled||migrated||populated?0:Math.ceil(stats.maxHp*fraction)};
+    });
     this.loot=(realm.loot || []).map(item=>({...item,id:++this.uid,born:this.t-1}));
     this.projectiles=[];
     this.effects=[];
@@ -15948,14 +16250,35 @@ class Expedition {
     this.prompt=this.map.name;
     this.inputs.clear();
     this.dragClaim=new Map();
-    this.heroes=HEROES.map((hero,kind)=>{
+    this.heroes=HEROES.map((_,kind)=>{
       const offset=SPAWN_OFFSETS[kind];
-      return {kind,x:this.spawn.x+offset[0],y:this.spawn.y+offset[1],radius:15,hp:hero.hp,maxHp:hero.hp, angle:PI/2,
+      const hp=tunedHero(this.tuning,kind,'hp');
+      return {kind,x:this.spawn.x+offset[0],y:this.spawn.y+offset[1],radius:15,hp,maxHp:hp,angle:PI/2,
         upgrades:this.data.upgrades[kind],owner:null,leader:null,offset:null,followAt:0,followLocked:false,holding:false,holdOwner:null,
         status:'up',until:0,lastHurt:-100,guard:0,global:0,cds:[0,0,0],channel:null,pending:[],revive:0,path:null,fixtureContacts:new Set()};
     });
     this.syncSeats();
     this.updateGates();
+  }
+
+  value(id) { return tuned(this.tuning,id); }
+  skill(hero,slot) { return skillStats(hero,slot,this.tuning); }
+
+  setTuning(profile) {
+    const tuning=sanitizeTuning(profile);
+    this.tuning=tuning;
+    this.data.tuning=tuning;
+    this.attackBook=Object.fromEntries(Object.keys(ENEMY_ATTACKS).map(key=>[key,tunedAttack(tuning,key)]));
+    for (const hero of this.heroes || []) {
+      const hp=tunedHero(tuning,hero.kind,'hp');
+      hero.hp=hero.hp/hero.maxHp*hp;
+      hero.maxHp=hp;
+    }
+    for (const enemy of this.enemies || []) {
+      const fraction=enemy.hp/enemy.maxHp;
+      Object.assign(enemy,enemyStats(this.map.enemies[enemy.id],tuning));
+      enemy.hp=fraction*enemy.maxHp;
+    }
   }
 
   syncSeats() {
@@ -16025,8 +16348,15 @@ class Expedition {
     const r=Math.min(unit.radius || 14,enemy ? 33 : 20);
     const pass=(x,y)=>this.walkable(x,y,r,enemy) && !this.props.some(p=>
       this.propBlocks(p,x,y,r) && Math.hypot(x-p.x,y-p.y)<distance(unit,p));
-    if (pass(unit.x+x,unit.y)) unit.x+=x;
-    if (pass(unit.x,unit.y+y)) unit.y+=y;
+    const steps=Math.max(1,Math.ceil(Math.max(Math.abs(x),Math.abs(y))/(TILE/4)));
+    const dx=x/steps,dy=y/steps;
+    for (let i=0;i<steps;i++) {
+      const horizontal=dx!==0&&pass(unit.x+dx,unit.y);
+      if (horizontal) unit.x+=dx;
+      const vertical=dy!==0&&pass(unit.x,unit.y+dy);
+      if (vertical) unit.y+=dy;
+      if (!horizontal&&!vertical) break;
+    }
     return distance(unit,before)>0.01;
   }
 
@@ -16075,7 +16405,7 @@ class Expedition {
     if (!old || !other || other.owner || other.status!=='up' || Object.values(this.seats).includes(other.kind)) return false;
     this.stopChannel(old);
     this.inputs.delete(player);
-    const remote=!keepPoint && (distance(old,other)>PARTY_LIMIT*1.18||!this.clear(old,other));
+    const remote=!keepPoint && (distance(old,other)>this.value('party.tether')*1.18||!this.clear(old,other));
     old.owner=null; old.leader=other.kind; old.holding=remote; old.holdOwner=remote?player:null;old.followLocked=true;
     old.offset=keepPoint?formationOffset(old,other):null;
     this.seats[player]=other.kind;
@@ -16128,7 +16458,7 @@ class Expedition {
     if (msg.type==='drag' || msg.type==='dragEnd') { this.positionCompanion(player,hero,msg); return; }
     if (msg.type==='touchProp') {
       const prop=Number.isInteger(msg.prop)?this.props[msg.prop]:null;
-      if (prop&&distance(hero,prop)<=INTERACT_RANGE&&this.clear(hero,prop)) this.touchProp(prop,hero);
+      if (prop&&distance(hero,prop)<=this.value('party.reach')&&this.clear(hero,prop)) this.touchProp(prop,hero);
       return;
     }
     if (msg.type==='interact') { this.interact(player,hero,msg); return; }
@@ -16168,17 +16498,17 @@ class Expedition {
       claim.target={x:msg.x,y:msg.y}; claim.expires=this.t+1.2;
       return;
     }
-    if (target.owner || Object.values(this.seats).includes(target.kind) || distance(hero,target)>PARTY_LIMIT*1.3 || !this.clear(hero,target)) return;
+    if (target.owner || Object.values(this.seats).includes(target.kind) || distance(hero,target)>this.value('party.tether')*1.3 || !this.clear(hero,target)) return;
     for (const [id,value] of this.dragClaim) if (id!==player && value.kind===msg.hero && value.expires>this.t) return;
     if (claim && claim.kind!==target.kind) return;
     const angle=bearing(hero,msg);
     const d=distance(hero,msg);
-    const limited=polar(hero,angle,Math.min(d,PARTY_LIMIT));
+    const limited=polar(hero,angle,Math.min(d,this.value('party.tether')));
     const point=traceLine(target,limited,(x,y)=>this.pointWalkable(x,y)).point;
-    const routeClear=d>PARTY_LIMIT+19 && this.clear(target,polar(hero,angle,PARTY_LIMIT+23),false,10);
+    const routeClear=d>this.value('party.tether')+19 && this.clear(target,polar(hero,angle,this.value('party.tether')+23),false,10);
     const state=claim || {kind:target.kind,overAt:0,promoted:false};
     state.expires=this.t+1.2; state.target=point;
-    if (routeClear && distance(hero,target)>PARTY_LIMIT-42) {
+    if (routeClear && distance(hero,target)>this.value('party.tether')-42) {
       if (!state.overAt) state.overAt=this.t+0.16;
       if (this.t>=state.overAt && this.setSeat(player,target,{x:msg.x,y:msg.y})) return;
     } else state.overAt=0;
@@ -16188,7 +16518,7 @@ class Expedition {
 
   canInteract(hero,obj) {
     const point=interactionPoint(this.map,obj,hero);
-    return !this.opened.has(obj.id) && distance(hero,point)<=INTERACT_RANGE &&
+    return !this.opened.has(obj.id) && distance(hero,point)<=this.value('party.reach') &&
       traceLine(hero,point,(x,y)=>this.pointWalkable(x,y,false,obj.type==='door'?obj.id:undefined)).clear;
   }
 
@@ -16252,12 +16582,15 @@ class Expedition {
 
   purchase(player,hero,msg) {
     const shop=this.map.objects.find(o=>o.id===this.shops.get(player) && o.type==='shop');
-    if (!shop || distance(hero,shop)>INTERACT_RANGE+20) return;
+    if (!shop || distance(hero,shop)>this.value('party.reach')+20) return;
     if (msg.type==='buy') {
       if (!Number.isInteger(msg.material) || msg.material<0 || msg.material>=5) return;
       const quantity=msg.quantity??3;
       if (!Number.isInteger(quantity)||quantity<1||quantity>99) return;
-      const cost=exchangePrice(quantity,this.map.dungeon);
+      const cost=exchangePrice(quantity,this.map.dungeon,this.tuning);
+      if (msg.price!==undefined && msg.price!==cost) {
+        this.event('command',hero.x,hero.y,{player,text:'Price changed. Choose the material again.'});return;
+      }
       if (this.data.coins<cost) { this.event('command',hero.x,hero.y,{player,text:'The party needs '+cost+' coins.'}); return; }
       this.data.coins-=cost;
       this.data.materials[msg.material]+=quantity;
@@ -16266,7 +16599,11 @@ class Expedition {
       const upgrades=this.data.upgrades[msg.hero];
       const current=upgrades[msg.slot];
       if (current>=9 || msg.expected!==current) return;
-      const price=upgradePrice(HEROES[msg.hero].skills[msg.slot],current);
+      const price=upgradePrice(HEROES[msg.hero].skills[msg.slot],current,this.tuning);
+      if (msg.price!==undefined && (msg.price?.xp!==price.xp||!price.parts.every(([kind,qty],i)=>
+        msg.price?.parts?.[i]?.[0]===kind&&msg.price?.parts?.[i]?.[1]===qty))) {
+        this.event('command',hero.x,hero.y,{player,text:'Price changed. Choose the upgrade again.'});return;
+      }
       if (this.data.xp<price.xp || price.parts.some(([kind,qty])=>this.data.materials[kind]<qty)) {
         this.event('command',hero.x,hero.y,{player,text:'The party needs more XP or materials.'}); return;
       }
@@ -16282,15 +16619,18 @@ class Expedition {
     const enemies={};
     for (const e of this.enemies) {
       const base=this.map.enemies[e.id];
+      if (base.disabled) continue;
       if (e.hp<=0) enemies[e.id]={hp:0};
-      else if (Math.round(e.hp)!==base.hp || Math.hypot(e.x-base.x,e.y-base.y)>2) enemies[e.id]={hp:Math.ceil(e.hp),x:Math.round(e.x),y:Math.round(e.y)};
+      else if (e.hp<e.maxHp-0.01 || Math.hypot(e.x-base.x,e.y-base.y)>2) {
+        enemies[e.id]={hp:Math.min(e.maxHp,Math.ceil(e.hp)),maxHp:e.maxHp,x:Math.round(e.x),y:Math.round(e.y)};
+      }
     }
     const props={};
     for (const p of this.props) {
       const base=this.map.props[p.id];
       if (p.hp!==base.hp||distance(p,base)>1) props[p.id]={x:Math.round(p.x),y:Math.round(p.y),hp:p.hp,angle:p.angle};
     }
-    this.data.realms[this.map.progress]={version:2,enemies,props,keys:[...this.keys],opened:[...this.opened],discovered:[...this.discovered],
+    this.data.realms[this.map.progress]={version:2,density:this.map.density,enemies,props,keys:[...this.keys],opened:[...this.opened],discovered:[...this.discovered],
       explored:[...this.explored],loot:this.loot.map(({x,y,kind,qty,key})=>({x:Math.round(x),y:Math.round(y),kind,qty,key}))};
   }
 
@@ -16307,7 +16647,7 @@ class Expedition {
       if (hero.status!=='up') {
         const offset=SPAWN_OFFSETS[hero.kind];
         hero.x=obj.x+offset[0]; hero.y=obj.y+offset[1];
-        hero.status='up'; hero.revive=0; hero.pending=[]; hero.hp=hero.maxHp*0.75;
+        hero.status='up'; hero.revive=0; hero.pending=[]; hero.hp=hero.maxHp*this.value('party.campHealth');
       }
     }
     this.recordRealm();
@@ -16323,6 +16663,7 @@ class Expedition {
 
   rollback() {
     this.data=structuredClone(this.saved);
+    this.data.tuning=this.tuning;
     this.loadRealm(this.saved.dungeon,this.saved.level,this.saved.checkpoint);
     this.prompt='Returning to the Waystone';
     this.sceneUntil=this.t+2.4;
@@ -16347,7 +16688,7 @@ class Expedition {
   }
 
   cast(hero,slot,target,channel,quick=false) {
-    const skill=skillStats(hero,slot);
+    const skill=this.skill(hero,slot);
     if (hero.channel || this.t<hero.global || this.t<hero.cds[slot]) { if (hero.owner) this.event('unready',hero.x,hero.y,{player:hero.owner}); return false; }
     const aim=this.aim(hero,skill,target,quick);
     if (['barrier','hail','fireball'].includes(skill.mode) && !aim.valid) return false;
@@ -16355,13 +16696,13 @@ class Expedition {
     hero.aimed=true;
     hero.lastCast=this.t;
     const blessed=this.blessed(hero);
-    const rate=HEROES[hero.kind].rate*(blessed?1.52:1);
-    hero.global=this.t+0.31/rate;
+    const rate=tunedHero(this.tuning,hero.kind,'rate')*(blessed?this.value('cast.chantSpeed'):1);
+    hero.global=this.t+this.value('cast.lock')/rate;
     this.lastAttack=this.t;
     this.noise(hero,hero.owner?330:235);
     if (skill.duration) {
       const tapTime={arrows:0.59,shield:0.65,chant:0.95,beam:0.58}[skill.mode];
-      hero.channel={slot,start:this.t,until:this.t+(channel?skill.duration:tapTime),tick:this.t,aim:target||aim,quick};
+      hero.channel={slot,start:this.t,until:this.t+(channel?skill.duration:tapTime*this.value('cast.duration')),tick:this.t,aim:target||aim,quick};
       if (hero.owner) this.event('cast',hero.x,hero.y,{hero:hero.kind,slot});
       this.channelTick(hero);
     } else {
@@ -16376,16 +16717,16 @@ class Expedition {
     if (!hero.channel) return;
     const slot=hero.channel.slot;
     hero.channel=null;
-    hero.cds[slot]=this.t+skillStats(hero,slot).cd/(HEROES[hero.kind].rate*(this.blessed(hero)?1.52:1));
+    hero.cds[slot]=this.t+this.skill(hero,slot).cd/(tunedHero(this.tuning,hero.kind,'rate')*(this.blessed(hero)?this.value('cast.chantSpeed'):1));
     hero.global=Math.max(hero.global,this.t+0.14);
   }
 
   blessed(hero) {
-    return this.heroes.some(p=>p.kind===3 && p.status==='up' && p.channel?.slot===1 && distance(p,hero)<skillStats(p,1).range);
+    return this.heroes.some(p=>p.kind===3 && p.status==='up' && p.channel?.slot===1 && distance(p,hero)<this.skill(p,1).range);
   }
 
   protected(hero) {
-    return this.heroes.some(p=>p.kind===0 && p.status==='up' && p.guard>this.t && distance(p,hero)<skillStats(p,1).range);
+    return this.heroes.some(p=>p.kind===0 && p.status==='up' && p.guard>this.t && distance(p,hero)<this.skill(p,1).range);
   }
 
   channelTick(hero) {
@@ -16393,9 +16734,9 @@ class Expedition {
     if (!active) return;
     if (!Number.isFinite(active.until) || this.t>=active.until || hero.status!=='up') { this.stopChannel(hero); return; }
     if (this.t+0.0001<active.tick) return;
-    const skill=skillStats(hero,active.slot);
+    const skill=this.skill(hero,active.slot);
     if (!skill.duration || !skill.interval) { this.stopChannel(hero); return; }
-    active.tick=this.t+skill.interval/(this.blessed(hero)&&skill.mode!=='chant'?1.36:1);
+    active.tick=this.t+skill.interval/(this.blessed(hero)&&skill.mode!=='chant'?1+(this.value('cast.chantSpeed')-1)*0.69:1);
     if (skill.mode==='chant') {
       for (const member of this.heroes) if (member.status==='up' && distance(member,hero)<skill.range && this.clear(member,hero)) {
         member.hp=Math.min(member.maxHp,member.hp+skill.power);
@@ -16413,7 +16754,7 @@ class Expedition {
     const {mode,range,width,power,tier}=skill;
     const color=mode==='fireball'?'#ff9e53':HEROES[hero.kind].light;
     const end={x:aim.x,y:aim.y};
-    const scale=HEROES[hero.kind].damage*(this.blessed(hero)?1.40:1)*(hero.owner?1:0.76);
+    const scale=tunedHero(this.tuning,hero.kind,'damage')*(this.blessed(hero)?this.value('cast.chantDamage'):1)*(hero.owner?1:this.value('party.cpuDamage'));
     const hurt=(enemy,m=1)=>this.hitEnemy(enemy,power*m*scale,hero);
     const sameSide=(e,r=range)=>distance(e,hero)<r+e.radius && this.clear(hero,e);
     const show=(kind,data={},time)=>this.effect(kind,hero,{angle:aim.angle,color,tier,...data},time);
@@ -16428,7 +16769,7 @@ class Expedition {
       return forward>=-target.radius && forward<range+target.radius && Math.abs(side)<range/2+target.radius && this.clear(hero,target);
     };
     if (mode==='guard') {
-      hero.guard=this.t+1.02+tier*0.22;
+      hero.guard=this.t+this.value('cast.guard')+tier*0.22;
       for (const other of this.heroes) if (distance(hero,other)<range) {
         other.pending.length=0;
       }
@@ -16522,14 +16863,14 @@ class Expedition {
     if (!shape || shape.hp && prop.hp<=0 || !power&&prop.motion>this.t) return;
     prop.motion=this.t+(power?0.67:0.44);
     if (shape.hp) {
-      if (power) prop.hp=Math.max(0,prop.hp-Math.round(power));
+      if (power) prop.hp=Math.max(0,prop.hp-Math.round(power*this.value('env.fixtureDamage')));
       if (prop.hp<=0) {
         this.effect('burst',prop,{radius:shape.radius*2.1,color:'#cc9d6f'},0.52);
         this.event('break',prop.x,prop.y);
         return;
       }
       const angle=bearing(source,prop);
-      const destination=polar(prop,angle,power?Math.min(66,22+power*0.88):16);
+      const destination=polar(prop,angle,(power?Math.min(66,22+power*0.88):16)*this.value('env.slide'));
       const spot=traceLine(prop,destination,(x,y)=>this.walkable(x,y,shape.radius*0.7)&&!this.props.some(other=>
         other!==prop&&this.propBlocks(other,x,y,shape.radius))).point;
       prop.x=spot.x; prop.y=spot.y;
@@ -16542,7 +16883,7 @@ class Expedition {
   }
 
   noise(source,range) {
-    if (this.heroes.every(h=>!h.owner || distance(h,source)>555)) return;
+    if (this.heroes.every(h=>!h.owner || distance(h,source)>this.value('enemy.awake'))) return;
     for (const e of this.enemies) if (e.hp>0 && distance(e,source)<range && this.clear(e,source)) {
       e.hearing=this.t+2;
     }
@@ -16555,7 +16896,7 @@ class Expedition {
     enemy.hp=Math.max(0,enemy.hp-amount);
     enemy.hearing=this.t+2.9;
     enemy.alerted=true;
-    if (this.t-this.lastHit>30) this.chain=0;
+    if (this.t-this.lastHit>this.value('loot.chainTime')) this.chain=0;
     this.lastHit=this.t;
     this.lastEngaged=this.t;
     this.effect('number',enemy,{text:String(amount),color:blocked<1?'#a9cbda':'#fff1cb',dy:enemy.radius},0.58);
@@ -16563,7 +16904,7 @@ class Expedition {
     if (enemy.hp>0) return;
     this.chain++;
     this.data.stats.kills++;
-    this.data.xp+=Math.round(([0,5,12,21,118,230][enemy.rank]+this.map.dungeon*2)*(1+Math.min(0.65,(this.chain-1)*0.032)));
+    this.data.xp+=Math.round(([0,5,12,21,118,230][enemy.rank]+this.map.dungeon*2)*this.value('loot.xp')*(1+Math.min(this.value('loot.chainCap'),(this.chain-1)*this.value('loot.chainStep'))));
     this.drop(enemy,[0,4,10,17,39,67][enemy.rank]+this.map.dungeon, [0,1,2,4,7,12][enemy.rank]);
     if (enemy.key && !this.opened.has('lock'+enemy.room) && !this.keys.has(enemy.key)) {
       this.loot.push({x:enemy.x,y:enemy.y,id:++this.uid,kind:-2,key:enemy.key,qty:1,born:this.t});
@@ -16582,7 +16923,9 @@ class Expedition {
   }
 
   drop(origin,coins,parts) {
-    const count=Math.max(1,Math.min(6,Math.ceil(coins/6)));
+    coins=Math.round(coins*this.value('loot.coins'));
+    parts=Math.round(parts*this.value('loot.parts'));
+    const count=Math.min(6,Math.ceil(coins/6));
     for (let i=0;i<count+parts;i++) {
       const scatter=polar(origin,i*2.399+Math.random(),18+Math.random()*(i>=count?69:51));
       const at=this.nextLanding(origin,scatter.x,scatter.y);
@@ -16596,25 +16939,26 @@ class Expedition {
     if (enemy.hp<=0) return;
     const factor=enemy.rank>=4 ? 0.14 : enemy.rank===3 ? 0.58 : 1;
     const dir=bearing(source,enemy);
-    const end=polar(enemy,dir,amount*factor);
+    const end=polar(enemy,dir,amount*factor*this.value('cast.knock'));
     const clipped=traceLine(enemy,end,(x,y)=>this.walkable(x,y,Math.min(enemy.radius,30),true)).point;
     this.move(enemy,clipped.x-enemy.x,clipped.y-enemy.y,true);
   }
 
   queueDamage(hero,enemy,damage,other=false) {
     if (hero.status!=='up'||this.protected(hero)) return;
-    const type=HEROES[hero.kind];
     const disruption=enemy.disrupted>this.t ? enemy.disruptPower||0.35 : 0;
-    const accuracy=(enemy.rank>=4?0.98:0.91)-type.defense-disruption*0.31;
+    const accuracy=(enemy.rank>=4?0.98:0.91)-tunedHero(this.tuning,hero.kind,'defense')-disruption*0.31;
     if (Math.random()>accuracy) {
       this.effect('number',hero,{text:'Miss',color:'#aebea9',dy:19},0.40);
       return;
     }
-    const shield=this.heroes.find(h=>h.kind===2 && h.channel?.slot===1 && h.status==='up' && distance(h,enemy)<skillStats(h,1).range);
+    const shield=this.heroes.find(h=>h.kind===2 && h.channel?.slot===1 && h.status==='up' && distance(h,enemy)<this.skill(h,1).range);
     const low=0.68+Math.pow(Math.random(),1+disruption*4)*0.32;
-    const multiplier=DIFFICULTY_SCALE[this.data.difficulty]*(shield?1-Math.min(skillStats(shield,1).power,0.74):1);
-    const amount=Math.max(1,Math.round(damage*low*(1-type.armor)*multiplier*(1-disruption*0.13)*(other?0.9:1)));
-    hero.pending.push({at:this.t+0.18,amount});
+    const multiplier=this.value('enemy.'+this.data.difficulty)*(shield?1-Math.min(this.skill(shield,1).power,0.74):1);
+    const armor=Math.min(0.95,tunedHero(this.tuning,hero.kind,'armor'));
+    const amount=Math.max(1,Math.round(damage*low*(1-armor)*multiplier*(1-disruption*0.13)*(other?0.9:1)));
+    hero.pending.push({at:this.t+this.value('cast.reaction'),amount});
+    if (hero.pending.length>1 && hero.pending.at(-2).at>hero.pending.at(-1).at) hero.pending.sort((a,b)=>a.at-b.at);
   }
 
   applyDamage(hero,dmg) {
@@ -16627,7 +16971,7 @@ class Expedition {
     this.stopChannel(hero);
     hero.pending=[];
     hero.status=this.data.difficulty==='Easy'?'stunned':'fallen';
-    hero.until=this.t+10; hero.revive=0;
+    hero.until=this.t+this.value('party.stun'); hero.revive=0;
     this.event('down',hero.x,hero.y,{hero:hero.kind});
     this.effect('burst',hero,{radius:36,color:HEROES[hero.kind].color},0.65);
   }
@@ -16635,7 +16979,7 @@ class Expedition {
   updateHero(hero,dt) {
     while (hero.pending.length && hero.pending[0].at<=this.t) this.applyDamage(hero,hero.pending.shift().amount);
     if (hero.status==='stunned') {
-      if (this.t>=hero.until) {hero.status='up'; hero.hp=hero.maxHp*0.35; this.event('heal',hero.x,hero.y);}
+      if (this.t>=hero.until) {hero.status='up'; hero.hp=hero.maxHp*this.value('party.stunHealth'); this.event('heal',hero.x,hero.y);}
       return;
     }
     if (hero.status==='fallen') {
@@ -16646,10 +16990,10 @@ class Expedition {
       if (hero.reviver!==reviver.kind) hero.revive=0;
       hero.reviver=reviver.kind;
       hero.revive+=dt;
-      if (hero.revive>=10) {hero.hp=hero.maxHp*0.45; hero.status='up'; hero.revive=0; this.event('heal',hero.x,hero.y);}
+      if (hero.revive>=this.value('party.revive')) {hero.hp=hero.maxHp*this.value('party.reviveHealth'); hero.status='up'; hero.revive=0; this.event('heal',hero.x,hero.y);}
       return;
     }
-    if (this.t-hero.lastHurt>3.4) hero.hp=Math.min(hero.maxHp,hero.hp+(2.2+hero.maxHp*0.0058)*dt);
+    if (this.t-hero.lastHurt>this.value('party.regenDelay')) hero.hp=Math.min(hero.maxHp,hero.hp+(2.2+hero.maxHp*0.0058)*dt*this.value('party.regen'));
     if (hero.owner) {
       const claim=this.dragClaim.get(hero.owner);
       let input=this.inputs.get(hero.owner);
@@ -16662,7 +17006,7 @@ class Expedition {
       if (input && input.expire>=this.t) {
         if (Math.hypot(input.x,input.y)>0.12) {
           if ((hero.lastCast||-100)<this.t-0.8 && !hero.channel) hero.angle=Math.atan2(input.y,input.x);
-          this.move(hero,input.x*HERO_SPEED*dt,input.y*HERO_SPEED*dt);
+          this.move(hero,input.x*this.value('party.speed')*dt,input.y*this.value('party.speed')*dt);
           hero.walk=this.t+0.1;
         }
       }
@@ -16678,7 +17022,7 @@ class Expedition {
     if (ordering) {
       const {target}=ordering[1];
       const waypoint=this.course(hero,target);
-      if (waypoint) this.advance(hero,waypoint,HERO_SPEED,dt);
+      if (waypoint) this.advance(hero,waypoint,this.value('party.speed'),dt);
       return;
     }
     this.follow(hero);
@@ -16686,21 +17030,21 @@ class Expedition {
     if (!leader) return;
     const hold=this.inputs.get(leader.owner);
     const formationHold=hero.holding || hold?.hold && hold.expire>=this.t;
-    const ideal=formationGoal(hero,leader);
+    const ideal=formationGoal(hero,leader,this.value('party.formation'));
     const flank=polar(leader,leader.angle+PI,48+hero.kind*19);
     const dest=this.walkable(ideal.x,ideal.y,15,false,true) && this.clear(leader,ideal) ? ideal :
       this.walkable(flank.x,flank.y,15,false,true) && this.clear(leader,flank) ? flank : leader;
     let followed=false;
     if (!formationHold && distance(hero,dest)>24) {
       const point=this.course(hero,dest);
-      if (point) followed=this.advance(hero,point,HERO_SPEED,dt);
+      if (point) followed=this.advance(hero,point,this.value('party.speed'),dt);
     }
     const threats=this.enemies.filter(e=>e.hp>0 && e.alerted && distance(e,hero)<375 && this.clear(hero,e));
     if (!threats.length || this.t<hero.global || hero.channel) return;
     threats.sort((a,b)=>distance(a,hero)-distance(b,hero));
     const target=threats[0], d=distance(hero,target);
-    if (!followed && !formationHold && distance(hero,leader)<PARTY_LIMIT-40 && hero.kind%3===0 && d>96 && d<210 && distance(target,leader)<245) {
-      this.advance(hero,target,HERO_SPEED,dt);
+    if (!followed && !formationHold && distance(hero,leader)<this.value('party.tether')-40 && hero.kind%3===0 && d>96 && d<210 && distance(target,leader)<245) {
+      this.advance(hero,target,this.value('party.speed'),dt);
     }
     const weak=this.heroes.some(h=>h.status==='up' && h.hp/h.maxHp<0.64 && distance(h,hero)<245);
     const imminent=threats.some(e=>e.wind && distance(e,hero)<145);
@@ -16709,10 +17053,10 @@ class Expedition {
       const aim=hero.kind===1?polar(hero,bearing(hero,target),Math.min(d*0.62,109)):target;
       if (this.cast(hero,1,aim,hero.kind===2||hero.kind===3)) return;
     }
-    if (hero.cds[2]<=this.t && d<skillStats(hero,2).range && (threats.length>1 || target.rank>=2)) {
+    if (hero.cds[2]<=this.t && d<this.skill(hero,2).range && (threats.length>1 || target.rank>=2)) {
       if (this.cast(hero,2,target,hero.kind===2)) return;
     }
-    if (hero.cds[0]<=this.t && d<skillStats(hero,0).range) this.cast(hero,0,target,false);
+    if (hero.cds[0]<=this.t && d<this.skill(hero,0).range) this.cast(hero,0,target,false);
   }
 
   advance(unit,to,speed,dt,enemy=false) {
@@ -16729,8 +17073,8 @@ class Expedition {
 
   enemyBehavior(enemy,dt) {
     if (enemy.hp<=0) return;
-    const near=this.heroes.filter(h=>h.status==='up' && distance(h,enemy)<555);
-    const visible=this.heroes.some(h=>h.owner&&distance(h,enemy)<555);
+    const activation=this.value('enemy.awake');
+    const visible=this.heroes.some(h=>h.owner&&distance(h,enemy)<activation);
     if (!visible) {
       if (enemy.awake||enemy.alerted||enemy.wind||enemy.hearing) {
         enemy.awake=0;enemy.alerted=false;enemy.wind=null;enemy.hearing=0;enemy.lastSeen=-100;enemy.path=null;enemy.anchor=null;
@@ -16738,14 +17082,15 @@ class Expedition {
       return;
     }
     enemy.awake=1;
+    const near=this.heroes.filter(h=>h.status==='up'&&distance(h,enemy)<activation);
     if (!near.length) {this.patrolEnemy(enemy,dt);return;}
-    const seen=near.filter(h=>distance(h,enemy)<(enemy.rank>=4?414:292) && this.clear(enemy,h));
+    const seen=near.filter(h=>distance(h,enemy)<this.value(enemy.rank>=4?'enemy.bossSight':'enemy.sight') && this.clear(enemy,h));
     if (seen.length) enemy.lastSeen=this.t;
     if (!enemy.alerted && (seen.length || enemy.hearing>this.t)) {
       enemy.alerted=true; enemy.next=this.t+(enemy.rank===5?0.9:0.45)+Math.random()*0.25;
       this.event(enemy.rank===5?'boss':'alert',enemy.x,enemy.y);
     }
-    if (!enemy.alerted || (!enemy.wind&&!seen.length&&enemy.hearing<=this.t&&this.t-enemy.lastSeen>3.2)) {
+    if (!enemy.alerted || (!enemy.wind&&!seen.length&&enemy.hearing<=this.t&&this.t-enemy.lastSeen>this.value('enemy.alert'))) {
       enemy.alerted=false;
       this.patrolEnemy(enemy,dt);
       return;
@@ -16762,13 +17107,13 @@ class Expedition {
       if (back) this.advance(enemy,back,enemy.speed*0.82,dt,true);
       return;
     }
-    const shield=this.heroes.find(h=>h.kind===2 && h.channel?.slot===1 && h.status==='up' && distance(h,enemy)<skillStats(h,1).range);
-    const speed=enemy.speed*(shield?1-Math.min(0.68,skillStats(shield,1).power*1.12):1);
+    const shield=this.heroes.find(h=>h.kind===2 && h.channel?.slot===1 && h.status==='up' && distance(h,enemy)<this.skill(h,1).range);
+    const speed=enemy.speed*(shield?1-Math.min(0.68,this.skill(shield,1).power*1.12):1);
     if (enemy.rank===5 && this.bossRecharge(enemy,dt,speed)) return;
     const barrier=this.barriers.find(b=>b.hp>0 && segmentDistance(enemy,b.a,b.b)<enemy.radius+32 &&
       segmentDistance(b,target,enemy)<83);
     const available=enemy.attacks.filter(key=>{
-      const skill=ENEMY_ATTACKS[key];
+      const skill=this.attackBook[key];
       return (enemy.cds[key]||0)<=this.t && d<skill.range+target.radius*0.4 &&
         (key!=='ward'||enemy.hp<enemy.maxHp*0.91) && this.clear(enemy,target);
     });
@@ -16778,16 +17123,16 @@ class Expedition {
         if (enemy.rank===5 && available.length>2) type=available[1+Math.floor(Math.random()*(available.length-1))];
         else if (Math.random()<0.56) type=available[Math.floor(Math.random()*available.length)];
       }
-      const skill=ENEMY_ATTACKS[type];
+      const skill=this.attackBook[type];
       const angle=bearing(enemy,barrier||target);
       const pos=(skill.type==='self'||skill.type==='ward') ? enemy :
         polar(enemy,angle,Math.min(distance(enemy,barrier||target),skill.range));
-      enemy.wind={type,angle,x:pos.x,y:pos.y,until:this.t+skill.wind*(enemy.disrupted>this.t?1.29:1),start:this.t,barrier:barrier?.id};
+      enemy.wind={type,angle,x:pos.x,y:pos.y,until:this.t+skill.wind*this.value('cast.warn')*(enemy.disrupted>this.t?1.29:1),start:this.t,barrier:barrier?.id};
       enemy.angle=angle;
       if (enemy.rank>=4) this.event('wind',enemy.x,enemy.y);
       return;
     }
-    const preferred=ENEMY_ATTACKS[enemy.attacks[0]];
+    const preferred=this.attackBook[enemy.attacks[0]];
     const targetDistance=preferred.type==='bolt' ? 175 : preferred.type==='circle' || preferred.type==='ward' ? 101 : 38;
     if (d<targetDistance && this.clear(enemy,target,true)) {
       if (d<enemy.radius+19) this.advance(enemy,polar(enemy,bearing(target,enemy),TILE),speed*0.3,dt,true);
@@ -16810,7 +17155,7 @@ class Expedition {
     }
     enemy.patrolStep--;
     const path=this.course(enemy,goal,true);
-    if (!path || !this.advance(enemy,path,enemy.speed*0.53,dt,true)) {
+    if (!path || !this.advance(enemy,path,enemy.speed*this.value('enemy.patrol'),dt,true)) {
       enemy.patrolStep++;
       enemy.patrolAt=this.t+0.22+(enemy.id%4)*0.19;
     }
@@ -16822,14 +17167,14 @@ class Expedition {
     if (!enemy.anchor && this.t>enemy.anchorIntent) {
       const modes=anchors.filter(a=>(enemy.recharges?.[a.kind]||0)<this.t && enemy.hp<enemy.maxHp*(a.kind==='heal'?0.73:0.92));
       if (modes.length) enemy.anchor=modes.find(a=>a.kind==='heal')||modes[0];
-      enemy.anchorIntent=this.t+6;
+      enemy.anchorIntent=this.t+this.value('boss.seek');
     }
     if (!enemy.anchor) return false;
     const target=enemy.anchor;
     if (distance(enemy,target)<44) {
       enemy.recharges||={};
-      enemy.recharges[target.kind]=this.t+(target.kind==='heal'?31:21);
-      if (target.kind==='heal') enemy.hp=Math.min(enemy.maxHp,enemy.hp+enemy.maxHp*0.075);
+      enemy.recharges[target.kind]=this.t+this.value(target.kind==='heal'?'boss.healDelay':'boss.hasteDelay');
+      if (target.kind==='heal') enemy.hp=Math.min(enemy.maxHp,enemy.hp+enemy.maxHp*this.value('boss.heal'));
       else { enemy.cds={}; enemy.next=this.t+0.35; }
       this.effect('burst',target,{radius:117,color:target.kind==='heal'?'#b1efad':'#ffe998',tier:2},0.8);
       this.event('wind',target.x,target.y);
@@ -16837,7 +17182,7 @@ class Expedition {
       return true;
     }
     const point=this.course(enemy,target,true);
-    if (point && this.advance(enemy,point,speed*1.32,dt,true)) return true;
+    if (point && this.advance(enemy,point,speed*this.value('boss.run'),dt,true)) return true;
     enemy.anchor=null;
     return false;
   }
@@ -16845,11 +17190,11 @@ class Expedition {
   enemyStrike(enemy) {
     const wind=enemy.wind;
     enemy.wind=null;
-    const attack=ENEMY_ATTACKS[wind.type];
+    const attack=this.attackBook[wind.type];
     const disrupted=enemy.disrupted>this.t;
     const multiplier=(disrupted?1.42+(enemy.disruptPower||0.35)*0.36:1);
-    enemy.cds[wind.type]=this.t+attack.cd*multiplier;
-    enemy.next=this.t+(enemy.rank===5?1.04:enemy.rank===4?0.65:0.47)*multiplier;
+    enemy.cds[wind.type]=this.t+attack.cd*multiplier*this.value('cast.enemyCooldown');
+    enemy.next=this.t+(enemy.rank===5?1.04:enemy.rank===4?0.65:0.47)*multiplier*this.value('cast.enemyCooldown');
     this.lastAttack=this.t; this.lastEngaged=this.t;
     const color=enemy.rank===5?'#ff754d':'#f39a81';
     const damage=enemy.damage*attack.power;
@@ -16924,7 +17269,7 @@ class Expedition {
         continue;
       }
       if (p.enemy) {
-        if (this.heroes.some(h=>h.kind===0 && h.status==='up' && h.guard>this.t && distance(h,p)<skillStats(h,1).range)) continue;
+        if (this.heroes.some(h=>h.kind===0 && h.status==='up' && h.guard>this.t && distance(h,p)<this.skill(h,1).range)) continue;
         const target=this.heroes.find(h=>h.status==='up' && segmentDistance(h,from,p)<h.radius+p.radius);
         const furniture=this.projectileFixture(p,from,target);
         if (furniture) {this.touchProp(furniture,from,p.damage);continue;}
@@ -16992,7 +17337,7 @@ class Expedition {
     this.barriers=this.barriers.filter(b=>b.until>this.t && b.hp>0);
     this.loot=this.loot.filter(drop=>{
       if (this.t-drop.born<0.35) return true;
-      const picker=this.heroes.find(h=>h.status==='up' && distance(h,drop)<(drop.kind===-2?50:31) && this.clear(h,drop));
+      const picker=this.heroes.find(h=>h.status==='up' && distance(h,drop)<(drop.kind===-2?Math.max(50,this.value('loot.collect')):this.value('loot.collect')) && this.clear(h,drop));
       if (!picker) return true;
       if (drop.kind===-2) {
         this.keys.add(drop.key);
@@ -17010,7 +17355,7 @@ class Expedition {
     for (const [id,objId] of this.shops) {
       const obj=this.map.objects.find(o=>o.id===objId);
       const hero=this.hero(id);
-      if (!hero || hero.status!=='up' || distance(hero,obj)>INTERACT_RANGE+20) this.shops.delete(id);
+      if (!hero || hero.status!=='up' || distance(hero,obj)>this.value('party.reach')+20) this.shops.delete(id);
     }
     for (const hero of this.heroes) if (hero.status==='up'&&hero.walk>this.t) {
       const touching=new Set();
@@ -17028,7 +17373,7 @@ class Expedition {
     const active=this.enemies.filter(e=>e.hp>0 && e.awake && e.alerted);
     if (active.some(e=>e.rank===5)) return 'boss';
     if (active.some(e=>e.wind) || active.length && (this.t-this.lastEngaged<5 || this.t-this.lastAttack<2.1)) return 'combat';
-    if (this.t-this.lastHit<30) return 'victory';
+    if (this.t-this.lastHit<this.value('loot.chainTime')) return 'victory';
     if (active.length) return 'alert';
     return 'idle';
   }
@@ -17037,15 +17382,22 @@ class Expedition {
     const r=n=>Math.round(n*10)/10;
     const visible=e=>this.heroes.some(h=>distance(e,h)<920);
     const select=(entries,limit)=>entries.filter(visible).slice(-limit);
+    const enemies=this.enemies.filter(e=>e.hp>0&&visible(e));
+    if (enemies.length>88) {
+      const focus=this.heroes.filter(h=>h.owner);
+      const proximity=e=>Math.min(...(focus.length?focus:this.heroes).map(h=>distance(e,h)));
+      const ranks=new Map(enemies.map(e=>[e.id,proximity(e)]));
+      enemies.sort((a,b)=>ranks.get(a.id)-ranks.get(b.id));
+    }
     return {
       t:this.t,serial:this.serial,scene:this.scene,prompt:this.prompt, dungeon:this.map.dungeon,level:this.map.level,next:this.nextDungeon??null,
-      difficulty:this.data.difficulty,furthest:this.data.furthest,complete:this.data.complete,
+      density:this.map.density,tuning:this.tuning,difficulty:this.data.difficulty,furthest:this.data.furthest,complete:this.data.complete,
       xp:this.data.xp,coins:this.data.coins,materials:this.data.materials,stats:this.data.stats,checkpoint:this.spawn.id,
-      chain:this.t-this.lastHit<30?this.chain:0, remaining:Math.max(0,30-(this.t-this.lastHit)),mood:this.mood(),
+      chain:this.t-this.lastHit<this.value('loot.chainTime')?this.chain:0, remaining:Math.max(0,this.value('loot.chainTime')-(this.t-this.lastHit)),mood:this.mood(),
       heroes:this.heroes.map(({kind,x,y,hp,maxHp,angle,status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed})=>(
         {kind,x:r(x),y:r(y),hp:r(hp),maxHp,angle:r(angle),status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed})),
-      enemies:select(this.enemies.filter(e=>e.hp>0),88).map(({id,x,y,hp,awake,alerted,angle,walk,wind,ward,disrupted,anchor,recharges})=>(
-        {id,x:r(x),y:r(y),hp:r(hp),awake,alerted,angle:r(angle),walk,wind,ward,disrupted,anchor:anchor?.kind,recharges})),
+      enemies:enemies.slice(0,88).map(({id,x,y,hp,maxHp,awake,alerted,angle,walk,wind,ward,disrupted,anchor,recharges})=>(
+        {id,x:r(x),y:r(y),hp:r(hp),maxHp,awake,alerted,angle:r(angle),walk,wind,ward,disrupted,anchor:anchor?.kind,recharges})),
       projectiles:select(this.projectiles,48).map(({id,x,y,enemy,angle,type,tier,color})=>({id,x:r(x),y:r(y),enemy,angle:r(angle),type,tier,color})),
       effects:select(this.effects,40), fields:select(this.fields,20), barriers:select(this.barriers,12),
       loot:[...select(this.loot.filter(drop=>drop.kind!==-2),110),...this.loot.filter(drop=>drop.kind===-2&&visible(drop))],
@@ -17243,6 +17595,7 @@ class DungeonView {
 
   worldView(state,map,local,preview,dt) {
     if (!this.w) return;
+    this.tuning=state.tuning;
     const key=state.serial+':'+state.dungeon+':'+state.level;
     const newScene=key!==this.sceneKey;
     if (newScene) { this.sceneKey=key; this.visual.clear(); this.lit.clear(); }
@@ -17279,7 +17632,8 @@ class DungeonView {
     for (let i=0;i<map.torches.length;i++) {
       const prop=map.torches[i];
       if (!visible(prop,220)) continue;
-      const isLit=state.heroes.some(h=>h.status==='up' && distance(h,prop)<(prop.type==='candle'?210:315) && seen(h,prop));
+      const ignition=(prop.type==='candle'?210:315)*tuned(this.tuning,'env.torchRange');
+      const isLit=state.heroes.some(h=>h.status==='up' && distance(h,prop)<ignition && seen(h,prop));
       const previous=this.lit.get(i)||0;
       const amount=previous+((isLit?1:0)-previous)*Math.min(dt*(isLit?15:5),1);
       this.lit.set(i,amount);
@@ -17314,7 +17668,8 @@ class DungeonView {
     for (const member of state.heroes) if (visible(member,255)) {
       if (member.status==='up') {
         const spot=this.position(member);
-        sources.push({...spot,radius:member.kind===2?225:208,color:HEROES[member.kind].light,strength:member.kind===local?0.97:0.74});
+        sources.push({...spot,radius:(member.kind===2?225:208)*tuned(this.tuning,'env.heroLight'),
+          color:HEROES[member.kind].light,strength:member.kind===local?0.97:0.74});
         this.aura(c,member,time);
       }
     }
@@ -17333,7 +17688,8 @@ class DungeonView {
     this.transform(light);
     light.globalCompositeOperation='lighter';
     sources.sort((a,b)=>b.strength-a.strength);
-    for (const source of sources.slice(0,25)) this.castLight(light,source,clear);
+    const brightness=tuned(this.tuning,'env.lightPower');
+    for (const source of sources.slice(0,25)) this.castLight(light,{...source,strength:Math.min(1,source.strength*brightness)},clear);
     c.setTransform(1,0,0,1,0,0);
     c.globalCompositeOperation='multiply';c.drawImage(this.lightCanvas,0,0);
     c.globalCompositeOperation='source-over';
@@ -17458,7 +17814,7 @@ class DungeonView {
     }
     if (hero.status==='fallen') {
       c.fillStyle='#dd9c88';c.font='bold 14px monospace';c.textAlign='center';
-      c.fillText(hero.revive>0?Math.ceil(10-hero.revive)+'s':'✚',p.x,p.y-24);
+      c.fillText(hero.revive>0?Math.ceil(tuned(this.tuning,'party.revive')-hero.revive)+'s':'✚',p.x,p.y-24);
     } else if (hero.hp<hero.maxHp*0.99||local) {
       c.fillStyle='#0a101b';c.fillRect(p.x-17,p.y-36,34,4);
       c.fillStyle=type.color;c.fillRect(p.x-17,p.y-36,34*hero.hp/hero.maxHp,3);
@@ -17484,7 +17840,7 @@ class DungeonView {
     c.globalAlpha=1;
     if (base.rank>=2 && enemy.alerted) {
       c.fillStyle='#150e1b';c.fillRect(p.x-size*0.4,p.y-size*0.78,size*0.8,4);
-      c.fillStyle=base.rank>=4?'#e48654':'#d0a765';c.fillRect(p.x-size*0.4,p.y-size*0.78,size*0.8*enemy.hp/base.maxHp,3);
+      c.fillStyle=base.rank>=4?'#e48654':'#d0a765';c.fillRect(p.x-size*0.4,p.y-size*0.78,size*0.8*enemy.hp/enemy.maxHp,3);
       if (base.rank>=3||base.key) {
         c.fillStyle=base.rank>=4?'#ffd7a0':'#ffdca6';c.font='bold 13px monospace';c.textAlign='center';
         c.fillText(base.key?'Keykeeper':base.rank>=4?base.name:base.rank===3?'Champion':'Elite',p.x,p.y-size*0.84-3);
@@ -17659,7 +18015,7 @@ class DungeonView {
     const chant=hero.kind===3&&hero.channel?.slot===1;
     const guard=hero.kind===0&&hero.guard>t;
     if (!shield&&!chant&&!guard) return;
-    const p=this.position(hero),stats=skillStats(hero,1),color=HEROES[hero.kind].light;
+    const p=this.position(hero),stats=skillStats(hero,1,this.tuning),color=HEROES[hero.kind].light;
     c.save();c.strokeStyle=color;c.fillStyle=color;
     c.globalAlpha=shield?0.085:0.06;c.beginPath();c.arc(p.x,p.y,stats.range,0,PI*2);c.fill();
     c.globalAlpha=0.48;c.lineWidth=2.5;c.stroke();
@@ -17681,7 +18037,7 @@ class DungeonView {
   }
 
   telegraph(c,e,t) {
-    const a=ENEMY_ATTACKS[e.wind.type];
+    const a=tunedAttack(this.tuning,e.wind.type);
     const alpha=clamp((t-e.wind.start)/(e.wind.until-e.wind.start),0,1);
     const p=this.position(e);
     c.save();c.strokeStyle='#ff926b';c.fillStyle='#f04c4a';
@@ -17744,12 +18100,12 @@ class DungeonView {
     const p=this.position(hero);
     if (state.companion!==undefined) {
       c.save();c.strokeStyle=HEROES[state.companion].light;c.lineWidth=2;c.globalAlpha=0.7;
-      c.setLineDash([4,7]);c.beginPath();c.arc(p.x,p.y,PARTY_LIMIT,0,PI*2);c.stroke();c.setLineDash([]);
+      c.setLineDash([4,7]);c.beginPath();c.arc(p.x,p.y,tuned(this.tuning,'party.tether'),0,PI*2);c.stroke();c.setLineDash([]);
       if (state.point) {c.beginPath();c.moveTo(p.x,p.y);c.lineTo(state.point.x,state.point.y);c.stroke();}
       c.restore();return;
     }
     if (state.slot===undefined||!state.point) return;
-    const stats=skillStats(hero,state.slot), color=HEROES[hero.kind].light;
+    const stats=skillStats(hero,state.slot,this.tuning), color=HEROES[hero.kind].light;
     const angle=distance(p,state.point)>5?bearing(p,state.point):hero.angle;
     const len=['fireball','hail','barrier'].includes(stats.mode)?Math.min(stats.range,distance(p,state.point)):stats.range;
     const point=aimTrace(p,polar(p,angle,len),stats.mode,walkable).point;
@@ -17773,9 +18129,9 @@ class DungeonView {
     c.stroke();c.globalAlpha=0.13;c.fill();c.restore();
   }
 
-  hitAt(x,y,state,map,kind) {
+  hitAt(x,y,state,map,kind,localTuning) {
     const spot=this.screenPoint(x,y);
-    const reach=clamp(TOUCH_REACH/this.camera.scale,37,70);
+    const reach=clamp(tuned(localTuning,'touch.reach')/this.camera.scale,22,150);
     const cpu=state.heroes.filter(h=>h.kind!==kind&&!h.owner&&h.status==='up'&&distance(this.position(h),spot)<reach);
     cpu.sort((a,b)=>distance(this.position(a),spot)-distance(this.position(b),spot));
     if (cpu.length) return {type:'companion',kind:cpu[0].kind,id:'hero'+cpu[0].kind};
@@ -17784,7 +18140,7 @@ class DungeonView {
       const open=new Set(state.opened);
       const within=o=>{
         const point=interactionPoint(map,o,hero);
-        return distance(point,hero)<=INTERACT_RANGE&&traceLine(hero,point,(x,y)=>realmPoint(map,x,y,state.gates,open,o.type==='door'?o.id:undefined)).clear;
+        return distance(point,hero)<=tuned(state.tuning,'party.reach')&&traceLine(hero,point,(x,y)=>realmPoint(map,x,y,state.gates,open,o.type==='door'?o.id:undefined)).clear;
       };
       const item=map.objects.filter(o=>distance(interactionPoint(map,o,spot),spot)<reach&&!open.has(o.id)&&within(o))
         .sort((a,b)=>distance(a,spot)-distance(b,spot))[0];
@@ -17961,12 +18317,191 @@ class DelveAudio {
 
 'use strict';
 
-const TAP_GAP=235;
-const HOLD_TIME=205;
-const TOUCH_SLOP=10;
+const ZONE_SIDES=['left','right'];
+const ZONE_MODES=['portrait','landscape'];
+const ZONE_MIN_WIDTH=0.11;
+const ZONE_MIN_HEIGHT=0.13;
+const DEFAULT_ZONES={
+  portrait:{left:{x:0,y:0.22,w:0.30,h:0.78},right:{x:0.70,y:0.22,w:0.30,h:0.78}},
+  landscape:{left:{x:0,y:0.16,w:0.27,h:0.84},right:{x:0.73,y:0.16,w:0.27,h:0.84}}
+};
+
+const zoneMode=bounds=>bounds.width>=bounds.height?'landscape':'portrait';
+const zoneSide=x=>x<0.5?'left':'right';
+function fitZone(box,side) {
+  const start=side==='left'?0:0.5;
+  const w=clamp(box.w,ZONE_MIN_WIDTH,0.5);
+  const h=clamp(box.h,ZONE_MIN_HEIGHT,1);
+  return {x:clamp(box.x,start,start+0.5-w), y:clamp(box.y,0,1-h), w,h};
+}
+function sanitizeZones(layout) {
+  return Object.fromEntries(ZONE_MODES.map(mode=>[mode,Object.fromEntries(ZONE_SIDES.map(side=>{
+    const box=layout?.[mode]?.[side];
+    return [side,fitZone(box&&[box.x,box.y,box.w,box.h].every(Number.isFinite)?box:DEFAULT_ZONES[mode][side],side)];
+  }))]));
+}
+function controlRole(side,mirrored) {
+  return (side==='left')!==mirrored?'move':'action';
+}
+function zoneRoleAt(layout,mirrored,bounds,x,y) {
+  if (!bounds.width||!bounds.height) return 'world';
+  const nx=(x-bounds.left)/bounds.width,ny=(y-bounds.top)/bounds.height;
+  const side=zoneSide(nx);
+  const box=(layout||DEFAULT_ZONES)[zoneMode(bounds)][side];
+  if (nx<box.x||nx>box.x+box.w||ny<box.y||ny>box.y+box.h) return 'world';
+  return controlRole(side,mirrored);
+}
+function setZoneStyle(node,box,role) {
+  node.style.left=box.x*100+'%';
+  node.style.top=box.y*100+'%';
+  node.style.width=box.w*100+'%';
+  node.style.height=box.h*100+'%';
+  node.dataset.zoneRole=role;
+}
+
+function dragControlZone(box,side,mode,start,point) {
+  const dx=point.x-start.x,dy=point.y-start.y;
+  const low=side==='left'?0:0.5,high=low+0.5;
+  if (mode==='move') return fitZone({...box,x:box.x+dx,y:box.y+dy},side);
+  if (mode==='grow') return {...box,w:clamp(box.w+dx,ZONE_MIN_WIDTH,high-box.x),h:clamp(box.h+dy,ZONE_MIN_HEIGHT,1-box.y)};
+  if (mode==='trim') {
+    const x=clamp(box.x+dx,low,box.x+box.w-ZONE_MIN_WIDTH);
+    const y=clamp(box.y+dy,0,box.y+box.h-ZONE_MIN_HEIGHT);
+    return {x,y,w:box.x+box.w-x,h:box.y+box.h-y};
+  }
+  const x=clamp(Math.min(start.x,point.x),low,high-ZONE_MIN_WIDTH);
+  const y=clamp(Math.min(start.y,point.y),0,1-ZONE_MIN_HEIGHT);
+  return fitZone({x,y,w:clamp(Math.max(start.x,point.x)-x,ZONE_MIN_WIDTH,high-x),
+    h:clamp(Math.max(start.y,point.y)-y,ZONE_MIN_HEIGHT,1-y)},side);
+}
+
+class ZoneEditor {
+  constructor(stage,api) {
+    this.stage=stage;this.api=api;this.drag=null;this.working=null;
+    this.boxes=Object.fromEntries(ZONE_SIDES.map(side=>[side,document.getElementById('edit-zone-'+side)]));
+    stage.addEventListener('pointerdown',e=>this.down(e));
+    stage.addEventListener('pointermove',e=>this.move(e));
+    stage.addEventListener('pointerup',e=>this.end(e,true));
+    stage.addEventListener('pointercancel',e=>this.end(e,false));
+    stage.addEventListener('lostpointercapture',e=>this.end(e,false));
+    stage.addEventListener('keydown',e=>this.key(e));
+  }
+  get open() { return this.working!==null; }
+  start() {
+    this.working=sanitizeZones(this.api.read());
+    this.drag=null;
+    this.stage.hidden=false;
+    this.paint();
+    this.boxes.left?.focus({preventScroll:true});
+  }
+  finish(save) {
+    if (!this.open) return;
+    if (save) this.api.commit(sanitizeZones(this.working));
+    this.working=null;this.drag=null;this.stage.hidden=true;
+    this.api.closed();
+  }
+  reset() {
+    if (!this.open) return;
+    this.working[this.mode]=sanitizeZones(DEFAULT_ZONES)[this.mode];
+    this.drag=null;this.paint();
+  }
+  paint() {
+    if (!this.open) return;
+    this.mode=zoneMode(this.stage.getBoundingClientRect());
+    for (const side of ZONE_SIDES) {
+      const role=controlRole(side,this.api.mirrored());
+      const name=role==='move'?'Movement':'Attack';
+      const node=this.boxes[side];
+      setZoneStyle(node,this.working[this.mode][side],role);
+      node.querySelector('span').textContent=name;
+      node.setAttribute('aria-label',name+' zone');
+    }
+    document.getElementById('zoneOrientation').textContent=this.mode==='landscape'?'Landscape':'Portrait';
+  }
+  point(e) {
+    const r=this.stage.getBoundingClientRect();
+    return {x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height};
+  }
+  down(e) {
+    if (!this.open||this.drag||e.button!==0||e.target.closest('.zone-toolbar')) return;
+    e.preventDefault();
+    const box=e.target.closest('[data-zone-side]');
+    const point=this.point(e),side=box?.dataset.zoneSide||zoneSide(point.x);
+    this.drag={id:e.pointerId,side,start:point,at:{...this.working[this.mode][side]},
+      mode:box?(e.target.dataset.grip||'move'):'draw',orientation:this.mode};
+    this.stage.setPointerCapture?.(e.pointerId);
+  }
+  move(e) {
+    const drag=this.drag;
+    if (drag?.id!==e.pointerId||drag.orientation!==this.mode) return;
+    const point=this.point(e);
+    if (drag.mode==='draw'&&Math.hypot(point.x-drag.start.x,point.y-drag.start.y)<0.026) return;
+    this.working[this.mode][drag.side]=dragControlZone(drag.at,drag.side,drag.mode,drag.start,point);
+    this.paint();
+  }
+  end(e,keep) {
+    const drag=this.drag;
+    if (drag?.id!==e.pointerId) return;
+    if (keep) this.move(e);
+    else this.working[drag.orientation][drag.side]=drag.at;
+    this.drag=null;this.paint();
+  }
+  key(e) {
+    const side=e.target.dataset.zoneSide;
+    const offset={ArrowUp:[0,-0.018],ArrowRight:[0.018,0],ArrowDown:[0,0.018],ArrowLeft:[-0.018,0]}[e.key];
+    if (!this.open||!side||!offset) return;
+    e.preventDefault();e.stopPropagation();
+    const box=this.working[this.mode][side];
+    this.working[this.mode][side]=dragControlZone(box,side,e.shiftKey?'grow':'move',{x:0,y:0},{x:offset[0],y:offset[1]});
+    this.paint();
+  }
+}
+
+
+'use strict';
+
+const ACTION_GESTURES = [
+  ['tap','Tap','Quick cast'],
+  ['drag','Drag','Aim and release'],
+  ['hold','Hold','Hold still, then aim if needed'],
+  ['double','Double-tap','Quick cast'],
+  ['doubleAim','Double-tap, then aim','Tap or drag again to cast'],
+  ['tapHold','Tap, then hold','Hold on the second touch, then aim and release'],
+  ['tapDrag','Tap, then drag','Aim on the second touch and release']
+];
+const DEFAULT_BINDINGS = {tap:0,drag:0,hold:1,doubleAim:2};
+const SECOND_TOUCH_GESTURES = ['double','doubleAim','tapHold','tapDrag'];
+
+function validateBindings(bindings) {
+  const errors=[];
+  if (!bindings || typeof bindings!=='object') return ['A gesture profile is required.'];
+  for (const [gesture,slot] of Object.entries(bindings)) {
+    if (!ACTION_GESTURES.some(([id])=>id===gesture)||![0,1,2].includes(slot)) {
+      errors.push('A gesture or ability is invalid.');
+      break;
+    }
+  }
+  if (bindings.double!==undefined&&bindings.doubleAim!==undefined) {
+    errors.push('Choose one double-tap action. The two double-tap options start with the same gesture.');
+  }
+  for (let i=0;i<3;i++) {
+    if (!Object.values(bindings).includes(i)) errors.push('Ability '+(i+1)+' needs a gesture.');
+  }
+  return errors;
+}
+function checkBindings(profile) {
+  return HEROES.map((_,i)=>validateBindings(profile?.[i]).length?{...DEFAULT_BINDINGS}:{...profile[i]});
+}
+function labelsForAbility(bindings,slot) {
+  const names=ACTION_GESTURES.filter(([id])=>bindings[id]===slot).map(([,label])=>label);
+  return names.join(' / ');
+}
+
+
+'use strict';
 
 class DelveInput {
-  constructor(canvas,view,api) {
+  constructor(canvas,view,api,{listenWindow=true}={}) {
     this.canvas=canvas; this.view=view; this.api=api;
     this.points=new Map();
     this.taps={};
@@ -17985,20 +18520,27 @@ class DelveInput {
     canvas.addEventListener('pointercancel',e=>this.cancelPoint(e));
     canvas.addEventListener('lostpointercapture',e=>this.cancelPoint(e));
     canvas.addEventListener('contextmenu',e=>e.preventDefault());
-    window.addEventListener('keydown',e=>this.keydown(e));
-    window.addEventListener('keyup',e=>this.keyup(e));
-    window.addEventListener('blur',()=>this.reset());
-    document.addEventListener('visibilitychange',()=>{if(document.hidden) this.reset();});
+    if (listenWindow) {
+      window.addEventListener('keydown',e=>this.keydown(e));
+      window.addEventListener('keyup',e=>this.keyup(e));
+      window.addEventListener('blur',()=>this.reset());
+      document.addEventListener('visibilitychange',()=>{if(document.hidden) this.reset();});
+    }
   }
 
   context() { return this.api.context(); }
   send(type,data={}) { this.api.send({type,...data}); }
+  touch(key) { return tuned(this.api.touchTuning?.(),'touch.'+key); }
+  bindings(kind) { return this.api.bindings?.(kind)||DEFAULT_BINDINGS; }
+  clearAbility() {
+    this.armed=0;this.taps.action=null;
+    if (this.preview?.slot!==undefined) this.preview=null;
+    this.api.arm(false);
+  }
 
   zone(x,y) {
-    const r=this.canvas.getBoundingClientRect();
-    if (y<r.top+r.height*(1-(this.api.zoneSize()||0.25))) return 'world';
-    const left=x<r.left+r.width/2;
-    return left!==this.api.mirrored()?'move':'action';
+    if (this.api.zoneFor) return this.api.zoneFor(x,y);
+    return zoneRoleAt(this.api.zones?.(),!!this.api.mirrored(),this.canvas.getBoundingClientRect(),x,y);
   }
 
   down(e) {
@@ -18007,20 +18549,26 @@ class DelveInput {
     e.preventDefault();
     this.api.unlock();
     const now=performance.now(), zone=this.zone(e.clientX,e.clientY);
-    const target=this.view.hitAt(e.clientX,e.clientY,state.state,state.map,state.kind);
+    const target=this.view.hitAt(e.clientX,e.clientY,state.state,state.map,state.kind,this.api.touchTuning?.());
     const hit=target?.type==='fixture'&&zone!=='world'?null:target;
     const actionArmed=this.armed>now && zone!=='move' && hit?.type!=='companion';
     const prior=this.taps.companion;
-    const heroDrag=!actionArmed&&hit?.type==='companion'&&prior?.target===hit.kind&&now-prior.at<TAP_GAP;
+    const heroDrag=!actionArmed&&hit?.type==='companion'&&prior?.target===hit.kind&&now-prior.at<this.touch('tapGap');
     let role=zone;
     if (heroDrag) role='companion';
     else if (actionArmed) role='special';
     else if (zone==='world'&&e.pointerType==='mouse'&&!hit) role='mouse';
     if ([...this.points.values()].some(p=>p.role===role || this.actionRole(p.role)&&this.actionRole(role))) return;
     const p={id:e.pointerId,x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,now,role,base:zone,hit,mode:'still',max:0,
-      direct:zone==='world',sent:0,device:e.pointerType};
+      direct:zone==='world',sent:0,device:e.pointerType,heroKind:state.kind};
     const moveTap=this.taps.move;
-    p.pick=role==='move'&&!hit&&moveTap&&now-moveTap.at<TAP_GAP&&Math.hypot(moveTap.x-p.x,moveTap.y-p.y)<70;
+    p.pick=role==='move'&&!hit&&moveTap&&now-moveTap.at<this.touch('tapGap')&&Math.hypot(moveTap.x-p.x,moveTap.y-p.y)<70;
+    if (role==='action'&&!hit&&this.taps.action) {
+      const first=this.taps.action;
+      this.taps.action=null;
+      p.prefix=now-first.at<this.touch('tapGap')&&Math.hypot(first.x-p.x,first.y-p.y)<70;
+      if (!p.prefix) this.quickCast(this.bindings(state.kind).tap);
+    }
     this.points.set(p.id,p);
     this.canvas.setPointerCapture?.(e.pointerId);
     if (role==='companion') {
@@ -18033,13 +18581,13 @@ class DelveInput {
     if (role==='special') {
       this.armed=0;
       p.slot=this.armedSlot??2;
-      p.mode='special';
-      this.updateSpecial(p,state,now);
+      p.mode='aim';p.started=now;
+      this.updateAim(p,state,now);
       return;
     }
-    if ((role==='move'||role==='action')&&!hit&&!p.pick) {
+    if ((role==='move'||role==='action')&&!hit&&!p.pick&&!p.prefix) {
       const mate=[...this.points.values()].find(q=>q!==p && ((q.role==='move'&&role==='action') || (q.role==='action'&&role==='move')) &&
-        q.mode==='still' && !q.hit && !q.pick && q.max<TOUCH_SLOP && now-q.now<110);
+        q.mode==='still' && !q.hit && !q.pick && !q.prefix && q.max<this.touch('slop') && now-q.now<110);
       if (mate) this.pair={a:mate,b:p,at:now};
     }
   }
@@ -18091,6 +18639,7 @@ class DelveInput {
     if (p.mode==='companion') this.send('dragEnd');
     this.points.delete(p.id);
     if (p.role==='move') this.move(0,0,false,true);
+    if (p.role==='special') this.api.arm(false);
     if (p.mode==='heroPick') this.api.select?.(false);
     this.preview=null;
   }
@@ -18104,11 +18653,11 @@ class DelveInput {
     const age=now-at;
     const dy1=a.y-a.y0,dy2=b.y-b.y0;
     const dx1=a.x-a.x0,dx2=b.x-b.x0;
-    if (a.released && b.released && a.max<TOUCH_SLOP && b.max<TOUCH_SLOP && age<320) {
+    if (a.released && b.released && a.max<this.touch('slop') && b.max<this.touch('slop') && age<320) {
       this.pair=null;
       this.points.delete(a.id);this.points.delete(b.id);
       this.taps.action=null;this.taps.move=null;
-      if (this.taps.both && pair.at-this.taps.both.at<TAP_GAP) {
+      if (this.taps.both && pair.at-this.taps.both.at<this.touch('tapGap')) {
         this.taps.both=null;this.api.map();
       } else this.taps.both={at:now};
       return;
@@ -18122,7 +18671,7 @@ class DelveInput {
       for (const p of [a,b]) if (p.released) this.points.delete(p.id);
       return;
     }
-    const moved=Math.max(a.max,b.max)>TOUCH_SLOP;
+    const moved=Math.max(a.max,b.max)>this.touch('slop');
     if (moved && !pair.moved) pair.moved=now;
     if (moved&&(age<106 || Math.abs(dx1)>22&&Math.abs(dx1)>Math.abs(dy1)*0.8 ||
       Math.abs(dx2)>22&&Math.abs(dx2)>Math.abs(dy2)*0.8 || now-pair.moved>140) ||
@@ -18143,59 +18692,65 @@ class DelveInput {
       if (p.mode==='heroPick') {
         this.api.select?.(true,this.heroDirection(p));return;
       }
-      if (p.pick&&p.mode==='still'&&now-p.now>=HOLD_TIME&&p.max<=TOUCH_SLOP) {
+      if (p.pick&&p.mode==='still'&&now-p.now>=this.touch('hold')&&p.max<=this.touch('slop')) {
         p.mode='heroPick';this.taps.move=null;this.api.select?.(true);return;
       }
-      if (p.max>TOUCH_SLOP) {
+      if (p.max>this.touch('slop')) {
         p.mode='move';
         this.taps.move=null;
-      } else if (now-p.now>HOLD_TIME) {
+      } else if (now-p.now>this.touch('hold')) {
         p.mode='hold';
         this.taps.move=null;
       }
       return;
     }
-    if (p.role==='special') {this.updateSpecial(p,c,now);return;}
-    if (p.role!=='action'&&p.role!=='mouse') return;
-    const hero=c.hero;
-    if (!hero) return;
-    if (p.mode==='still'&&p.max>TOUCH_SLOP) {
-      p.mode='aim';p.slot=0;this.taps.action=null; p.firstAim=now;
+    if (!this.actionRole(p.role)||p.heroKind!==c.kind) return;
+    if (p.mode==='still') {
+      const bindings=p.role==='mouse'?DEFAULT_BINDINGS:this.bindings(c.kind);
+      const drag=p.max>this.touch('slop');
+      if (!drag&&now-p.now<this.touch('hold')) return;
+      const plain=drag?'drag':'hold';
+      const prefixed=drag?'tapDrag':'tapHold';
+      const isPrefix=p.prefix&&bindings[prefixed]!==undefined;
+      this.startAction(p,c,now,bindings[isPrefix?prefixed:plain],isPrefix?prefixed:plain);
     }
-    if (p.mode==='still'&&now-p.now>HOLD_TIME) {
-      this.taps.action=null; p.slot=1;
-      const mode=HEROES[hero.kind].skills[1].mode;
-      if (mode==='barrier') p.mode='barrier';
-      else {
-        const duration=HEROES[hero.kind].skills[1].duration;
-        this.send('cast',{slot:1,channel:!!duration});
-        p.mode=duration?'channel':'done';
-      }
+    this.updateAim(p,c,now);
+  }
+
+  startAction(p,c,now,slot,gesture) {
+    this.taps.action=null;
+    if (slot===undefined) {p.mode='done';return;}
+    const skill=HEROES[c.hero.kind].skills[slot];
+    p.slot=slot;p.gesture=gesture;p.started=now;
+    const instantHold=gesture==='hold'&&['guard','shield','chant','disrupt'].includes(skill.mode);
+    if (instantHold) {
+      this.send('cast',{slot,channel:!!skill.duration});
+      p.mode=skill.duration?'channel':'done';
+      return;
     }
-    if (p.mode==='aim'||p.mode==='barrier') {
-      const point=this.aim(p,hero,p.slot);
-      this.preview={slot:p.slot,point};
-      if (p.mode==='aim'&&hero.kind===1 && now-p.firstAim>162 && now-p.now>185) {
-        p.mode='channel';this.send('cast',{slot:0,...point,channel:true});p.sent=now;
+    p.mode='aim';
+    this.api.preview?.(slot);
+  }
+
+  updateAim(p,c,now) {
+    if (p.mode!=='aim'&&p.mode!=='channel') return;
+    const skill=HEROES[c.hero.kind].skills[p.slot];
+    if (p.mode==='channel') {
+      if (['beam','arrows'].includes(skill.mode)&&now-p.sent>35) {
+        this.send('aim',{slot:p.slot,...this.aim(p,c.hero,p.slot)});p.sent=now;
       }
-    } else if (p.mode==='channel'&&now-p.sent>35&&hero.kind===1&&p.slot===0) {
-      this.send('aim',{slot:0,...this.aim(p,hero,0)});p.sent=now;
+      return;
+    }
+    const point=this.aim(p,c.hero,p.slot);
+    if (skill.mode!=='disrupt') this.preview={slot:p.slot,point};
+    const wait=skill.mode==='beam'?(p.max>this.touch('slop')?85:145):162;
+    if (skill.duration&&now-p.started>=wait) {
+      this.send('cast',{slot:p.slot,...point,channel:true});p.sent=now;p.mode='channel';
     }
   }
 
-  updateSpecial(p,c,now) {
-    const hero=c.hero;
-    if (!hero) return;
-    if (HEROES[hero.kind].skills[p.slot].mode==='disrupt') return;
-    const point=this.aim(p,hero,p.slot);
-    if (p.mode==='special') {
-      this.preview={slot:p.slot,point};
-      if (p.slot===2&&hero.kind===2 && now-p.now>(p.max>TOUCH_SLOP?85:145)) {
-        p.mode='channel'; this.send('cast',{slot:2,...point,channel:true});p.sent=now;
-      }
-    } else if (p.mode==='channel'&&now-p.sent>35) {
-      this.send('aim',{slot:2,...point});p.sent=now;
-    }
+  quickCast(slot,point={}) {
+    if (slot!==undefined) this.send('cast',{slot,quick:true,...point});
   }
 
   updateCompanion(p,now,force=false) {
@@ -18214,12 +18769,12 @@ class DelveInput {
     if (p.direct || p.device==='mouse' && p.role==='mouse') {
       return this.view.screenPoint(p.x,p.y);
     }
-    const skill=skillStats(hero,slot);
+    const skill=skillStats(hero,slot,this.context()?.state.tuning);
     const dx=p.x-p.x0,dy=p.y-p.y0;
     const stroke=Math.hypot(dx,dy);
     const angle=stroke>5?Math.atan2(dy,dx):hero.angle;
-    const reach=quick?(skill.range||150):p.mode==='barrier'&&stroke<8 ? 104 :
-      clamp(stroke/(this.view.camera.scale||1)*1.85+44,50,skill.range);
+    const reach=quick?(skill.range||150):skill.mode==='barrier'&&stroke<8 ? Math.min(104,skill.range) :
+      clamp(stroke/(this.view.camera.scale||1)*this.touch('aim')+44,50,skill.range);
     return polar(hero,angle,reach);
   }
 
@@ -18238,12 +18793,22 @@ class DelveInput {
       if (c) this.send('cast',{slot:0,...this.view.screenPoint(p.x,p.y),quick:true});
       return;
     }
-    if (p.role!=='move'&&p.role!=='action') return;
+    if (p.role==='action') {
+      const bindings=this.bindings(p.heroKind);
+      if (p.prefix) {
+        if (bindings.doubleAim!==undefined) {
+          this.armed=now+5500;this.armedSlot=bindings.doubleAim;this.api.arm(true,this.armedSlot);
+        } else this.quickCast(bindings.double??bindings.tap);
+      } else if (SECOND_TOUCH_GESTURES.some(key=>bindings[key]!==undefined)) {
+        this.taps.action={at:now,x:p.x,y:p.y};
+      } else this.quickCast(bindings.tap);
+      return;
+    }
+    if (p.role!=='move') return;
     const last=this.taps[p.role];
-    if (last && p.now-last.at<TAP_GAP && Math.hypot(last.x-p.x,last.y-p.y)<70) {
+    if (last && p.now-last.at<this.touch('tapGap') && Math.hypot(last.x-p.x,last.y-p.y)<70) {
       this.taps[p.role]=null;
-      if (p.role==='move') this.send('switch');
-      else {this.armed=now+5500;this.armedSlot=2;this.api.arm(true,2);}
+      this.send('switch');
     } else if (!p.released || p.released<now+5) this.taps[p.role]={at:now,x:p.x,y:p.y};
   }
 
@@ -18251,8 +18816,8 @@ class DelveInput {
     if (!this.points.has(p.id)) return;
     const c=this.context();
     this.points.delete(p.id);
-    if (p.mode==='chord') return;
-    if (!c) return;
+    if (p.mode==='chord'||!c) return;
+    if (this.actionRole(p.role)&&p.role!=='companion'&&p.heroKind!==c.kind) return;
     if (p.role==='companion') {
       this.send('dragEnd');this.preview=null;return;
     }
@@ -18262,7 +18827,7 @@ class DelveInput {
       this.api.select?.(false);
       return;
     }
-    if (p.role==='move'&&(p.mode==='move'||p.mode==='hold'||p.max>TOUCH_SLOP)) {
+    if (p.role==='move'&&(p.mode==='move'||p.mode==='hold'||p.max>this.touch('slop'))) {
       this.move(0,0,false,true);return;
     }
     if (p.mode==='channel') {
@@ -18270,23 +18835,24 @@ class DelveInput {
       if (p.role==='special') this.api.arm(false);
       return;
     }
-    if (p.role==='special') {
+    if (p.mode==='still'&&this.actionRole(p.role)&&(p.max>this.touch('slop')||now-p.now>=this.touch('hold'))) {
+      this.updatePoint(p,now);
+      if (p.mode==='channel') {this.send('end',{slot:p.slot});this.preview=null;return;}
+    }
+    if (p.mode==='aim') {
       const skill=HEROES[c.hero.kind].skills[p.slot];
-      const point=skill.mode==='disrupt'?{}:this.aim(p,c.hero,p.slot);
-      this.send('cast',{slot:p.slot,...point});this.preview=null;this.api.arm(false);return;
+      const quick=p.role!=='special'&&p.gesture==='drag'&&now-p.now<181&&p.max<104;
+      const point=skill.mode==='disrupt'?{}:this.aim(p,c.hero,p.slot,quick);
+      this.send('cast',{slot:p.slot,...point,quick});this.preview=null;
+      if (p.role==='special') this.api.arm(false);
+      return;
     }
-    if (p.mode==='aim'||p.mode==='barrier'||p.max>TOUCH_SLOP&&this.actionRole(p.role)) {
-      const slot=p.mode==='barrier'?1:0;
-      const quick=now-p.now<181&&p.max<104;
-      const point=this.aim(p,c.hero,slot,quick);
-      this.send('cast',{slot,...point,quick});this.preview=null;return;
-    }
-    if (p.mode==='still'&&p.max<=TOUCH_SLOP) this.tap(p,now);
+    if (p.mode==='still'&&p.max<=this.touch('slop')) this.tap(p,now);
   }
 
   heroDirection(p) {
     const dx=p.x-p.x0,dy=p.y-p.y0;
-    if (Math.hypot(dx,dy)<23) return undefined;
+    if (Math.hypot(dx,dy)<this.touch('picker')) return undefined;
     return Math.abs(dx)>Math.abs(dy)?dx>0?1:3:dy<0?0:2;
   }
 
@@ -18369,11 +18935,11 @@ class DelveInput {
     for (const p of [...this.points.values()]) if (!p.released&&!this.paired(p)) this.updatePoint(p,now);
     for (const role of ['move','action','both']) {
       const first=this.taps[role];
-      if (first && now-first.at>=TAP_GAP) {
-        if (role==='both'&&this.pair?.at-first.at<TAP_GAP || [...this.points.values()].some(p=>p.role===role&&p.mode==='still'&&p.now-first.at<TAP_GAP&&Math.hypot(p.x-first.x,p.y-first.y)<70)) continue;
+      if (first && now-first.at>=this.touch('tapGap')) {
+        if (role==='both'&&this.pair?.at-first.at<this.touch('tapGap') || [...this.points.values()].some(p=>p.role===role&&p.mode==='still'&&p.now-first.at<this.touch('tapGap')&&Math.hypot(p.x-first.x,p.y-first.y)<70)) continue;
         this.taps[role]=null;
         if (role==='move') this.send('interact');
-        if (role==='action') this.send('cast',{slot:0,quick:true});
+        if (role==='action') this.quickCast(this.bindings(c.kind).tap);
         if (role==='both') this.api.party();
       }
     }
@@ -18385,7 +18951,7 @@ class DelveInput {
     if (walking) {
       if (walking.mode==='move') {
         const dx=walking.x-walking.x0,dy=walking.y-walking.y0,d=Math.hypot(dx,dy);
-        const strength=clamp((d-5)/47,0,1);
+        const strength=clamp((d-this.touch('slop')/2)/this.touch('walk'),0,1);
         if (d>0) { x=dx/d*strength; y=dy/d*strength; }
       } else if (walking.mode==='hold') hold=true;
     }
@@ -18411,8 +18977,158 @@ class DelveInput {
 
 'use strict';
 
+const HUD_GROUPS = [
+  ['hudTools','Menu and map',1,0,76,36],
+  ['hudWallet','Gold and XP',1,0.08,100,26],
+  ['partyHud','Party',0,0.10,248,45],
+  ['miniMap','Mini-map',0,0.22,156,150],
+  ['chainHud','XP chain',0.50,0.24,166,34],
+  ['bossHud','Boss health',0.50,0.35,224,33],
+  ['toast','Notifications',0.50,0.66,169,32],
+  ['heroPick','Hero picker',0.50,0.56,192,75],
+  ['objectHint','Interaction prompt',0.50,0.86,149,31],
+  ['aimHint','Aim prompt',0.50,0.77,123,31],
+  ['skillsHud','Abilities',0.50,1,237,37]
+];
+const HUD_EDGE=8;
+function cleanHudLayout(value) {
+  return Object.fromEntries(ZONE_MODES.map(mode=>[mode,Object.fromEntries(HUD_GROUPS.flatMap(([id])=>{
+    const point=value?.[mode]?.[id];
+    return point&&Number.isFinite(point.x)&&Number.isFinite(point.y)?
+      [[id,{x:clamp(point.x,0,1),y:clamp(point.y,0,1)}]]:[];
+  }))]));
+}
+function hudTravel(frame,size) {
+  return {x:Math.max(0,frame.width-size.width-HUD_EDGE*2),y:Math.max(0,frame.height-size.height-HUD_EDGE*2)};
+}
+function hudPixels(anchor,frame,size) {
+  const travel=hudTravel(frame,size);
+  return {x:HUD_EDGE+travel.x*anchor.x,y:HUD_EDGE+travel.y*anchor.y};
+}
+function hudAnchor(left,top,frame,size) {
+  const travel=hudTravel(frame,size);
+  return {x:travel.x?clamp((left-HUD_EDGE)/travel.x,0,1):0,y:travel.y?clamp((top-HUD_EDGE)/travel.y,0,1):0};
+}
+
+class DelveHud {
+  constructor(root) {
+    this.root=root;
+    this.nodes=new Map(HUD_GROUPS.map(([id])=>[id,document.getElementById(id)]));
+    this.offsets=new Map();
+    this.drag=null;
+  }
+  opacity(background,content) {
+    this.root.style.setProperty('--hud-bg',background*100+'%');
+    this.root.style.setProperty('--hud-opacity',String(content));
+  }
+  paint(layout) {
+    const frame=this.root.getBoundingClientRect();
+    if (!frame.width||!frame.height) return;
+    const positions=layout[zoneMode(frame)];
+    for (const [id,node] of this.nodes) {
+      const previous=this.offsets.get(id);
+      if (!positions[id]) {
+        if (previous) {node.style.translate='';this.offsets.delete(id);}
+        continue;
+      }
+      const box=node.getBoundingClientRect();
+      if (!box.width||!box.height) continue;
+      const at=hudPixels(positions[id],frame,box);
+      const x=at.x+frame.left-box.left+(previous?.x||0),y=at.y+frame.top-box.top+(previous?.y||0);
+      if (previous&&Math.abs(x-previous.x)<0.5&&Math.abs(y-previous.y)<0.5) continue;
+      node.style.translate=x+'px '+y+'px';
+      this.offsets.set(id,{x,y});
+    }
+  }
+  preview(stage,canvas,orientation,draft) {
+    this.stage=stage;
+    this.editorMode=orientation;
+    this.draft=draft;
+    this.drag=null;
+    const screen=this.root.getBoundingClientRect(), edit=stage.getBoundingClientRect();
+    const sx=screen.width?edit.width/screen.width:0.82,sy=screen.height?edit.height/screen.height:0.82;
+    for (const [id,label,x,y,w,h] of HUD_GROUPS) {
+      const card=stage.querySelector('[data-hud-group="'+id+'"]');
+      const box=this.nodes.get(id).getBoundingClientRect();
+      card.style.width=Math.min(edit.width-16,Math.max(68,(box.width||w)*sx))+'px';
+      card.style.height=Math.min(edit.height-16,Math.max(25,Math.min(id==='miniMap'?115:76,(box.height||h)*sy)))+'px';
+      const actual=box.width&&box.height&&screen.width&&screen.height&&zoneMode(screen)===orientation?
+        hudAnchor(box.left-screen.left,box.top-screen.top,screen,box):{x,y};
+      card.defaultAnchor=draft[orientation][id]||actual;
+      this.place(card,card.defaultAnchor);
+    }
+    if (canvas?.width&&canvas?.height&&screen.width) {
+      const backdrop=stage.querySelector('canvas');
+      backdrop.width=Math.max(1,Math.round(edit.width));
+      backdrop.height=Math.max(1,Math.round(edit.height));
+      backdrop.getContext('2d').drawImage(canvas,0,0,backdrop.width,backdrop.height);
+    }
+    stage.addEventListener('pointerdown',e=>this.down(e));
+    stage.addEventListener('pointermove',e=>this.move(e));
+    stage.addEventListener('pointerup',e=>this.end(e,false));
+    stage.addEventListener('pointercancel',e=>this.end(e,true));
+    stage.addEventListener('lostpointercapture',e=>this.end(e,true));
+    stage.addEventListener('keydown',e=>this.key(e));
+  }
+  place(card,anchor) {
+    const at=hudPixels(anchor,this.stage.getBoundingClientRect(),card.getBoundingClientRect());
+    card.style.left=at.x+'px';card.style.top=at.y+'px';
+  }
+  focus(id) {
+    let selected;
+    for (const [key] of HUD_GROUPS) {
+      const card=this.stage.querySelector('[data-hud-group="'+key+'"]');
+      card.classList.toggle('selected',key===id);
+      if (key===id) selected=card;
+    }
+    selected?.focus({preventScroll:true});
+  }
+  down(e) {
+    const card=e.target.closest('[data-hud-group]');
+    if (!card||this.drag||e.button!==0) return;
+    e.preventDefault();
+    const box=card.getBoundingClientRect(),id=card.dataset.hudGroup;
+    this.drag={pointer:e.pointerId,card,id,dx:e.clientX-box.left,dy:e.clientY-box.top,
+      before:this.draft[this.editorMode][id]};
+    this.stage.setPointerCapture?.(e.pointerId);
+    this.focus(id);
+  }
+  move(e) {
+    const drag=this.drag;
+    if (drag?.pointer!==e.pointerId) return;
+    const stage=this.stage.getBoundingClientRect(),box=drag.card.getBoundingClientRect();
+    const anchor=hudAnchor(e.clientX-stage.left-drag.dx,e.clientY-stage.top-drag.dy,stage,box);
+    this.draft[this.editorMode][drag.id]=anchor;
+    this.place(drag.card,anchor);
+  }
+  end(e,cancelled) {
+    const drag=this.drag;
+    if (drag?.pointer!==e.pointerId) return;
+    if (cancelled) {
+      if (drag.before) this.draft[this.editorMode][drag.id]=drag.before;
+      else delete this.draft[this.editorMode][drag.id];
+      this.place(drag.card,drag.before||drag.card.defaultAnchor);
+    } else this.move(e);
+    this.drag=null;
+  }
+  key(e) {
+    const id=e.target.dataset.hudGroup;
+    const shift={ArrowUp:[0,-0.03],ArrowRight:[0.03,0],ArrowDown:[0,0.03],ArrowLeft:[-0.03,0]}[e.key];
+    if (!id||!shift) return;
+    e.preventDefault();e.stopPropagation();
+    const before=this.draft[this.editorMode][id]||e.target.defaultAnchor;
+    const anchor={x:clamp(before.x+shift[0],0,1),y:clamp(before.y+shift[1],0,1)};
+    this.draft[this.editorMode][id]=anchor;
+    this.place(e.target,anchor);
+  }
+}
+
+
+'use strict';
+
 const $=id=>document.getElementById(id);
-const basePrefs={mirrored:false,zone:0.25,full:true,guide:false,shortcuts:false,music:0.42,sound:0.61,muted:false,hero:0,difficulty:'Easy'};
+const basePrefs={mirrored:false,full:true,guide:false,shortcuts:false,music:0.42,sound:0.61,muted:false,hero:0,difficulty:'Easy',dev:false,
+  hudBG:1,hudOpacity:1};
 const STORE='dragndelve.v1.';
 const get=(key,fallback=null)=>{
   try {return JSON.parse(localStorage.getItem(STORE+key)) ?? fallback;} catch {return fallback;}
@@ -18427,9 +19143,18 @@ function validSave(key) {
 const prefs={...basePrefs,...get('settings',{})};
 if (![0,1,2,3].includes(prefs.hero)) prefs.hero=0;
 if (!ALLOWED_DIFFICULTIES.includes(prefs.difficulty)) prefs.difficulty='Easy';
-prefs.zone=Number.isFinite(prefs.zone)?clamp(prefs.zone,0.18,0.40):0.25;
+prefs.zones=sanitizeZones(prefs.zones);
+prefs.hudLayout=cleanHudLayout(prefs.hudLayout);
+prefs.bindings=checkBindings(prefs.bindings);
+prefs.hudBG=Number.isFinite(prefs.hudBG)?clamp(prefs.hudBG,0,1):1;
+prefs.hudOpacity=Number.isFinite(prefs.hudOpacity)?clamp(prefs.hudOpacity,0.25,1):1;
+let devProfile=sanitizeTuning(get('devTuning')),devDraft={};
+const touchProfile=()=>prefs.dev?devProfile:null;
+const worldProfile=()=>prefs.dev?Object.fromEntries(Object.entries(devProfile).filter(([key])=>!key.startsWith('touch.'))):{};
 
 const view=new DungeonView($('dungeon'));
+const hudLayout=new DelveHud($('arenaHud'));
+hudLayout.opacity(prefs.hudBG,prefs.hudOpacity);
 const audio=new DelveAudio();
 audio.volume(prefs.music,prefs.sound,prefs.muted);
 
@@ -18437,7 +19162,8 @@ let game=null, current=null, map=null, modal=null, lobby=null, mode='home', netw
 let saveKey='solo', session=null, localPlayer='solo', mapKey='', bannerUntil=0, toastUntil=0, partyUntil=0;
 let lastEvent=0, sceneKey='', localHero=0, resumePrepped=null, initialRequest=false, lastFrame=performance.now();
 let shopTab=0, shopQuote=null, shopKey='', worldPick=0, worldKey='', worldActive=0, worldTransition=false, armedSlot=null;
-let miniVisible=false, menuBack=null;
+let miniVisible=false, menuTrail=[];
+let hudDraft=null,hudOrientation='portrait',bindingDraft=null,bindingHero=0,bindingTester=null;
 const choicesByPlayer=new Map();
 const playerRates=new Map();
 let nextSnapshot=0, nextHud=0, nextPing=0, nextFocusTry=0, lastProjection=0;
@@ -18446,7 +19172,9 @@ const input=new DelveInput($('dungeon'),view,{
   context:()=>context(),
   send:command,
   mirrored:()=>prefs.mirrored,
-  zoneSize:()=>prefs.zone,
+  zones:()=>prefs.zones,
+  bindings:kind=>prefs.bindings[kind],
+  touchTuning:touchProfile,
   unlock:()=>audio.unlock(),
   map:()=>toggleMap(),
   party:()=>showParty(),
@@ -18466,9 +19194,15 @@ const input=new DelveInput($('dungeon'),view,{
     if (!enabled) $('aimHint').hidden=true;
   }
 });
+const zoneEditor=new ZoneEditor($('zoneEditor'),{
+  read:()=>prefs.zones,
+  mirrored:()=>prefs.mirrored,
+  commit:layout=>{prefs.zones=layout;put('settings',prefs);paintZoneGuides();},
+  closed:()=>$('panelBody').querySelector('[data-action="zones"]')?.focus({preventScroll:true})
+});
 
 const multiplayer=PlayLink.create({
-  mount:$('playlinkMount'),gameId:'dragndelve',gameVersion:'1.1.0',maxPlayers:4,minPlayers:1,
+  mount:$('playlinkMount'),gameId:'dragndelve',gameVersion:'1.3.0',maxPlayers:4,minPlayers:1,
   initialSettings:{difficulty:prefs.difficulty,resume:false},
   validateSettings:s=>!!s&&ALLOWED_DIFFICULTIES.includes(s.difficulty)&&typeof s.resume==='boolean',
   captureState:()=>game?.transfer(),
@@ -18587,7 +19321,7 @@ $('playlinkMount').addEventListener('click',e=>{
 },true);
 
 function context() {
-  if (!current || mode!=='arena' || modal || lobby.handoffPending&&networked || current.scene!=='play') return null;
+  if (!current || mode!=='arena' || modal || zoneEditor.open || lobby.handoffPending&&networked || current.scene!=='play') return null;
   const hero=current.heroes[localHero];
   if (!hero) return null;
   return {state:current,map,kind:localHero,hero};
@@ -18605,7 +19339,7 @@ function hooks() {
 function begin(save,seats,make=false) {
   current=null;map=null;mapKey='';sceneKey='';lastEvent=0;nextSnapshot=0;lastProjection=0;
   miniVisible=false;input.reset(false);setModal(null,false);show('arena');
-  game=new Expedition(save,seats,hooks());
+  game=new Expedition({...save,tuning:worldProfile()},seats,hooks());
   if (make) game.checkpoint(game.spawn,true);
   if (save.complete) game.scene='win';
   adopt(game.snapshot());
@@ -18627,7 +19361,7 @@ function show(next) {
   $('home').hidden=mode!=='home';
   $('arena').hidden=mode!=='arena';
   $('worldScreen').hidden=mode!=='world';
-  if (mode==='arena') {view.resize();$('dungeon').focus({preventScroll:true});}
+  if (mode==='arena') {view.resize();hudLayout.paint(prefs.hudLayout);$('dungeon').focus({preventScroll:true});}
   window.scrollTo(0,0);
 }
 function showBanner(message,ms=2600) {
@@ -18661,8 +19395,15 @@ async function fullScreen(manual=false) {
   catch {if (manual) showBanner('The browser declined full screen for this view.',3000);}
   finally {initialRequest=false;}
 }
-window.addEventListener('resize',()=>view.resize());
-document.addEventListener('fullscreenchange',()=>view.resize());
+function resizeView() {
+  view.resize();
+  zoneEditor.paint();
+  paintZoneGuides();
+  hudLayout.paint(prefs.hudLayout);
+  if (modal==='hud-layout') renderPanel();
+}
+window.addEventListener('resize',resizeView);
+document.addEventListener('fullscreenchange',resizeView);
 $('worldScreen').addEventListener('pointerdown',()=>audio.unlock(),{passive:true});
 
 function sendSnapshot(to) {
@@ -18675,20 +19416,27 @@ function sendSnapshot(to) {
     state.effects=state.effects.slice(-17);state.events=state.events.slice(-20);state.loot=[...state.loot.filter(drop=>drop.kind!==-2).slice(-54),...keys];
     bytes=new TextEncoder().encode(JSON.stringify(packet)).length;
   }
+  if (bytes>47500) {
+    state.effects=state.effects.slice(-4);
+    state.fields=state.fields.slice(-8);
+    state.projectiles=state.projectiles.slice(-22);
+    bytes=new TextEncoder().encode(JSON.stringify(packet)).length;
+  }
   if (bytes<=47500) multiplayer.send(packet,{to,replaceable:!to});
 }
 function adopt(state) {
   const nextMap=state.dungeon*5+state.level;
-  if (nextMap!==mapKey) {
-    map=makeDungeon(state.dungeon,state.level);
-    mapKey=nextMap;
+  const mapIdentity=nextMap+':'+state.density;
+  if (mapIdentity!==mapKey) {
+    map=makeDungeon(state.dungeon,state.level,state.density);
+    mapKey=mapIdentity;
   }
   const priorKind=localHero;
   current=state;
   lastProjection=performance.now();
   localHero=state.seats[localPlayer]??prefs.hero;
   if (priorKind!==localHero) {
-    $('aimHint').hidden=true;armedSlot=null;
+    input.clearAbility();
   }
   for (const e of state.events) {
     if (e.id<=lastEvent) continue;
@@ -18726,11 +19474,17 @@ function setModal(name,reset=true,back=null) {
   const was=modal;
   if (reset&&(name!==was)) input.reset();
   if (was==='map'&&name!==was) {overlayTouches.clear();mapTap=0;}
+  if (was==='bindings'&&name!==was) {bindingTester=null;bindingDraft=null;}
+  if (was==='hud-layout'&&name!==was) hudDraft=null;
   modal=name;
-  menuBack=back;
+  if (back&&was===back) menuTrail.push(back);
+  else menuTrail=[];
   if (was==='shop'&&name!==was) command({type:'unshop'});
   $('overlay').hidden=!name;
-  if (name) renderPanel();
+  if (name) {
+    renderPanel();
+    if (name!==was) $('panelBody').scrollTop=0;
+  }
 }
 function toggleMap() {
   if (modal==='map') {closeMap();return true;}
@@ -18748,11 +19502,15 @@ function closeMap() {
 }
 function dismissPanel() {
   if (modal==='map') {closeMap();return;}
-  if (menuBack) {setModal(menuBack);return;}
+  if (menuTrail.length) {
+    const back=menuTrail.at(-1), trail=menuTrail.slice(0,-1);
+    setModal(back);menuTrail=trail;return;
+  }
   setModal(null);
   if (mode==='arena') $('dungeon').focus({preventScroll:true});
 }
 function escapeGame() {
+  if (zoneEditor.open) {zoneEditor.finish(false);return;}
   if (modal) { if (modal==='victory') leaveRun();else dismissPanel();return; }
   if (mode==='world'&&!worldTransition) show('home');
   else if (mode==='arena'&&current?.scene==='play') setModal('pause');
@@ -18831,6 +19589,19 @@ function drawMiniMap() {
   $('stageName').textContent=stage;
   drawMap($('miniCanvas'),room.i);
 }
+function paintZoneGuides() {
+  const visible=prefs.guide&&mode==='arena'&&current?.scene==='play';
+  const layout=visible?prefs.zones[zoneMode($('dungeon').getBoundingClientRect())]:null;
+  for (const side of ZONE_SIDES) {
+    const node=$('zone-guide-'+side);
+    node.hidden=!visible;
+    if (!node.hidden) {
+      const role=controlRole(side,prefs.mirrored);
+      setZoneStyle(node,layout[side],role);
+      node.textContent=role==='move'?'Movement':'Attack';
+    }
+  }
+}
 function hud(now) {
   if (mode!=='arena'||!current||!map) return;
   const hero=current.heroes[localHero];
@@ -18854,10 +19625,10 @@ function hud(now) {
   const chain=current.remaining>0;
   $('chainHud').hidden=!chain;
   if (chain) {
-    const factor=1+Math.min(0.65,Math.max(0,current.chain-1)*0.032);
+    const factor=1+Math.min(tuned(current.tuning,'loot.chainCap'),Math.max(0,current.chain-1)*tuned(current.tuning,'loot.chainStep'));
     $('chainText').textContent='XP chain ×'+factor.toFixed(2);
     $('chainTime').textContent=Math.ceil(current.remaining)+'s';
-    $('chainBar').style.setProperty('--fraction',current.remaining/30);
+    $('chainBar').style.setProperty('--fraction',current.remaining/tuned(current.tuning,'loot.chainTime'));
   }
   const boss=current.enemies.find(e=>map.enemies[e.id]?.rank>=4&&e.alerted&&e.awake&&distance(e,hero)<640);
   $('bossHud').hidden=!boss;
@@ -18865,7 +19636,7 @@ function hud(now) {
     const base=map.enemies[boss.id];
     $('bossName').textContent=base.name;
     $('bossAction').textContent=boss.anchor?(boss.anchor==='heal'?'Seeking a heal':'Seeking recharge'):boss.wind?ENEMY_ATTACKS[boss.wind.type].label:'';
-    $('bossHp').style.setProperty('--fraction',boss.hp/base.maxHp);
+    $('bossHp').style.setProperty('--fraction',boss.hp/boss.maxHp);
   }
   const skills=$('skillsHud');
   if (skills.dataset.kind!==String(hero.kind)) {
@@ -18885,11 +19656,13 @@ function hud(now) {
     const active=hero.channel?.slot===i;
     btn.classList.toggle('armed',armedSlot===i||active);
     btn.classList.toggle('waiting',available>0&&!active);
-    btn.querySelector('small').textContent=active?'Active':available>0?available.toFixed(1)+'s':(tier?'Tier '+tier+' · ':'')+['Flick','Hold','Double-tap'][i];
-    btn.style.setProperty('--ready',active?1:1-Math.min(1,available/info.cd));
+    const gesture=labelsForAbility(prefs.bindings[hero.kind],i);
+    btn.title=gesture;
+    btn.querySelector('small').textContent=active?'Active':available>0?available.toFixed(1)+'s':(tier?'Tier '+tier+' · ':'')+gesture;
+    btn.style.setProperty('--ready',active?1:1-Math.min(1,available/skillStats(hero,i,current.tuning).cd));
   });
   const obj=current.scene==='play'&&hero.status==='up'&&!modal?map.objects.map(o=>[o,interactionPoint(map,o,hero)])
-    .filter(([o,point])=>!current.opened.includes(o.id)&&distance(hero,point)<=INTERACT_RANGE&&
+    .filter(([o,point])=>!current.opened.includes(o.id)&&distance(hero,point)<=tuned(current.tuning,'party.reach')&&
       traceLine(hero,point,(x,y)=>realmPoint(map,x,y,current.gates,current.opened,o.type==='door'?o.id:undefined)).clear)
     .sort((a,b)=>distance(hero,a[1])-distance(hero,b[1]))[0]?.[0]:null;
   $('objectHint').hidden=!obj;
@@ -18899,9 +19672,8 @@ function hud(now) {
     const s=HEROES[hero.kind].skills[armedSlot];
     $('aimHint').textContent=s.name+(s.mode==='beam'?' · Aim and hold':s.mode==='disrupt'?' · Tap to cast':' · Aim and release');
   }
-  $('touchGuide').hidden=!prefs.guide||current.scene!=='play';
-  $('touchGuide').children[0].textContent=prefs.mirrored?'Actions':'Movement';
-  $('touchGuide').children[1].textContent=prefs.mirrored?'Movement':'Actions';
+  paintZoneGuides();
+  hudLayout.paint(prefs.hudLayout);
   if (networked&&lobby.handoffPending) {
     $('veil').hidden=false;$('veilTop').textContent='Co-op';$('veilText').textContent='Passing the expedition';
   } else if (current.scene==='play') $('veil').hidden=true;
@@ -18913,6 +19685,102 @@ const difficultyDesc={Easy:'Stunned for 10 seconds',Medium:'Allies can revive yo
 const difficultyOptions=(selected,kind='difficulty')=>ALLOWED_DIFFICULTIES.map(d=>'<button data-'+kind+'="'+d+'" aria-pressed="'+(d===selected)+
   '"><b>'+d+'</b><small>'+difficultyDesc[d]+'</small></button>').join('');
 const panelButton=(label,action,cls='')=>'<button class="'+cls+'" data-action="'+action+'">'+label+'</button>';
+
+const canTuneWorld=()=>!networked||lobby.isHost;
+function tuneSlider(id) {
+  const field=TUNING_FIELDS.get(id);
+  const [,label,,min,max,step]=field;
+  const disabled=!canTuneWorld()&&!id.startsWith('touch.');
+  const value=tuned(disabled&&current?current.tuning:devDraft,id);
+  return '<label class="dev-slider"><span>'+label+'</span><output>'+formatTune(field,value)+'</output>'+
+    '<input type="range" min="'+min+'" max="'+max+'" step="'+step+'" value="'+value+'" data-tune="'+id+'" aria-label="'+label+'"'+
+    (disabled?' disabled':'')+'></label>';
+}
+function formatTune(field,value) {
+  return field[6]==='×'?Number(value).toFixed(field[5]<0.01?3:2)+'×':Number(value)+field[6];
+}
+function renderDev(body,advanced) {
+  const footer='<div class="dev-footer">'+panelButton('Reset to defaults','dev-reset')+
+    panelButton('Apply','dev-apply','primary')+'</div>';
+  const note=canTuneWorld()?'Health and damage apply now. Monster count is set when you first enter a floor.':
+    'The host controls world tuning. Touch gesture settings apply on this device.';
+  const density=canTuneWorld()&&current?'<p class="dev-note">Current floor uses '+Number(current.density).toFixed(2)+'× monster count.</p>':'';
+  if (!advanced) {
+    body.innerHTML='<p class="dev-note">'+note+'</p>'+density+'<div class="dev-fields">'+
+      QUICK_TUNING.map(tuneSlider).join('')+'</div><div class="panel-actions">'+panelButton('Advanced Dev menu','dev-advanced')+'</div>'+footer;
+    return;
+  }
+  const family=fields=>{
+    const prefix=fields[0][0].split('.')[0];
+    return ({hero:'Heroes and abilities',species:'Monster types',attack:'Monster attacks'})[prefix]||'Game rules and controls';
+  };
+  const visible=TUNING_GROUPS.filter(([,fields])=>canTuneWorld()||fields[0][0].startsWith('touch.'));
+  const families=[...new Set(visible.map(([,fields])=>family(fields)))];
+  body.innerHTML='<p class="dev-note">'+note+'</p>'+density+families.map(name=>
+    '<h3>'+name+'</h3>'+visible.filter(([,fields])=>family(fields)===name).map(([group,fields])=>
+      '<details class="dev-group"><summary>'+group+'</summary><div class="dev-fields">'+
+      fields.map(([id])=>tuneSlider(id)).join('')+'</div></details>').join('')
+  ).join('')+footer;
+}
+
+function renderHudEditor(body) {
+  body.innerHTML='<p>Drag a group to move it. Choose a group below if it overlaps another one.</p>'+
+    '<label class="panel-select">Orientation <select data-hud-orientation><option value="portrait" '+(hudOrientation==='portrait'?'selected':'')+
+    '>Portrait</option><option value="landscape" '+(hudOrientation==='landscape'?'selected':'')+'>Landscape</option></select></label>'+
+    '<label class="panel-select">Select group <select data-hud-focus><option value="">Choose a group</option>'+
+    HUD_GROUPS.map(([id,label])=>'<option value="'+id+'">'+label+'</option>').join('')+'</select></label>'+
+    '<div id="hudPreview" class="hud-preview" data-layout="'+hudOrientation+'"><canvas aria-hidden="true"></canvas>'+
+    HUD_GROUPS.map(([id,label])=>'<button class="hud-edit-card" data-hud-group="'+id+'">'+label+'</button>').join('')+'</div>'+
+    '<div class="dev-footer">'+panelButton('Reset this orientation','hud-reset')+panelButton('Save layout','hud-save','primary')+'</div>';
+  const stage=$('hudPreview');
+  if (stage&&hudDraft) hudLayout.preview(stage,$('dungeon'),hudOrientation,hudDraft);
+}
+
+function bindingValidation() {
+  return validateBindings(bindingDraft?.[bindingHero]);
+}
+function invalidBindingHeroes() {
+  return HEROES.filter((_,i)=>validateBindings(bindingDraft?.[i]).length>0);
+}
+function refreshBindings() {
+  const errors=bindingValidation();
+  const invalid=invalidBindingHeroes();
+  $('bindingStatus').textContent=errors.length?errors.join(' '):invalid.length?
+    'Fix the bindings for '+invalid.map(h=>h.name).join(', ')+' before saving.':'All three abilities have a valid gesture.';
+  $('bindingStatus').classList.toggle('gesture-error',invalid.length>0);
+  $('saveBindings').disabled=invalid.length>0;
+  const pad=$('bindingTest');
+  pad.textContent=errors.length?'Resolve the binding conflicts to test.':'Try a gesture here';
+  bindingTester?.reset(false);
+}
+function renderBindings(body) {
+  const profile=bindingDraft[bindingHero],hero=HEROES[bindingHero];
+  const skills=hero.skills.map(s=>s.name);
+  const option=(value,label,selected)=>'<option value="'+value+'"'+(selected?' selected':'')+'>'+label+'</option>';
+  body.innerHTML='<p>Assign gestures on the attack side. Tap waits briefly when you also assign a gesture that starts with a tap.</p>'+
+    '<label class="panel-select">Hero <select data-binding-hero>'+HEROES.map((h,i)=>option(i,h.name,bindingHero===i)).join('')+'</select></label>'+
+    ACTION_GESTURES.map(([key,label,description])=>'<label class="gesture-row"><span>'+label+'<small>'+description+'</small></span>'+
+      '<select data-bind="'+key+'">'+option('', 'Unassigned',profile[key]===undefined)+skills.map((name,i)=>option(i,name,profile[key]===i)).join('')+
+      '</select></label>').join('')+
+    '<div class="panel-actions">'+panelButton('Use tap, then hold for '+skills[2],'bindings-taphold')+'</div>'+
+    '<p id="bindingStatus" role="status"></p><div id="bindingTest" class="gesture-test" aria-live="polite">Try a gesture here</div>'+
+    '<div class="dev-footer">'+panelButton('Reset this hero','bindings-reset')+
+    '<button id="saveBindings" class="primary" data-action="bindings-save">Save controls</button></div>';
+  const pad=$('bindingTest');
+  if (!pad) return;
+  const sample={kind:bindingHero,x:0,y:0,angle:0,upgrades:[0,0,0]};
+  bindingTester=new DelveInput(pad,{camera:{scale:1},hitAt:()=>null,screenPoint:(x,y)=>({x,y})},{
+    context:()=>modal==='bindings'&&!bindingValidation().length?{kind:sample.kind,hero:sample,state:{}}:null,
+    bindings:()=>bindingDraft[bindingHero],touchTuning:touchProfile,zoneFor:()=>'action',unlock:()=>{},
+    send:message=>{
+      if (message.type==='cast') pad.textContent=(message.channel?'Channeling ':'Cast ')+skills[message.slot];
+      if (message.type==='end') pad.textContent='Released '+skills[message.slot];
+    },
+    arm:(active,slot)=>{if(active) pad.textContent='Aiming '+skills[slot];},
+    preview:slot=>{pad.textContent='Aiming '+skills[slot];}
+  },{listenWindow:false});
+  refreshBindings();
+}
 
 function renderPanel() {
   const title=$('panelTitle'), body=$('panelBody');
@@ -18939,24 +19807,37 @@ function renderPanel() {
     title.textContent='Settings';
     const checked=k=>prefs[k]?'checked':'';
     body.innerHTML='<div class="settings-list">'+
-      '<label>Movement corner<select data-pref="mirrored"><option value="false" '+(!prefs.mirrored?'selected':'')+'>Bottom left</option><option value="true" '+(prefs.mirrored?'selected':'')+'>Bottom right</option></select></label>'+
-      '<label>Corner depth <input type="range" min="18" max="40" step="1" value="'+Math.round(prefs.zone*100)+'" data-pref="zone" aria-label="Corner depth"></label>'+
-      '<label>Show touch hints<input type="checkbox" data-pref="guide" '+checked('guide')+'></label>'+
+      '<label>Movement side<select data-pref="mirrored"><option value="false" '+(!prefs.mirrored?'selected':'')+'>Left</option><option value="true" '+(prefs.mirrored?'selected':'')+'>Right</option></select></label>'+
+      '<label>Show touch zones in play<input type="checkbox" data-pref="guide" '+checked('guide')+'></label>'+
       '<label>Tap skill icons as shortcuts<input type="checkbox" data-pref="shortcuts" '+checked('shortcuts')+'></label>'+
+      '<label>HUD background opacity<input type="range" min="0" max="100" value="'+Math.round(prefs.hudBG*100)+'" data-pref="hudBG"></label>'+
+      '<label>HUD content opacity<input type="range" min="25" max="100" value="'+Math.round(prefs.hudOpacity*100)+'" data-pref="hudOpacity"></label>'+
       '<label>Try full screen when entering<input type="checkbox" data-pref="full" '+checked('full')+'></label>'+
       '<label>Music<input type="range" min="0" max="100" value="'+Math.round(prefs.music*100)+'" data-pref="music" aria-label="Music volume"></label>'+
       '<label>Sound effects<input type="range" min="0" max="100" value="'+Math.round(prefs.sound*100)+'" data-pref="sound" aria-label="Sound effects volume"></label>'+
-      '<label>Mute all audio<input type="checkbox" data-pref="muted" '+checked('muted')+'></label></div>'+
-      '<div class="panel-actions">'+panelButton('Full screen','fullscreen')+'</div>';
+      '<label>Mute all audio<input type="checkbox" data-pref="muted" '+checked('muted')+'></label>'+
+      '<label>Dev tools<input type="checkbox" data-pref="dev" '+checked('dev')+'></label></div>'+
+      '<div class="panel-actions">'+panelButton('Edit touch zones','zones')+panelButton('Edit controls','bindings')+panelButton('Move HUD elements','hud-layout')+
+      (prefs.dev?panelButton('Dev menu','dev'):'')+
+      panelButton('Full screen','fullscreen')+'</div>';
+  } else if (modal==='hud-layout') {
+    title.textContent='Move HUD elements';
+    renderHudEditor(body);
+  } else if (modal==='bindings') {
+    title.textContent='Edit controls';
+    renderBindings(body);
+  } else if (modal==='dev'||modal==='dev-advanced') {
+    title.textContent=modal==='dev'?'Dev menu':'Advanced Dev menu';
+    renderDev(body,modal==='dev-advanced');
   } else if (modal==='help') {
     title.textContent='Controls';
-    body.innerHTML='<p>Start a drag in either bottom corner. The corner keeps its job until you lift. Swap sides in Settings.</p>'+
-      '<table class="control-table"><thead><tr><th>Gesture</th><th>Movement corner</th><th>Action corner</th></tr></thead><tbody>'+
-      '<tr><td>Drag</td><td>Walk. Hold the offset to keep moving.</td><td>Aim and release. Flick for a quick attack.</td></tr>'+
-      '<tr><td>Tap</td><td>Interact nearby.</td><td>Frequent attack in your most recent aim direction.</td></tr>'+
-      '<tr><td>Double-tap</td><td>Cycle to the next available CPU hero.</td><td>Prepare your third ability. Then tap or aim.</td></tr>'+
-      '<tr><td>Hold still</td><td>Keep CPU followers in formation.</td><td>Defend. For Barrier, drag from the hold to place it.</td></tr></tbody></table>'+
-      '<p>To pick a hero, tap the movement corner, then hold the second tap. Aim up for Warrior, right for Ranger, down for Wizard, or left for Priest. Release to switch.</p>'+
+    body.innerHTML='<p>Start a drag in either side zone. The gesture keeps its job until you lift. Move, resize, or swap the zones in Settings.</p>'+
+      '<table class="control-table"><thead><tr><th>Gesture</th><th>Movement side</th><th>Attack side</th></tr></thead><tbody>'+
+      '<tr><td>Drag</td><td>Walk. Hold the offset to keep moving.</td><td>Aim and release your assigned ability.</td></tr>'+
+      '<tr><td>Tap</td><td>Interact nearby.</td><td>Quick cast, or start a longer assigned gesture.</td></tr>'+
+      '<tr><td>Double-tap</td><td>Cycle to the next available CPU hero.</td><td>Cast or prepare your assigned ability.</td></tr>'+
+      '<tr><td>Hold still</td><td>Keep CPU followers in formation.</td><td>Use the assigned hold ability.</td></tr></tbody></table>'+
+      '<p>To pick a hero, tap the movement zone, then hold the second tap. Aim up for Warrior, right for Ranger, down for Wizard, or left for Priest. Release to switch.</p>'+
       '<p>Double-tap a CPU hero and keep the second tap held to drag them. Pull beyond the formation ring to take control.</p>'+
       '<p>Plant both thumbs and swipe up to rally or down to leave followers holding their ground. Tap both for party status. Double-tap both to cycle the mini-map and full map.</p>'+
       '<h3>Keyboard and mouse</h3><p>WASD or arrow keys move. Aim with the pointer and use 1–3 or click. Hold the skill key to channel. E interacts, Q switches, R rallies, M opens the map, and F requests full screen.</p>'+
@@ -18965,6 +19846,7 @@ function renderPanel() {
     title.textContent=networked?'Expedition menu':'Expedition paused';
     body.innerHTML='<div class="panel-actions">'+panelButton('Resume','dismiss','primary')+
       panelButton('Controls','help')+panelButton('Settings','settings')+panelButton(document.fullscreenElement?'Exit full screen':'Full screen','fullscreen')+
+      (prefs.dev?panelButton('Dev menu','dev'):'')+
       (networked?panelButton('PlayLink lobby','open-playlink')+
       panelButton('Co-op preferences','coop-config'):'')+panelButton(networked?'Leave co-op':'Return to title','quit-check','danger')+'</div>';
   } else if (modal==='quit-check') {
@@ -18990,7 +19872,8 @@ function renderPanel() {
 }
 
 function getShopKey() {
-  return current?.xp+':'+current?.coins+':'+current?.materials.join(',')+':'+current?.heroes.map(h=>h.upgrades.join(',')).join(';');
+  return current?.xp+':'+current?.coins+':'+current?.materials.join(',')+':'+current?.heroes.map(h=>h.upgrades.join(',')).join(';')+
+    ':'+['loot.exchange','loot.upgradeXP','loot.upgradeParts'].map(key=>tuned(current?.tuning,key)).join(',');
 }
 function renderShop(body) {
   shopKey=getShopKey();
@@ -19001,7 +19884,7 @@ function renderShop(body) {
   let list='', detail='', payable=false, quantityControls='';
   if (shopTab===4) {
     const quantity=shopQuote?.quantity??3;
-    const price=exchangePrice(quantity,current.dungeon);
+    const price=exchangePrice(quantity,current.dungeon,current.tuning);
     const chosen=shopQuote?.kind==='buy';
     list=MATERIALS.map((m,i)=>'<button class="shop-row '+(shopQuote?.kind==='buy'&&shopQuote.id===i?'selected':'')+'" data-buy="'+i+
       '"><div><b>'+m+'</b><small>'+current.materials[i]+' in stock</small></div><span class="price">'+price+' coins</span></button>').join('');
@@ -19013,7 +19896,7 @@ function renderShop(body) {
   } else {
     const hero=current.heroes[shopTab];
     list=HEROES[shopTab].skills.map((s,i)=>{
-      const level=current.heroes[shopTab].upgrades[i],price=upgradePrice(s,level);
+      const level=current.heroes[shopTab].upgrades[i],price=upgradePrice(s,level,current.tuning);
       return '<button class="shop-row '+(shopQuote?.kind==='upgrade'&&shopQuote.id===i?'selected':'')+'" data-upgrade="'+i+'" '+(level>=9?'disabled':'')+
         '><div><b>'+s.name+'</b><small>Rank '+level+'/9 · Tier '+Math.floor(level/3)+'</small><em>'+s.text+'</em></div><span class="price">'+
         (level>=9?'Mastered':price.xp+' XP<small>'+price.parts.map(([idx,qty])=>
@@ -19022,7 +19905,7 @@ function renderShop(body) {
     const chosen=shopQuote?.kind==='upgrade';
     detail=chosen?HEROES[shopTab].skills[shopQuote.id].name+' · rank '+(shopQuote.rank+1):'Select an upgrade.';
     if (chosen) {
-      const price=upgradePrice(HEROES[shopTab].skills[shopQuote.id],shopQuote.rank);
+      const price=upgradePrice(HEROES[shopTab].skills[shopQuote.id],shopQuote.rank,current.tuning);
       payable=hero.upgrades[shopQuote.id]===shopQuote.rank&&current.xp>=price.xp&&
         price.parts.every(([id,qty])=>current.materials[id]>=qty);
     }
@@ -19109,6 +19992,11 @@ document.addEventListener('click',e=>{
   const button=e.target.closest('button');
   if (!button || button.disabled) return;
   const d=button.dataset;
+  if (zoneEditor.open) {
+    if (d.action==='zones-reset') zoneEditor.reset();
+    if (d.action==='zones-save'||d.action==='zones-cancel') zoneEditor.finish(d.action==='zones-save');
+    return;
+  }
   if (d.open) { audio.unlock();setModal(d.open);return; }
   if (d.choose!==undefined || d.difficulty || d.lobbyDifficulty) {
     if (d.choose!==undefined) {
@@ -19137,6 +20025,55 @@ document.addEventListener('click',e=>{
   const action=d.action;
   if (!action) return;
   audio.unlock();
+  if (action==='zones'&&modal==='settings') {input.reset();zoneEditor.start();return;}
+  if (action==='hud-layout'&&modal==='settings') {
+    hudDraft=cleanHudLayout(prefs.hudLayout);
+    hudOrientation=zoneMode({width:window.innerWidth,height:window.innerHeight});
+    setModal('hud-layout',true,'settings');return;
+  }
+  if (action==='hud-reset'&&modal==='hud-layout') {
+    hudDraft[hudOrientation]={};
+    renderPanel();return;
+  }
+  if (action==='hud-save'&&modal==='hud-layout') {
+    prefs.hudLayout=cleanHudLayout(hudDraft);
+    put('settings',prefs);hudLayout.paint(prefs.hudLayout);dismissPanel();return;
+  }
+  if (action==='bindings'&&modal==='settings') {
+    bindingDraft=checkBindings(prefs.bindings);bindingHero=current?localHero:prefs.hero;
+    setModal('bindings',true,'settings');return;
+  }
+  if (modal==='bindings'&&(action==='bindings-reset'||action==='bindings-taphold')) {
+    if (action==='bindings-reset') bindingDraft[bindingHero]={...DEFAULT_BINDINGS};
+    else {
+      const profile=bindingDraft[bindingHero];
+      profile.tapHold=2;
+      if (profile.doubleAim===2) delete profile.doubleAim;
+    }
+    renderPanel();return;
+  }
+  if (action==='bindings-save'&&modal==='bindings'&&!invalidBindingHeroes().length) {
+    prefs.bindings=checkBindings(bindingDraft);
+    put('settings',prefs);input.reset();dismissPanel();return;
+  }
+  if (action==='dev'&&prefs.dev) {
+    devDraft=game&&canTuneWorld()?{...Object.fromEntries(Object.entries(devProfile).filter(([key])=>key.startsWith('touch.'))),
+      ...game.tuning}:{...devProfile};
+    setModal('dev',true,modal);
+    return;
+  }
+  if (action==='dev-advanced'&&modal==='dev') {setModal('dev-advanced',true,'dev');return;}
+  if ((modal==='dev'||modal==='dev-advanced')&&action==='dev-reset') {
+    devDraft=canTuneWorld()?{}:Object.fromEntries(Object.entries(devProfile).filter(([key])=>!key.startsWith('touch.')));
+    renderPanel();return;
+  }
+  if ((modal==='dev'||modal==='dev-advanced')&&action==='dev-apply') {
+    devProfile=sanitizeTuning(devDraft);
+    put('devTuning',devProfile);
+    if (canTuneWorld()) game?.setTuning(worldProfile());
+    showBanner('Dev settings applied.',1900);
+    return;
+  }
   if (action==='fullscreen') {
     if (document.fullscreenElement) document.exitFullscreen().catch(()=>{});
     else if (document.webkitFullscreenElement) document.webkitExitFullscreen?.();
@@ -19176,13 +20113,23 @@ document.addEventListener('click',e=>{
   if (action==='interact') {fullScreen();command({type:'interact'});}
   if (action==='purchase'&&modal==='shop'&&shopQuote) {
     const quote=shopQuote;shopQuote=null;
-    if (quote.kind==='buy') command({type:'buy',material:quote.id,quantity:quote.quantity});
-    else command({type:'upgrade',hero:shopTab,slot:quote.id,expected:quote.rank});
+    if (quote.kind==='buy') command({type:'buy',material:quote.id,quantity:quote.quantity,
+      price:exchangePrice(quote.quantity,current.dungeon,current.tuning)});
+    else command({type:'upgrade',hero:shopTab,slot:quote.id,expected:quote.rank,
+      price:upgradePrice(HEROES[shopTab].skills[quote.id],quote.rank,current.tuning)});
     renderPanel();
   }
 });
 document.addEventListener('input',e=>{
   const node=e.target,key=node.dataset?.pref;
+  const tune=node.dataset?.tune;
+  if ((modal==='dev'||modal==='dev-advanced')&&TUNING_FIELDS.has(tune)&&!node.disabled&&(canTuneWorld()||tune.startsWith('touch.'))) {
+    const updated=sanitizeTuning({[tune]:+node.value});
+    if (Object.hasOwn(updated,tune)) devDraft[tune]=updated[tune];
+    else delete devDraft[tune];
+    node.closest('label').querySelector('output').textContent=formatTune(TUNING_FIELDS.get(tune),tuned(devDraft,tune));
+    return;
+  }
   if (node.id==='coopResume'&&lobby.phase==='lobby') {
     const saved=validSave('coop');
     if (saved) multiplayer.setSettings({difficulty:node.checked?saved.difficulty:prefs.difficulty,resume:node.checked});
@@ -19191,6 +20138,27 @@ document.addEventListener('input',e=>{
   prefs[key]=node.type==='checkbox'?node.checked:node.type==='range'?+node.value/100:node.value==='true';
   put('settings',prefs);
   audio.volume(prefs.music,prefs.sound,prefs.muted);
+  if (key==='dev') {
+    if (canTuneWorld()) game?.setTuning(worldProfile());
+    renderPanel();
+  }
+  if (key==='mirrored'||key==='guide') paintZoneGuides();
+  if (key==='hudBG'||key==='hudOpacity') hudLayout.opacity(prefs.hudBG,prefs.hudOpacity);
+});
+document.addEventListener('change',e=>{
+  const node=e.target,d=node.dataset;
+  if (!d) return;
+  if (modal==='hud-layout') {
+    if (d.hudOrientation!==undefined&&ZONE_MODES.includes(node.value)) {hudOrientation=node.value;renderPanel();}
+    if (d.hudFocus!==undefined&&node.value) hudLayout.focus(node.value);
+  }
+  if (modal!=='bindings') return;
+  if (d.bindingHero!==undefined&&HEROES[+node.value]) {bindingHero=+node.value;renderPanel();return;}
+  if (d.bind&&ACTION_GESTURES.some(([id])=>id===d.bind)) {
+    if (node.value==='') delete bindingDraft[bindingHero][d.bind];
+    else if ([0,1,2].includes(+node.value)) bindingDraft[bindingHero][d.bind]=+node.value;
+    refreshBindings();
+  }
 });
 document.addEventListener('fullscreenchange',()=>{
   const active=!!document.fullscreenElement;
@@ -19236,6 +20204,7 @@ function frame(now) {
     }
     if (now-(hud.last||0)>105) {hud.last=now;hud(now);}
   }
+  bindingTester?.tick(now);
   const mood=modal==='shop'?'shop':current?.scene==='recover'?'recover':
     current?.scene==='win'||worldTransition&&mode==='world'?'victory':mode==='arena'&&current?current.mood:'idle';
   audio.set(mood);

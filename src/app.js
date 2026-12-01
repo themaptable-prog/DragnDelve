@@ -1,7 +1,8 @@
 'use strict';
 
 const $=id=>document.getElementById(id);
-const basePrefs={mirrored:false,zone:0.25,full:true,guide:false,shortcuts:false,music:0.42,sound:0.61,muted:false,hero:0,difficulty:'Easy'};
+const basePrefs={mirrored:false,full:true,guide:false,shortcuts:false,music:0.42,sound:0.61,muted:false,hero:0,difficulty:'Easy',dev:false,
+  hudBG:1,hudOpacity:1};
 const STORE='dragndelve.v1.';
 const get=(key,fallback=null)=>{
   try {return JSON.parse(localStorage.getItem(STORE+key)) ?? fallback;} catch {return fallback;}
@@ -16,9 +17,18 @@ function validSave(key) {
 const prefs={...basePrefs,...get('settings',{})};
 if (![0,1,2,3].includes(prefs.hero)) prefs.hero=0;
 if (!ALLOWED_DIFFICULTIES.includes(prefs.difficulty)) prefs.difficulty='Easy';
-prefs.zone=Number.isFinite(prefs.zone)?clamp(prefs.zone,0.18,0.40):0.25;
+prefs.zones=sanitizeZones(prefs.zones);
+prefs.hudLayout=cleanHudLayout(prefs.hudLayout);
+prefs.bindings=checkBindings(prefs.bindings);
+prefs.hudBG=Number.isFinite(prefs.hudBG)?clamp(prefs.hudBG,0,1):1;
+prefs.hudOpacity=Number.isFinite(prefs.hudOpacity)?clamp(prefs.hudOpacity,0.25,1):1;
+let devProfile=sanitizeTuning(get('devTuning')),devDraft={};
+const touchProfile=()=>prefs.dev?devProfile:null;
+const worldProfile=()=>prefs.dev?Object.fromEntries(Object.entries(devProfile).filter(([key])=>!key.startsWith('touch.'))):{};
 
 const view=new DungeonView($('dungeon'));
+const hudLayout=new DelveHud($('arenaHud'));
+hudLayout.opacity(prefs.hudBG,prefs.hudOpacity);
 const audio=new DelveAudio();
 audio.volume(prefs.music,prefs.sound,prefs.muted);
 
@@ -26,7 +36,8 @@ let game=null, current=null, map=null, modal=null, lobby=null, mode='home', netw
 let saveKey='solo', session=null, localPlayer='solo', mapKey='', bannerUntil=0, toastUntil=0, partyUntil=0;
 let lastEvent=0, sceneKey='', localHero=0, resumePrepped=null, initialRequest=false, lastFrame=performance.now();
 let shopTab=0, shopQuote=null, shopKey='', worldPick=0, worldKey='', worldActive=0, worldTransition=false, armedSlot=null;
-let miniVisible=false, menuBack=null;
+let miniVisible=false, menuTrail=[];
+let hudDraft=null,hudOrientation='portrait',bindingDraft=null,bindingHero=0,bindingTester=null;
 const choicesByPlayer=new Map();
 const playerRates=new Map();
 let nextSnapshot=0, nextHud=0, nextPing=0, nextFocusTry=0, lastProjection=0;
@@ -35,7 +46,9 @@ const input=new DelveInput($('dungeon'),view,{
   context:()=>context(),
   send:command,
   mirrored:()=>prefs.mirrored,
-  zoneSize:()=>prefs.zone,
+  zones:()=>prefs.zones,
+  bindings:kind=>prefs.bindings[kind],
+  touchTuning:touchProfile,
   unlock:()=>audio.unlock(),
   map:()=>toggleMap(),
   party:()=>showParty(),
@@ -55,9 +68,15 @@ const input=new DelveInput($('dungeon'),view,{
     if (!enabled) $('aimHint').hidden=true;
   }
 });
+const zoneEditor=new ZoneEditor($('zoneEditor'),{
+  read:()=>prefs.zones,
+  mirrored:()=>prefs.mirrored,
+  commit:layout=>{prefs.zones=layout;put('settings',prefs);paintZoneGuides();},
+  closed:()=>$('panelBody').querySelector('[data-action="zones"]')?.focus({preventScroll:true})
+});
 
 const multiplayer=PlayLink.create({
-  mount:$('playlinkMount'),gameId:'dragndelve',gameVersion:'1.1.0',maxPlayers:4,minPlayers:1,
+  mount:$('playlinkMount'),gameId:'dragndelve',gameVersion:'1.3.0',maxPlayers:4,minPlayers:1,
   initialSettings:{difficulty:prefs.difficulty,resume:false},
   validateSettings:s=>!!s&&ALLOWED_DIFFICULTIES.includes(s.difficulty)&&typeof s.resume==='boolean',
   captureState:()=>game?.transfer(),
@@ -176,7 +195,7 @@ $('playlinkMount').addEventListener('click',e=>{
 },true);
 
 function context() {
-  if (!current || mode!=='arena' || modal || lobby.handoffPending&&networked || current.scene!=='play') return null;
+  if (!current || mode!=='arena' || modal || zoneEditor.open || lobby.handoffPending&&networked || current.scene!=='play') return null;
   const hero=current.heroes[localHero];
   if (!hero) return null;
   return {state:current,map,kind:localHero,hero};
@@ -194,7 +213,7 @@ function hooks() {
 function begin(save,seats,make=false) {
   current=null;map=null;mapKey='';sceneKey='';lastEvent=0;nextSnapshot=0;lastProjection=0;
   miniVisible=false;input.reset(false);setModal(null,false);show('arena');
-  game=new Expedition(save,seats,hooks());
+  game=new Expedition({...save,tuning:worldProfile()},seats,hooks());
   if (make) game.checkpoint(game.spawn,true);
   if (save.complete) game.scene='win';
   adopt(game.snapshot());
@@ -216,7 +235,7 @@ function show(next) {
   $('home').hidden=mode!=='home';
   $('arena').hidden=mode!=='arena';
   $('worldScreen').hidden=mode!=='world';
-  if (mode==='arena') {view.resize();$('dungeon').focus({preventScroll:true});}
+  if (mode==='arena') {view.resize();hudLayout.paint(prefs.hudLayout);$('dungeon').focus({preventScroll:true});}
   window.scrollTo(0,0);
 }
 function showBanner(message,ms=2600) {
@@ -250,8 +269,15 @@ async function fullScreen(manual=false) {
   catch {if (manual) showBanner('The browser declined full screen for this view.',3000);}
   finally {initialRequest=false;}
 }
-window.addEventListener('resize',()=>view.resize());
-document.addEventListener('fullscreenchange',()=>view.resize());
+function resizeView() {
+  view.resize();
+  zoneEditor.paint();
+  paintZoneGuides();
+  hudLayout.paint(prefs.hudLayout);
+  if (modal==='hud-layout') renderPanel();
+}
+window.addEventListener('resize',resizeView);
+document.addEventListener('fullscreenchange',resizeView);
 $('worldScreen').addEventListener('pointerdown',()=>audio.unlock(),{passive:true});
 
 function sendSnapshot(to) {
@@ -264,20 +290,27 @@ function sendSnapshot(to) {
     state.effects=state.effects.slice(-17);state.events=state.events.slice(-20);state.loot=[...state.loot.filter(drop=>drop.kind!==-2).slice(-54),...keys];
     bytes=new TextEncoder().encode(JSON.stringify(packet)).length;
   }
+  if (bytes>47500) {
+    state.effects=state.effects.slice(-4);
+    state.fields=state.fields.slice(-8);
+    state.projectiles=state.projectiles.slice(-22);
+    bytes=new TextEncoder().encode(JSON.stringify(packet)).length;
+  }
   if (bytes<=47500) multiplayer.send(packet,{to,replaceable:!to});
 }
 function adopt(state) {
   const nextMap=state.dungeon*5+state.level;
-  if (nextMap!==mapKey) {
-    map=makeDungeon(state.dungeon,state.level);
-    mapKey=nextMap;
+  const mapIdentity=nextMap+':'+state.density;
+  if (mapIdentity!==mapKey) {
+    map=makeDungeon(state.dungeon,state.level,state.density);
+    mapKey=mapIdentity;
   }
   const priorKind=localHero;
   current=state;
   lastProjection=performance.now();
   localHero=state.seats[localPlayer]??prefs.hero;
   if (priorKind!==localHero) {
-    $('aimHint').hidden=true;armedSlot=null;
+    input.clearAbility();
   }
   for (const e of state.events) {
     if (e.id<=lastEvent) continue;
@@ -315,11 +348,17 @@ function setModal(name,reset=true,back=null) {
   const was=modal;
   if (reset&&(name!==was)) input.reset();
   if (was==='map'&&name!==was) {overlayTouches.clear();mapTap=0;}
+  if (was==='bindings'&&name!==was) {bindingTester=null;bindingDraft=null;}
+  if (was==='hud-layout'&&name!==was) hudDraft=null;
   modal=name;
-  menuBack=back;
+  if (back&&was===back) menuTrail.push(back);
+  else menuTrail=[];
   if (was==='shop'&&name!==was) command({type:'unshop'});
   $('overlay').hidden=!name;
-  if (name) renderPanel();
+  if (name) {
+    renderPanel();
+    if (name!==was) $('panelBody').scrollTop=0;
+  }
 }
 function toggleMap() {
   if (modal==='map') {closeMap();return true;}
@@ -337,11 +376,15 @@ function closeMap() {
 }
 function dismissPanel() {
   if (modal==='map') {closeMap();return;}
-  if (menuBack) {setModal(menuBack);return;}
+  if (menuTrail.length) {
+    const back=menuTrail.at(-1), trail=menuTrail.slice(0,-1);
+    setModal(back);menuTrail=trail;return;
+  }
   setModal(null);
   if (mode==='arena') $('dungeon').focus({preventScroll:true});
 }
 function escapeGame() {
+  if (zoneEditor.open) {zoneEditor.finish(false);return;}
   if (modal) { if (modal==='victory') leaveRun();else dismissPanel();return; }
   if (mode==='world'&&!worldTransition) show('home');
   else if (mode==='arena'&&current?.scene==='play') setModal('pause');
@@ -420,6 +463,19 @@ function drawMiniMap() {
   $('stageName').textContent=stage;
   drawMap($('miniCanvas'),room.i);
 }
+function paintZoneGuides() {
+  const visible=prefs.guide&&mode==='arena'&&current?.scene==='play';
+  const layout=visible?prefs.zones[zoneMode($('dungeon').getBoundingClientRect())]:null;
+  for (const side of ZONE_SIDES) {
+    const node=$('zone-guide-'+side);
+    node.hidden=!visible;
+    if (!node.hidden) {
+      const role=controlRole(side,prefs.mirrored);
+      setZoneStyle(node,layout[side],role);
+      node.textContent=role==='move'?'Movement':'Attack';
+    }
+  }
+}
 function hud(now) {
   if (mode!=='arena'||!current||!map) return;
   const hero=current.heroes[localHero];
@@ -443,10 +499,10 @@ function hud(now) {
   const chain=current.remaining>0;
   $('chainHud').hidden=!chain;
   if (chain) {
-    const factor=1+Math.min(0.65,Math.max(0,current.chain-1)*0.032);
+    const factor=1+Math.min(tuned(current.tuning,'loot.chainCap'),Math.max(0,current.chain-1)*tuned(current.tuning,'loot.chainStep'));
     $('chainText').textContent='XP chain ×'+factor.toFixed(2);
     $('chainTime').textContent=Math.ceil(current.remaining)+'s';
-    $('chainBar').style.setProperty('--fraction',current.remaining/30);
+    $('chainBar').style.setProperty('--fraction',current.remaining/tuned(current.tuning,'loot.chainTime'));
   }
   const boss=current.enemies.find(e=>map.enemies[e.id]?.rank>=4&&e.alerted&&e.awake&&distance(e,hero)<640);
   $('bossHud').hidden=!boss;
@@ -454,7 +510,7 @@ function hud(now) {
     const base=map.enemies[boss.id];
     $('bossName').textContent=base.name;
     $('bossAction').textContent=boss.anchor?(boss.anchor==='heal'?'Seeking a heal':'Seeking recharge'):boss.wind?ENEMY_ATTACKS[boss.wind.type].label:'';
-    $('bossHp').style.setProperty('--fraction',boss.hp/base.maxHp);
+    $('bossHp').style.setProperty('--fraction',boss.hp/boss.maxHp);
   }
   const skills=$('skillsHud');
   if (skills.dataset.kind!==String(hero.kind)) {
@@ -474,11 +530,13 @@ function hud(now) {
     const active=hero.channel?.slot===i;
     btn.classList.toggle('armed',armedSlot===i||active);
     btn.classList.toggle('waiting',available>0&&!active);
-    btn.querySelector('small').textContent=active?'Active':available>0?available.toFixed(1)+'s':(tier?'Tier '+tier+' · ':'')+['Flick','Hold','Double-tap'][i];
-    btn.style.setProperty('--ready',active?1:1-Math.min(1,available/info.cd));
+    const gesture=labelsForAbility(prefs.bindings[hero.kind],i);
+    btn.title=gesture;
+    btn.querySelector('small').textContent=active?'Active':available>0?available.toFixed(1)+'s':(tier?'Tier '+tier+' · ':'')+gesture;
+    btn.style.setProperty('--ready',active?1:1-Math.min(1,available/skillStats(hero,i,current.tuning).cd));
   });
   const obj=current.scene==='play'&&hero.status==='up'&&!modal?map.objects.map(o=>[o,interactionPoint(map,o,hero)])
-    .filter(([o,point])=>!current.opened.includes(o.id)&&distance(hero,point)<=INTERACT_RANGE&&
+    .filter(([o,point])=>!current.opened.includes(o.id)&&distance(hero,point)<=tuned(current.tuning,'party.reach')&&
       traceLine(hero,point,(x,y)=>realmPoint(map,x,y,current.gates,current.opened,o.type==='door'?o.id:undefined)).clear)
     .sort((a,b)=>distance(hero,a[1])-distance(hero,b[1]))[0]?.[0]:null;
   $('objectHint').hidden=!obj;
@@ -488,9 +546,8 @@ function hud(now) {
     const s=HEROES[hero.kind].skills[armedSlot];
     $('aimHint').textContent=s.name+(s.mode==='beam'?' · Aim and hold':s.mode==='disrupt'?' · Tap to cast':' · Aim and release');
   }
-  $('touchGuide').hidden=!prefs.guide||current.scene!=='play';
-  $('touchGuide').children[0].textContent=prefs.mirrored?'Actions':'Movement';
-  $('touchGuide').children[1].textContent=prefs.mirrored?'Movement':'Actions';
+  paintZoneGuides();
+  hudLayout.paint(prefs.hudLayout);
   if (networked&&lobby.handoffPending) {
     $('veil').hidden=false;$('veilTop').textContent='Co-op';$('veilText').textContent='Passing the expedition';
   } else if (current.scene==='play') $('veil').hidden=true;
@@ -502,6 +559,102 @@ const difficultyDesc={Easy:'Stunned for 10 seconds',Medium:'Allies can revive yo
 const difficultyOptions=(selected,kind='difficulty')=>ALLOWED_DIFFICULTIES.map(d=>'<button data-'+kind+'="'+d+'" aria-pressed="'+(d===selected)+
   '"><b>'+d+'</b><small>'+difficultyDesc[d]+'</small></button>').join('');
 const panelButton=(label,action,cls='')=>'<button class="'+cls+'" data-action="'+action+'">'+label+'</button>';
+
+const canTuneWorld=()=>!networked||lobby.isHost;
+function tuneSlider(id) {
+  const field=TUNING_FIELDS.get(id);
+  const [,label,,min,max,step]=field;
+  const disabled=!canTuneWorld()&&!id.startsWith('touch.');
+  const value=tuned(disabled&&current?current.tuning:devDraft,id);
+  return '<label class="dev-slider"><span>'+label+'</span><output>'+formatTune(field,value)+'</output>'+
+    '<input type="range" min="'+min+'" max="'+max+'" step="'+step+'" value="'+value+'" data-tune="'+id+'" aria-label="'+label+'"'+
+    (disabled?' disabled':'')+'></label>';
+}
+function formatTune(field,value) {
+  return field[6]==='×'?Number(value).toFixed(field[5]<0.01?3:2)+'×':Number(value)+field[6];
+}
+function renderDev(body,advanced) {
+  const footer='<div class="dev-footer">'+panelButton('Reset to defaults','dev-reset')+
+    panelButton('Apply','dev-apply','primary')+'</div>';
+  const note=canTuneWorld()?'Health and damage apply now. Monster count is set when you first enter a floor.':
+    'The host controls world tuning. Touch gesture settings apply on this device.';
+  const density=canTuneWorld()&&current?'<p class="dev-note">Current floor uses '+Number(current.density).toFixed(2)+'× monster count.</p>':'';
+  if (!advanced) {
+    body.innerHTML='<p class="dev-note">'+note+'</p>'+density+'<div class="dev-fields">'+
+      QUICK_TUNING.map(tuneSlider).join('')+'</div><div class="panel-actions">'+panelButton('Advanced Dev menu','dev-advanced')+'</div>'+footer;
+    return;
+  }
+  const family=fields=>{
+    const prefix=fields[0][0].split('.')[0];
+    return ({hero:'Heroes and abilities',species:'Monster types',attack:'Monster attacks'})[prefix]||'Game rules and controls';
+  };
+  const visible=TUNING_GROUPS.filter(([,fields])=>canTuneWorld()||fields[0][0].startsWith('touch.'));
+  const families=[...new Set(visible.map(([,fields])=>family(fields)))];
+  body.innerHTML='<p class="dev-note">'+note+'</p>'+density+families.map(name=>
+    '<h3>'+name+'</h3>'+visible.filter(([,fields])=>family(fields)===name).map(([group,fields])=>
+      '<details class="dev-group"><summary>'+group+'</summary><div class="dev-fields">'+
+      fields.map(([id])=>tuneSlider(id)).join('')+'</div></details>').join('')
+  ).join('')+footer;
+}
+
+function renderHudEditor(body) {
+  body.innerHTML='<p>Drag a group to move it. Choose a group below if it overlaps another one.</p>'+
+    '<label class="panel-select">Orientation <select data-hud-orientation><option value="portrait" '+(hudOrientation==='portrait'?'selected':'')+
+    '>Portrait</option><option value="landscape" '+(hudOrientation==='landscape'?'selected':'')+'>Landscape</option></select></label>'+
+    '<label class="panel-select">Select group <select data-hud-focus><option value="">Choose a group</option>'+
+    HUD_GROUPS.map(([id,label])=>'<option value="'+id+'">'+label+'</option>').join('')+'</select></label>'+
+    '<div id="hudPreview" class="hud-preview" data-layout="'+hudOrientation+'"><canvas aria-hidden="true"></canvas>'+
+    HUD_GROUPS.map(([id,label])=>'<button class="hud-edit-card" data-hud-group="'+id+'">'+label+'</button>').join('')+'</div>'+
+    '<div class="dev-footer">'+panelButton('Reset this orientation','hud-reset')+panelButton('Save layout','hud-save','primary')+'</div>';
+  const stage=$('hudPreview');
+  if (stage&&hudDraft) hudLayout.preview(stage,$('dungeon'),hudOrientation,hudDraft);
+}
+
+function bindingValidation() {
+  return validateBindings(bindingDraft?.[bindingHero]);
+}
+function invalidBindingHeroes() {
+  return HEROES.filter((_,i)=>validateBindings(bindingDraft?.[i]).length>0);
+}
+function refreshBindings() {
+  const errors=bindingValidation();
+  const invalid=invalidBindingHeroes();
+  $('bindingStatus').textContent=errors.length?errors.join(' '):invalid.length?
+    'Fix the bindings for '+invalid.map(h=>h.name).join(', ')+' before saving.':'All three abilities have a valid gesture.';
+  $('bindingStatus').classList.toggle('gesture-error',invalid.length>0);
+  $('saveBindings').disabled=invalid.length>0;
+  const pad=$('bindingTest');
+  pad.textContent=errors.length?'Resolve the binding conflicts to test.':'Try a gesture here';
+  bindingTester?.reset(false);
+}
+function renderBindings(body) {
+  const profile=bindingDraft[bindingHero],hero=HEROES[bindingHero];
+  const skills=hero.skills.map(s=>s.name);
+  const option=(value,label,selected)=>'<option value="'+value+'"'+(selected?' selected':'')+'>'+label+'</option>';
+  body.innerHTML='<p>Assign gestures on the attack side. Tap waits briefly when you also assign a gesture that starts with a tap.</p>'+
+    '<label class="panel-select">Hero <select data-binding-hero>'+HEROES.map((h,i)=>option(i,h.name,bindingHero===i)).join('')+'</select></label>'+
+    ACTION_GESTURES.map(([key,label,description])=>'<label class="gesture-row"><span>'+label+'<small>'+description+'</small></span>'+
+      '<select data-bind="'+key+'">'+option('', 'Unassigned',profile[key]===undefined)+skills.map((name,i)=>option(i,name,profile[key]===i)).join('')+
+      '</select></label>').join('')+
+    '<div class="panel-actions">'+panelButton('Use tap, then hold for '+skills[2],'bindings-taphold')+'</div>'+
+    '<p id="bindingStatus" role="status"></p><div id="bindingTest" class="gesture-test" aria-live="polite">Try a gesture here</div>'+
+    '<div class="dev-footer">'+panelButton('Reset this hero','bindings-reset')+
+    '<button id="saveBindings" class="primary" data-action="bindings-save">Save controls</button></div>';
+  const pad=$('bindingTest');
+  if (!pad) return;
+  const sample={kind:bindingHero,x:0,y:0,angle:0,upgrades:[0,0,0]};
+  bindingTester=new DelveInput(pad,{camera:{scale:1},hitAt:()=>null,screenPoint:(x,y)=>({x,y})},{
+    context:()=>modal==='bindings'&&!bindingValidation().length?{kind:sample.kind,hero:sample,state:{}}:null,
+    bindings:()=>bindingDraft[bindingHero],touchTuning:touchProfile,zoneFor:()=>'action',unlock:()=>{},
+    send:message=>{
+      if (message.type==='cast') pad.textContent=(message.channel?'Channeling ':'Cast ')+skills[message.slot];
+      if (message.type==='end') pad.textContent='Released '+skills[message.slot];
+    },
+    arm:(active,slot)=>{if(active) pad.textContent='Aiming '+skills[slot];},
+    preview:slot=>{pad.textContent='Aiming '+skills[slot];}
+  },{listenWindow:false});
+  refreshBindings();
+}
 
 function renderPanel() {
   const title=$('panelTitle'), body=$('panelBody');
@@ -528,24 +681,37 @@ function renderPanel() {
     title.textContent='Settings';
     const checked=k=>prefs[k]?'checked':'';
     body.innerHTML='<div class="settings-list">'+
-      '<label>Movement corner<select data-pref="mirrored"><option value="false" '+(!prefs.mirrored?'selected':'')+'>Bottom left</option><option value="true" '+(prefs.mirrored?'selected':'')+'>Bottom right</option></select></label>'+
-      '<label>Corner depth <input type="range" min="18" max="40" step="1" value="'+Math.round(prefs.zone*100)+'" data-pref="zone" aria-label="Corner depth"></label>'+
-      '<label>Show touch hints<input type="checkbox" data-pref="guide" '+checked('guide')+'></label>'+
+      '<label>Movement side<select data-pref="mirrored"><option value="false" '+(!prefs.mirrored?'selected':'')+'>Left</option><option value="true" '+(prefs.mirrored?'selected':'')+'>Right</option></select></label>'+
+      '<label>Show touch zones in play<input type="checkbox" data-pref="guide" '+checked('guide')+'></label>'+
       '<label>Tap skill icons as shortcuts<input type="checkbox" data-pref="shortcuts" '+checked('shortcuts')+'></label>'+
+      '<label>HUD background opacity<input type="range" min="0" max="100" value="'+Math.round(prefs.hudBG*100)+'" data-pref="hudBG"></label>'+
+      '<label>HUD content opacity<input type="range" min="25" max="100" value="'+Math.round(prefs.hudOpacity*100)+'" data-pref="hudOpacity"></label>'+
       '<label>Try full screen when entering<input type="checkbox" data-pref="full" '+checked('full')+'></label>'+
       '<label>Music<input type="range" min="0" max="100" value="'+Math.round(prefs.music*100)+'" data-pref="music" aria-label="Music volume"></label>'+
       '<label>Sound effects<input type="range" min="0" max="100" value="'+Math.round(prefs.sound*100)+'" data-pref="sound" aria-label="Sound effects volume"></label>'+
-      '<label>Mute all audio<input type="checkbox" data-pref="muted" '+checked('muted')+'></label></div>'+
-      '<div class="panel-actions">'+panelButton('Full screen','fullscreen')+'</div>';
+      '<label>Mute all audio<input type="checkbox" data-pref="muted" '+checked('muted')+'></label>'+
+      '<label>Dev tools<input type="checkbox" data-pref="dev" '+checked('dev')+'></label></div>'+
+      '<div class="panel-actions">'+panelButton('Edit touch zones','zones')+panelButton('Edit controls','bindings')+panelButton('Move HUD elements','hud-layout')+
+      (prefs.dev?panelButton('Dev menu','dev'):'')+
+      panelButton('Full screen','fullscreen')+'</div>';
+  } else if (modal==='hud-layout') {
+    title.textContent='Move HUD elements';
+    renderHudEditor(body);
+  } else if (modal==='bindings') {
+    title.textContent='Edit controls';
+    renderBindings(body);
+  } else if (modal==='dev'||modal==='dev-advanced') {
+    title.textContent=modal==='dev'?'Dev menu':'Advanced Dev menu';
+    renderDev(body,modal==='dev-advanced');
   } else if (modal==='help') {
     title.textContent='Controls';
-    body.innerHTML='<p>Start a drag in either bottom corner. The corner keeps its job until you lift. Swap sides in Settings.</p>'+
-      '<table class="control-table"><thead><tr><th>Gesture</th><th>Movement corner</th><th>Action corner</th></tr></thead><tbody>'+
-      '<tr><td>Drag</td><td>Walk. Hold the offset to keep moving.</td><td>Aim and release. Flick for a quick attack.</td></tr>'+
-      '<tr><td>Tap</td><td>Interact nearby.</td><td>Frequent attack in your most recent aim direction.</td></tr>'+
-      '<tr><td>Double-tap</td><td>Cycle to the next available CPU hero.</td><td>Prepare your third ability. Then tap or aim.</td></tr>'+
-      '<tr><td>Hold still</td><td>Keep CPU followers in formation.</td><td>Defend. For Barrier, drag from the hold to place it.</td></tr></tbody></table>'+
-      '<p>To pick a hero, tap the movement corner, then hold the second tap. Aim up for Warrior, right for Ranger, down for Wizard, or left for Priest. Release to switch.</p>'+
+    body.innerHTML='<p>Start a drag in either side zone. The gesture keeps its job until you lift. Move, resize, or swap the zones in Settings.</p>'+
+      '<table class="control-table"><thead><tr><th>Gesture</th><th>Movement side</th><th>Attack side</th></tr></thead><tbody>'+
+      '<tr><td>Drag</td><td>Walk. Hold the offset to keep moving.</td><td>Aim and release your assigned ability.</td></tr>'+
+      '<tr><td>Tap</td><td>Interact nearby.</td><td>Quick cast, or start a longer assigned gesture.</td></tr>'+
+      '<tr><td>Double-tap</td><td>Cycle to the next available CPU hero.</td><td>Cast or prepare your assigned ability.</td></tr>'+
+      '<tr><td>Hold still</td><td>Keep CPU followers in formation.</td><td>Use the assigned hold ability.</td></tr></tbody></table>'+
+      '<p>To pick a hero, tap the movement zone, then hold the second tap. Aim up for Warrior, right for Ranger, down for Wizard, or left for Priest. Release to switch.</p>'+
       '<p>Double-tap a CPU hero and keep the second tap held to drag them. Pull beyond the formation ring to take control.</p>'+
       '<p>Plant both thumbs and swipe up to rally or down to leave followers holding their ground. Tap both for party status. Double-tap both to cycle the mini-map and full map.</p>'+
       '<h3>Keyboard and mouse</h3><p>WASD or arrow keys move. Aim with the pointer and use 1–3 or click. Hold the skill key to channel. E interacts, Q switches, R rallies, M opens the map, and F requests full screen.</p>'+
@@ -554,6 +720,7 @@ function renderPanel() {
     title.textContent=networked?'Expedition menu':'Expedition paused';
     body.innerHTML='<div class="panel-actions">'+panelButton('Resume','dismiss','primary')+
       panelButton('Controls','help')+panelButton('Settings','settings')+panelButton(document.fullscreenElement?'Exit full screen':'Full screen','fullscreen')+
+      (prefs.dev?panelButton('Dev menu','dev'):'')+
       (networked?panelButton('PlayLink lobby','open-playlink')+
       panelButton('Co-op preferences','coop-config'):'')+panelButton(networked?'Leave co-op':'Return to title','quit-check','danger')+'</div>';
   } else if (modal==='quit-check') {
@@ -579,7 +746,8 @@ function renderPanel() {
 }
 
 function getShopKey() {
-  return current?.xp+':'+current?.coins+':'+current?.materials.join(',')+':'+current?.heroes.map(h=>h.upgrades.join(',')).join(';');
+  return current?.xp+':'+current?.coins+':'+current?.materials.join(',')+':'+current?.heroes.map(h=>h.upgrades.join(',')).join(';')+
+    ':'+['loot.exchange','loot.upgradeXP','loot.upgradeParts'].map(key=>tuned(current?.tuning,key)).join(',');
 }
 function renderShop(body) {
   shopKey=getShopKey();
@@ -590,7 +758,7 @@ function renderShop(body) {
   let list='', detail='', payable=false, quantityControls='';
   if (shopTab===4) {
     const quantity=shopQuote?.quantity??3;
-    const price=exchangePrice(quantity,current.dungeon);
+    const price=exchangePrice(quantity,current.dungeon,current.tuning);
     const chosen=shopQuote?.kind==='buy';
     list=MATERIALS.map((m,i)=>'<button class="shop-row '+(shopQuote?.kind==='buy'&&shopQuote.id===i?'selected':'')+'" data-buy="'+i+
       '"><div><b>'+m+'</b><small>'+current.materials[i]+' in stock</small></div><span class="price">'+price+' coins</span></button>').join('');
@@ -602,7 +770,7 @@ function renderShop(body) {
   } else {
     const hero=current.heroes[shopTab];
     list=HEROES[shopTab].skills.map((s,i)=>{
-      const level=current.heroes[shopTab].upgrades[i],price=upgradePrice(s,level);
+      const level=current.heroes[shopTab].upgrades[i],price=upgradePrice(s,level,current.tuning);
       return '<button class="shop-row '+(shopQuote?.kind==='upgrade'&&shopQuote.id===i?'selected':'')+'" data-upgrade="'+i+'" '+(level>=9?'disabled':'')+
         '><div><b>'+s.name+'</b><small>Rank '+level+'/9 · Tier '+Math.floor(level/3)+'</small><em>'+s.text+'</em></div><span class="price">'+
         (level>=9?'Mastered':price.xp+' XP<small>'+price.parts.map(([idx,qty])=>
@@ -611,7 +779,7 @@ function renderShop(body) {
     const chosen=shopQuote?.kind==='upgrade';
     detail=chosen?HEROES[shopTab].skills[shopQuote.id].name+' · rank '+(shopQuote.rank+1):'Select an upgrade.';
     if (chosen) {
-      const price=upgradePrice(HEROES[shopTab].skills[shopQuote.id],shopQuote.rank);
+      const price=upgradePrice(HEROES[shopTab].skills[shopQuote.id],shopQuote.rank,current.tuning);
       payable=hero.upgrades[shopQuote.id]===shopQuote.rank&&current.xp>=price.xp&&
         price.parts.every(([id,qty])=>current.materials[id]>=qty);
     }
@@ -698,6 +866,11 @@ document.addEventListener('click',e=>{
   const button=e.target.closest('button');
   if (!button || button.disabled) return;
   const d=button.dataset;
+  if (zoneEditor.open) {
+    if (d.action==='zones-reset') zoneEditor.reset();
+    if (d.action==='zones-save'||d.action==='zones-cancel') zoneEditor.finish(d.action==='zones-save');
+    return;
+  }
   if (d.open) { audio.unlock();setModal(d.open);return; }
   if (d.choose!==undefined || d.difficulty || d.lobbyDifficulty) {
     if (d.choose!==undefined) {
@@ -726,6 +899,55 @@ document.addEventListener('click',e=>{
   const action=d.action;
   if (!action) return;
   audio.unlock();
+  if (action==='zones'&&modal==='settings') {input.reset();zoneEditor.start();return;}
+  if (action==='hud-layout'&&modal==='settings') {
+    hudDraft=cleanHudLayout(prefs.hudLayout);
+    hudOrientation=zoneMode({width:window.innerWidth,height:window.innerHeight});
+    setModal('hud-layout',true,'settings');return;
+  }
+  if (action==='hud-reset'&&modal==='hud-layout') {
+    hudDraft[hudOrientation]={};
+    renderPanel();return;
+  }
+  if (action==='hud-save'&&modal==='hud-layout') {
+    prefs.hudLayout=cleanHudLayout(hudDraft);
+    put('settings',prefs);hudLayout.paint(prefs.hudLayout);dismissPanel();return;
+  }
+  if (action==='bindings'&&modal==='settings') {
+    bindingDraft=checkBindings(prefs.bindings);bindingHero=current?localHero:prefs.hero;
+    setModal('bindings',true,'settings');return;
+  }
+  if (modal==='bindings'&&(action==='bindings-reset'||action==='bindings-taphold')) {
+    if (action==='bindings-reset') bindingDraft[bindingHero]={...DEFAULT_BINDINGS};
+    else {
+      const profile=bindingDraft[bindingHero];
+      profile.tapHold=2;
+      if (profile.doubleAim===2) delete profile.doubleAim;
+    }
+    renderPanel();return;
+  }
+  if (action==='bindings-save'&&modal==='bindings'&&!invalidBindingHeroes().length) {
+    prefs.bindings=checkBindings(bindingDraft);
+    put('settings',prefs);input.reset();dismissPanel();return;
+  }
+  if (action==='dev'&&prefs.dev) {
+    devDraft=game&&canTuneWorld()?{...Object.fromEntries(Object.entries(devProfile).filter(([key])=>key.startsWith('touch.'))),
+      ...game.tuning}:{...devProfile};
+    setModal('dev',true,modal);
+    return;
+  }
+  if (action==='dev-advanced'&&modal==='dev') {setModal('dev-advanced',true,'dev');return;}
+  if ((modal==='dev'||modal==='dev-advanced')&&action==='dev-reset') {
+    devDraft=canTuneWorld()?{}:Object.fromEntries(Object.entries(devProfile).filter(([key])=>!key.startsWith('touch.')));
+    renderPanel();return;
+  }
+  if ((modal==='dev'||modal==='dev-advanced')&&action==='dev-apply') {
+    devProfile=sanitizeTuning(devDraft);
+    put('devTuning',devProfile);
+    if (canTuneWorld()) game?.setTuning(worldProfile());
+    showBanner('Dev settings applied.',1900);
+    return;
+  }
   if (action==='fullscreen') {
     if (document.fullscreenElement) document.exitFullscreen().catch(()=>{});
     else if (document.webkitFullscreenElement) document.webkitExitFullscreen?.();
@@ -765,13 +987,23 @@ document.addEventListener('click',e=>{
   if (action==='interact') {fullScreen();command({type:'interact'});}
   if (action==='purchase'&&modal==='shop'&&shopQuote) {
     const quote=shopQuote;shopQuote=null;
-    if (quote.kind==='buy') command({type:'buy',material:quote.id,quantity:quote.quantity});
-    else command({type:'upgrade',hero:shopTab,slot:quote.id,expected:quote.rank});
+    if (quote.kind==='buy') command({type:'buy',material:quote.id,quantity:quote.quantity,
+      price:exchangePrice(quote.quantity,current.dungeon,current.tuning)});
+    else command({type:'upgrade',hero:shopTab,slot:quote.id,expected:quote.rank,
+      price:upgradePrice(HEROES[shopTab].skills[quote.id],quote.rank,current.tuning)});
     renderPanel();
   }
 });
 document.addEventListener('input',e=>{
   const node=e.target,key=node.dataset?.pref;
+  const tune=node.dataset?.tune;
+  if ((modal==='dev'||modal==='dev-advanced')&&TUNING_FIELDS.has(tune)&&!node.disabled&&(canTuneWorld()||tune.startsWith('touch.'))) {
+    const updated=sanitizeTuning({[tune]:+node.value});
+    if (Object.hasOwn(updated,tune)) devDraft[tune]=updated[tune];
+    else delete devDraft[tune];
+    node.closest('label').querySelector('output').textContent=formatTune(TUNING_FIELDS.get(tune),tuned(devDraft,tune));
+    return;
+  }
   if (node.id==='coopResume'&&lobby.phase==='lobby') {
     const saved=validSave('coop');
     if (saved) multiplayer.setSettings({difficulty:node.checked?saved.difficulty:prefs.difficulty,resume:node.checked});
@@ -780,6 +1012,27 @@ document.addEventListener('input',e=>{
   prefs[key]=node.type==='checkbox'?node.checked:node.type==='range'?+node.value/100:node.value==='true';
   put('settings',prefs);
   audio.volume(prefs.music,prefs.sound,prefs.muted);
+  if (key==='dev') {
+    if (canTuneWorld()) game?.setTuning(worldProfile());
+    renderPanel();
+  }
+  if (key==='mirrored'||key==='guide') paintZoneGuides();
+  if (key==='hudBG'||key==='hudOpacity') hudLayout.opacity(prefs.hudBG,prefs.hudOpacity);
+});
+document.addEventListener('change',e=>{
+  const node=e.target,d=node.dataset;
+  if (!d) return;
+  if (modal==='hud-layout') {
+    if (d.hudOrientation!==undefined&&ZONE_MODES.includes(node.value)) {hudOrientation=node.value;renderPanel();}
+    if (d.hudFocus!==undefined&&node.value) hudLayout.focus(node.value);
+  }
+  if (modal!=='bindings') return;
+  if (d.bindingHero!==undefined&&HEROES[+node.value]) {bindingHero=+node.value;renderPanel();return;}
+  if (d.bind&&ACTION_GESTURES.some(([id])=>id===d.bind)) {
+    if (node.value==='') delete bindingDraft[bindingHero][d.bind];
+    else if ([0,1,2].includes(+node.value)) bindingDraft[bindingHero][d.bind]=+node.value;
+    refreshBindings();
+  }
 });
 document.addEventListener('fullscreenchange',()=>{
   const active=!!document.fullscreenElement;
@@ -825,6 +1078,7 @@ function frame(now) {
     }
     if (now-(hud.last||0)>105) {hud.last=now;hud(now);}
   }
+  bindingTester?.tick(now);
   const mood=modal==='shop'?'shop':current?.scene==='recover'?'recover':
     current?.scene==='win'||worldTransition&&mode==='world'?'victory':mode==='arena'&&current?current.mood:'idle';
   audio.set(mood);

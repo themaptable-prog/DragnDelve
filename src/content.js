@@ -131,29 +131,34 @@ const DUNGEONS = [
     ]}
 ];
 
-function skillStats(hero, slot) {
+function skillStats(hero, slot, tuning) {
   const base = HEROES[hero.kind].skills[slot];
   const level = hero.upgrades[slot];
   const tier = Math.floor(level / 3);
+  const value=key=>tuned(tuning,'skill.'+hero.kind+'.'+slot+'.'+key);
+  const growth=tuned(tuning,'cast.rankGrowth');
+  const size=tuned(tuning,'cast.range');
   return {...base, level, tier,
-    power:base.power * (1 + 0.10 * level + 0.15 * tier),
-    range:base.range * (1 + 0.028 * level + 0.09 * tier),
-    width:(base.width || 0) * (1 + 0.034 * level + 0.13 * tier),
-    cd:base.cd * (1 - 0.026 * level - 0.045 * tier),
-    duration:base.duration ? base.duration + tier * 0.46 : 0,
-    interval:base.interval ? base.interval * (1 - 0.04 * level - 0.065 * tier) : 0
+    power:value('power')*tuned(tuning,'cast.power')*(1+growth*(0.10*level+0.15*tier)),
+    range:value('range')*size*(1+growth*(0.028*level+0.09*tier)),
+    width:base.width?value('width')*size*(1+growth*(0.034*level+0.13*tier)):0,
+    cd:Math.max(0.02,value('cd')*tuned(tuning,'cast.cooldown')*(1-growth*(0.026*level+0.045*tier))),
+    duration:base.duration?(value('duration')+tier*0.46*growth)*tuned(tuning,'cast.duration'):0,
+    interval:base.interval?Math.max(0.04,value('interval')*tuned(tuning,'cast.interval')*(1-growth*(0.04*level+0.065*tier))):0
   };
 }
 
-function upgradePrice(skill, level) {
-  return {xp:18 + level * 18 + Math.floor(level / 3) * 21, parts:[[skill.stock[0], 3 + level * 2],[skill.stock[1], 2 + level]]};
+function upgradePrice(skill, level, tuning) {
+  const part=n=>Math.max(1,Math.ceil(n*tuned(tuning,'loot.upgradeParts')));
+  return {xp:Math.ceil((18+level*18+Math.floor(level/3)*21)*tuned(tuning,'loot.upgradeXP')),
+    parts:[[skill.stock[0],part(3+level*2)],[skill.stock[1],part(2+level)]]};
 }
 
-function exchangePrice(quantity, dungeon) {
-  return Math.ceil(quantity*(8+dungeon*2)/3);
+function exchangePrice(quantity, dungeon, tuning) {
+  return Math.ceil(quantity*(8+dungeon*2)/3*tuned(tuning,'loot.exchange'));
 }
 
-function makeDungeon(dungeon, level) {
+function makeDungeon(dungeon, level, density=tuned(null,'enemy.count')) {
   const theme = DUNGEONS[dungeon];
   const [name, route, sideRoutes, encounters, stages, mini] = theme.levels[level];
   const height = 387, width = 124;
@@ -194,7 +199,7 @@ function makeDungeon(dungeon, level) {
       name:named, shape:rank === 5 ? theme.shape : entry.shape, rank, attacks, eyes:entry.eyes,
       armor:(entry.armor || 0) + (rank >= 4 ? 0.10 : 0),
       damage:(rank >= 4 ? 24 + rank * 2 : entry.damage) * (1 + progress * 0.042), radius:[0,15,19,23,33,theme.shape === 'dragon' ? 53 : 41][rank],
-      room:roomIndex,...extra
+      room:roomIndex,species:type,...extra
     });
     return enemies.length - 1;
   }
@@ -360,8 +365,69 @@ function makeDungeon(dungeon, level) {
   }
   const guardians = rooms.filter(room => room.guardian !== undefined).map(room => room.guardian);
   for (const gate of gates) gate.guardian = guardians[0];
+  const baseline=enemies.length;
+  if (density<1) {
+    const optional=enemies.filter(e=>e.rank<4&&!e.key).sort((a,b)=>hash(a.id+131)-hash(b.id+131));
+    for (const enemy of optional.slice(Math.round(optional.length*density))) enemy.disabled=true;
+  }
+  if (density>1) {
+    const packs=[];
+    for (const room of rooms) {
+      if ([0,5,10,14].includes(room.i)||room.guardian!==undefined) continue;
+      const slots=[];
+      for (let dy=-room.ry+1;dy<room.ry;dy++) for (let dx=-room.rx+1;dx<room.rx;dx++) {
+        const x=room.mx+dx,y=room.my+dy,spot=center(x,y);
+        if (enemies.some(e=>distance(e,spot)<60)||props.some(p=>FIXTURE[p.type].solid&&distance(p,spot)<48)||
+            doors.some(d=>spot.x>=d.x&&spot.x<d.x+d.w&&Math.abs(spot.y-d.y)<TILE*2)) continue;
+        slots.push({x,y,order:hash(x*409+y)});
+      }
+      slots.sort((a,b)=>a.order-b.order);
+      const spaced=[];
+      for (const p of slots) if (spaced.every(s=>Math.hypot(s.x-p.x,s.y-p.y)>1.1)) spaced.push(p);
+      if (spaced.length) packs.push({room:room.i,spaced,slots});
+    }
+    const goal=baseline+Math.round((density-1)*(baseline-guardians.length-doors.length));
+    for (let wave=0;enemies.length<goal&&packs.some(p=>p.spaced[wave]);wave++) {
+      for (const pack of packs) {
+        const slot=pack.spaced[wave];
+        if (!slot||enemies.length>=goal) continue;
+        roomIndex=pack.room;
+        addEnemy((pack.room+wave+level)%5,slot.x,slot.y,wave>2&&(pack.room+wave)%5===0?2:1,{densityExtra:true});
+      }
+    }
+    // Keep the v1.2 positions and IDs, then add closer formations beyond the old density range.
+    const offsets=[[.27,.25],[-.25,-.27],[.28,-.23],[-.27,.28]];
+    for (const [layer,[dx,dy]] of offsets.entries()) {
+      if (enemies.length>=goal) break;
+      for (let wave=0;enemies.length<goal&&packs.some(p=>p.slots[wave]);wave++) {
+        for (const pack of packs) {
+          const slot=pack.slots[wave];
+          if (!slot||enemies.length>=goal) continue;
+          const x=slot.x+dx,y=slot.y+dy,spot=center(x,y);
+          if (props.some(p=>FIXTURE[p.type].solid&&distance(p,spot)<FIXTURE[p.type].radius+17)) continue;
+          roomIndex=pack.room;
+          addEnemy((pack.room+wave+layer+level)%5,x,y,(wave+pack.room)%9===0?2:1,{densityExtra:true});
+        }
+      }
+    }
+  }
   return {dungeon,level,progress,name,theme,stages:stages.split('|'),tiles,width,height,floor,rooms,objects,torches,enemies,anchors,gates,guardians,
-    originalEnemies,branches,doors,props};
+    originalEnemies,branches,doors,props,density,baseline};
+}
+
+function enemyStats(enemy,tuning) {
+  const type=ENEMY_TYPES[enemy.species];
+  const guardian=enemy.rank>=4;
+  const baseHp=guardian?enemy.maxHp*tuned(tuning,enemy.rank===5?'enemy.bossHealth':'enemy.miniHealth'):
+    enemy.maxHp*tuned(tuning,'species.'+enemy.species+'.hp')/type.hp;
+  const baseDamage=guardian?enemy.damage*tuned(tuning,'enemy.bossDamage'):
+    enemy.damage*tuned(tuning,'species.'+enemy.species+'.damage')/type.damage;
+  return {
+    maxHp:Math.max(1,Math.round(baseHp*tuned(tuning,'enemy.health'))),
+    damage:baseDamage*tuned(tuning,'enemy.damage'),
+    speed:enemy.speed*tuned(tuning,'enemy.speed')*tuned(tuning,'species.'+enemy.species+'.speed')/type.speed,
+    armor:Math.min(0.95,tuned(tuning,'species.'+enemy.species+'.armor')+(guardian?0.10:0))
+  };
 }
 
 function realmPoint(map,x,y,gates,opened,ignoreDoor) {

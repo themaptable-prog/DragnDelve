@@ -12620,7 +12620,8 @@ const markup=`<style>
 *,*::before,*::after{box-sizing:border-box}
 main,dialog{font:var(--playlink-font, 15px/1.45 system-ui,sans-serif);color:var(--pl-text);background:var(--pl-bg);border:1px solid var(--pl-line);border-radius:var(--pl-radius);padding:clamp(12px,3vw,24px)}
 main{--pl-bg:var(--playlink-bg,#161b25);--pl-panel:var(--playlink-panel,#212836);--pl-text:var(--playlink-text,#f1f5ff);--pl-muted:var(--playlink-muted,#bec8db);--pl-line:var(--playlink-border,#62718a);--pl-button:var(--playlink-button,#303c51);--pl-accent:var(--playlink-accent,#a3d2ff);--pl-on-accent:var(--playlink-on-accent,#152337);--pl-danger:var(--playlink-danger,#6c2732);--pl-on-danger:var(--playlink-on-danger,#fff1f1);--pl-radius:var(--playlink-radius,12px)}
-main:fullscreen{overflow:auto;border:0;border-radius:0}
+main{max-height:calc(100dvh - 24px);overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y}
+main:fullscreen{max-height:none;overflow:auto;border:0;border-radius:0}
 h1,h2,p{margin:0}
 h1{font-size:1.35em} h2{font-size:1.15em}
 p,details,ul,ol{margin-block:8px}
@@ -12663,7 +12664,7 @@ small{display:block}
 #net-peer-code{font:700 1.5em ui-monospace,monospace;letter-spacing:.06em}
 #net-qr{display:block;width:min(100%,390px,54dvh);height:auto;aspect-ratio:1;image-rendering:pixelated;background:white;margin:8px auto}
 #net-video{max-width:100%;max-height:45vh}
-dialog{width:min(540px,calc(100% - 24px));max-height:85dvh;margin:auto}
+dialog{width:min(540px,calc(100% - 24px));max-height:85dvh;margin:auto;overflow-y:auto;touch-action:pan-y}
 dialog::backdrop{background:#060a13b8}
 #modal-body{margin:10px 0 14px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}

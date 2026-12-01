@@ -105,6 +105,7 @@ class DungeonView {
 
   worldView(state,map,local,preview,dt) {
     if (!this.w) return;
+    this.tuning=state.tuning;
     const key=state.serial+':'+state.dungeon+':'+state.level;
     const newScene=key!==this.sceneKey;
     if (newScene) { this.sceneKey=key; this.visual.clear(); this.lit.clear(); }
@@ -141,7 +142,8 @@ class DungeonView {
     for (let i=0;i<map.torches.length;i++) {
       const prop=map.torches[i];
       if (!visible(prop,220)) continue;
-      const isLit=state.heroes.some(h=>h.status==='up' && distance(h,prop)<(prop.type==='candle'?210:315) && seen(h,prop));
+      const ignition=(prop.type==='candle'?210:315)*tuned(this.tuning,'env.torchRange');
+      const isLit=state.heroes.some(h=>h.status==='up' && distance(h,prop)<ignition && seen(h,prop));
       const previous=this.lit.get(i)||0;
       const amount=previous+((isLit?1:0)-previous)*Math.min(dt*(isLit?15:5),1);
       this.lit.set(i,amount);
@@ -176,7 +178,8 @@ class DungeonView {
     for (const member of state.heroes) if (visible(member,255)) {
       if (member.status==='up') {
         const spot=this.position(member);
-        sources.push({...spot,radius:member.kind===2?225:208,color:HEROES[member.kind].light,strength:member.kind===local?0.97:0.74});
+        sources.push({...spot,radius:(member.kind===2?225:208)*tuned(this.tuning,'env.heroLight'),
+          color:HEROES[member.kind].light,strength:member.kind===local?0.97:0.74});
         this.aura(c,member,time);
       }
     }
@@ -195,7 +198,8 @@ class DungeonView {
     this.transform(light);
     light.globalCompositeOperation='lighter';
     sources.sort((a,b)=>b.strength-a.strength);
-    for (const source of sources.slice(0,25)) this.castLight(light,source,clear);
+    const brightness=tuned(this.tuning,'env.lightPower');
+    for (const source of sources.slice(0,25)) this.castLight(light,{...source,strength:Math.min(1,source.strength*brightness)},clear);
     c.setTransform(1,0,0,1,0,0);
     c.globalCompositeOperation='multiply';c.drawImage(this.lightCanvas,0,0);
     c.globalCompositeOperation='source-over';
@@ -320,7 +324,7 @@ class DungeonView {
     }
     if (hero.status==='fallen') {
       c.fillStyle='#dd9c88';c.font='bold 14px monospace';c.textAlign='center';
-      c.fillText(hero.revive>0?Math.ceil(10-hero.revive)+'s':'✚',p.x,p.y-24);
+      c.fillText(hero.revive>0?Math.ceil(tuned(this.tuning,'party.revive')-hero.revive)+'s':'✚',p.x,p.y-24);
     } else if (hero.hp<hero.maxHp*0.99||local) {
       c.fillStyle='#0a101b';c.fillRect(p.x-17,p.y-36,34,4);
       c.fillStyle=type.color;c.fillRect(p.x-17,p.y-36,34*hero.hp/hero.maxHp,3);
@@ -346,7 +350,7 @@ class DungeonView {
     c.globalAlpha=1;
     if (base.rank>=2 && enemy.alerted) {
       c.fillStyle='#150e1b';c.fillRect(p.x-size*0.4,p.y-size*0.78,size*0.8,4);
-      c.fillStyle=base.rank>=4?'#e48654':'#d0a765';c.fillRect(p.x-size*0.4,p.y-size*0.78,size*0.8*enemy.hp/base.maxHp,3);
+      c.fillStyle=base.rank>=4?'#e48654':'#d0a765';c.fillRect(p.x-size*0.4,p.y-size*0.78,size*0.8*enemy.hp/enemy.maxHp,3);
       if (base.rank>=3||base.key) {
         c.fillStyle=base.rank>=4?'#ffd7a0':'#ffdca6';c.font='bold 13px monospace';c.textAlign='center';
         c.fillText(base.key?'Keykeeper':base.rank>=4?base.name:base.rank===3?'Champion':'Elite',p.x,p.y-size*0.84-3);
@@ -521,7 +525,7 @@ class DungeonView {
     const chant=hero.kind===3&&hero.channel?.slot===1;
     const guard=hero.kind===0&&hero.guard>t;
     if (!shield&&!chant&&!guard) return;
-    const p=this.position(hero),stats=skillStats(hero,1),color=HEROES[hero.kind].light;
+    const p=this.position(hero),stats=skillStats(hero,1,this.tuning),color=HEROES[hero.kind].light;
     c.save();c.strokeStyle=color;c.fillStyle=color;
     c.globalAlpha=shield?0.085:0.06;c.beginPath();c.arc(p.x,p.y,stats.range,0,PI*2);c.fill();
     c.globalAlpha=0.48;c.lineWidth=2.5;c.stroke();
@@ -543,7 +547,7 @@ class DungeonView {
   }
 
   telegraph(c,e,t) {
-    const a=ENEMY_ATTACKS[e.wind.type];
+    const a=tunedAttack(this.tuning,e.wind.type);
     const alpha=clamp((t-e.wind.start)/(e.wind.until-e.wind.start),0,1);
     const p=this.position(e);
     c.save();c.strokeStyle='#ff926b';c.fillStyle='#f04c4a';
@@ -606,12 +610,12 @@ class DungeonView {
     const p=this.position(hero);
     if (state.companion!==undefined) {
       c.save();c.strokeStyle=HEROES[state.companion].light;c.lineWidth=2;c.globalAlpha=0.7;
-      c.setLineDash([4,7]);c.beginPath();c.arc(p.x,p.y,PARTY_LIMIT,0,PI*2);c.stroke();c.setLineDash([]);
+      c.setLineDash([4,7]);c.beginPath();c.arc(p.x,p.y,tuned(this.tuning,'party.tether'),0,PI*2);c.stroke();c.setLineDash([]);
       if (state.point) {c.beginPath();c.moveTo(p.x,p.y);c.lineTo(state.point.x,state.point.y);c.stroke();}
       c.restore();return;
     }
     if (state.slot===undefined||!state.point) return;
-    const stats=skillStats(hero,state.slot), color=HEROES[hero.kind].light;
+    const stats=skillStats(hero,state.slot,this.tuning), color=HEROES[hero.kind].light;
     const angle=distance(p,state.point)>5?bearing(p,state.point):hero.angle;
     const len=['fireball','hail','barrier'].includes(stats.mode)?Math.min(stats.range,distance(p,state.point)):stats.range;
     const point=aimTrace(p,polar(p,angle,len),stats.mode,walkable).point;
@@ -635,9 +639,9 @@ class DungeonView {
     c.stroke();c.globalAlpha=0.13;c.fill();c.restore();
   }
 
-  hitAt(x,y,state,map,kind) {
+  hitAt(x,y,state,map,kind,localTuning) {
     const spot=this.screenPoint(x,y);
-    const reach=clamp(TOUCH_REACH/this.camera.scale,37,70);
+    const reach=clamp(tuned(localTuning,'touch.reach')/this.camera.scale,22,150);
     const cpu=state.heroes.filter(h=>h.kind!==kind&&!h.owner&&h.status==='up'&&distance(this.position(h),spot)<reach);
     cpu.sort((a,b)=>distance(this.position(a),spot)-distance(this.position(b),spot));
     if (cpu.length) return {type:'companion',kind:cpu[0].kind,id:'hero'+cpu[0].kind};
@@ -646,7 +650,7 @@ class DungeonView {
       const open=new Set(state.opened);
       const within=o=>{
         const point=interactionPoint(map,o,hero);
-        return distance(point,hero)<=INTERACT_RANGE&&traceLine(hero,point,(x,y)=>realmPoint(map,x,y,state.gates,open,o.type==='door'?o.id:undefined)).clear;
+        return distance(point,hero)<=tuned(state.tuning,'party.reach')&&traceLine(hero,point,(x,y)=>realmPoint(map,x,y,state.gates,open,o.type==='door'?o.id:undefined)).clear;
       };
       const item=map.objects.filter(o=>distance(interactionPoint(map,o,spot),spot)<reach&&!open.has(o.id)&&within(o))
         .sort((a,b)=>distance(a,spot)-distance(b,spot))[0];

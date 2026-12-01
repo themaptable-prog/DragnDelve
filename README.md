@@ -1,4 +1,4 @@
-# Drag’nDelve v1.1
+# Drag’nDelve v1.3
 
 A four-hero, torchlit dungeon crawl. Play with three CPU companions or bring up to three friends. The campaign runs through five dungeons and 25 fixed levels, with three named stages per level. Defeat Veyr, the Gold-Eater, and claim the hoard to finish the expedition.
 
@@ -10,22 +10,30 @@ Use the **Full screen** controls on the title, overworld, or in-game menu. The g
 
 ## Touch controls
 
-Start movement gestures in the lower left and actions in the lower right. Settings lets you swap sides and change the corner depth. Touches keep their role when they cross to the other side.
+Start movement gestures on the left edge and attack gestures on the right edge. Open **Settings → Edit touch zones** to drag either box into position, resize it using the corner grips, or draw a replacement in empty space on that side. Save the layout and rotate the device to edit the other orientation. **Movement side** swaps the two roles and **Show touch zones in play** displays their outlines. Touches keep their role until lifted.
 
-| Gesture | Movement corner | Action corner |
+| Gesture | Movement zone | Attack zone |
 | --- | --- | --- |
 | Drag | Walk. Drag farther to increase speed. Keep your thumb offset to keep walking. | Aim the frequent attack and lift to use it. A short flick aims and fires quickly. |
 | Tap | Use the nearby interaction shown at the bottom of the screen. | Use the frequent attack in your last aim direction or facing. |
 | Double-tap | Cycle to the next available CPU hero. | Ready the third ability, then place it, aim it or activate it with the next action touch. |
 | Hold still | Stand still and steady your followers. | Defend. Drag the Ranger’s preview to place Barrier. |
 
-Tap the movement corner, then hold the second tap to open the hero picker. Aim **up** for Warrior, **right** for Ranger, **down** for Wizard, or **left** for Priest. Release to take control of an available hero. You can also tap a CPU portrait.
+Tap the movement zone, then hold the second tap to open the hero picker. Aim **up** for Warrior, **right** for Ranger, **down** for Wizard, or **left** for Priest. Release to take control of an available hero. You can also tap a CPU portrait.
 
 Double-tap a CPU character and hold the second tap to drag them. Release inside the ring to set their position relative to your facing. The formation turns with you. Pull a companion beyond the ring and deliberately keep dragging to take over mid-gesture. The Ranger sustains Quick Shot by aiming and keeping the action thumb down. Hold and steer the Wizard’s Force Stream with the action thumb after arming it. The other thumb can keep the party moving.
 
 Plant both thumbs briefly, then swipe up to rally followers or down to have them hold their ground. Followers can hold while you go elsewhere or switch to a different hero. Tap both to see party status. Double-tap both to cycle the mini-map and full map. The map shows branches off explored rooms and carries the dungeon, level, and stage names. Optional skill shortcuts and corner hints are in Settings.
 
 On a keyboard, move with **WASD** or the **arrow keys**, aim with the pointer, and use **1–3** for skills. Hold the key to sustain a channel. A mouse click aims the frequent attack. **E** interacts, **Q** cycles available CPU heroes, **R** rallies, **M** cycles map views, **F** requests full screen, and **Esc** opens or closes the menu.
+
+## HUD and gesture settings
+
+Use **Settings → HUD background opacity** to make HUD panels transparent while keeping their labels and icons. **HUD content opacity** fades the labels and icons as well. Open **Move HUD elements** to reposition the menu buttons, map, party, abilities, prompts, or meters. Drag each group in the preview and select **Save layout**. The orientation selector lets you save different portrait and landscape layouts. The group selector makes overlapping items easier to pick.
+
+Open **Settings → Edit controls** to assign attack-side gestures for each hero. Choose the hero and assign an ability to each gesture you want to use. Every ability needs at least one binding. Only one of the two double-tap actions can be assigned at a time. The practice pad runs the same recognizer as combat so you can try the draft before saving.
+
+To try Warrior Smash with a quicker sequence, choose **Warrior → Use tap, then hold for Smash**. Tap once on the attack side, press and hold the second touch, drag to aim, then release. The first tap waits for the follow-up so it doesn’t cast Thrust. Other attack presets and the movement-side gestures remain available.
 
 ## Progress
 
@@ -35,7 +43,15 @@ Monsters and treasure drop coins and materials. Walk over the drops to collect t
 
 Follow the main route and explore the side branches for caches and larger packs. Patrols move while they’re within view of a player. Iron doors open with keys dropped by nearby keykeepers. Bump or hit furniture to move it. Strong hits can smash chairs, tables, and urns. Complete the guardians to unlock the next passage. The fifth level in each dungeon has a mid-level mini-boss and a dungeon boss at the end. After you clear a dungeon, the overworld helmet travels to the newly unlocked one.
 
-v1.1 reads v1.0 checkpoint data in the same browser save location. It retains defeated enemies and opens any new iron doors already behind that checkpoint.
+The game reads earlier checkpoints from the same browser save location. It retains defeated enemies and opens any new iron doors already behind a v1.0 checkpoint.
+
+## Dev menu
+
+Turn on **Dev tools** in Settings, then open **Dev menu** from Settings or the expedition menu. The three quick sliders control monster count, health, and damage. Their maxima are **10×**, **15×**, and **15×** respectively. Their defaults are **1.35×**, **1.25×**, and **1.20×** relative to v1.1. Hit **Apply** to use your settings. Health changes preserve the remaining health fraction. Count is fixed when a floor is first entered, so returning to a floor preserves its population and defeated enemies.
+
+**Advanced Dev menu** includes encounter behavior, party and recovery, combat, loot and prices, boss anchors, lighting, furniture, touch gestures, and stats for each hero, ability, monster type, and enemy attack. All Dev slider maxima are five times their v1.2 values. **Reset to defaults** prepares a reset. Select **Apply** to confirm it. Turning off Dev tools restores the default values and keeps your custom settings for later.
+
+In co-op, the host applies world settings for the expedition. Touch layouts and gesture settings for each device stay local.
 
 ## Co-op with PlayLink
 

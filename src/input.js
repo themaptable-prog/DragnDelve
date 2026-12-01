@@ -1,11 +1,7 @@
 'use strict';
 
-const TAP_GAP=235;
-const HOLD_TIME=205;
-const TOUCH_SLOP=10;
-
 class DelveInput {
-  constructor(canvas,view,api) {
+  constructor(canvas,view,api,{listenWindow=true}={}) {
     this.canvas=canvas; this.view=view; this.api=api;
     this.points=new Map();
     this.taps={};
@@ -24,20 +20,27 @@ class DelveInput {
     canvas.addEventListener('pointercancel',e=>this.cancelPoint(e));
     canvas.addEventListener('lostpointercapture',e=>this.cancelPoint(e));
     canvas.addEventListener('contextmenu',e=>e.preventDefault());
-    window.addEventListener('keydown',e=>this.keydown(e));
-    window.addEventListener('keyup',e=>this.keyup(e));
-    window.addEventListener('blur',()=>this.reset());
-    document.addEventListener('visibilitychange',()=>{if(document.hidden) this.reset();});
+    if (listenWindow) {
+      window.addEventListener('keydown',e=>this.keydown(e));
+      window.addEventListener('keyup',e=>this.keyup(e));
+      window.addEventListener('blur',()=>this.reset());
+      document.addEventListener('visibilitychange',()=>{if(document.hidden) this.reset();});
+    }
   }
 
   context() { return this.api.context(); }
   send(type,data={}) { this.api.send({type,...data}); }
+  touch(key) { return tuned(this.api.touchTuning?.(),'touch.'+key); }
+  bindings(kind) { return this.api.bindings?.(kind)||DEFAULT_BINDINGS; }
+  clearAbility() {
+    this.armed=0;this.taps.action=null;
+    if (this.preview?.slot!==undefined) this.preview=null;
+    this.api.arm(false);
+  }
 
   zone(x,y) {
-    const r=this.canvas.getBoundingClientRect();
-    if (y<r.top+r.height*(1-(this.api.zoneSize()||0.25))) return 'world';
-    const left=x<r.left+r.width/2;
-    return left!==this.api.mirrored()?'move':'action';
+    if (this.api.zoneFor) return this.api.zoneFor(x,y);
+    return zoneRoleAt(this.api.zones?.(),!!this.api.mirrored(),this.canvas.getBoundingClientRect(),x,y);
   }
 
   down(e) {
@@ -46,20 +49,26 @@ class DelveInput {
     e.preventDefault();
     this.api.unlock();
     const now=performance.now(), zone=this.zone(e.clientX,e.clientY);
-    const target=this.view.hitAt(e.clientX,e.clientY,state.state,state.map,state.kind);
+    const target=this.view.hitAt(e.clientX,e.clientY,state.state,state.map,state.kind,this.api.touchTuning?.());
     const hit=target?.type==='fixture'&&zone!=='world'?null:target;
     const actionArmed=this.armed>now && zone!=='move' && hit?.type!=='companion';
     const prior=this.taps.companion;
-    const heroDrag=!actionArmed&&hit?.type==='companion'&&prior?.target===hit.kind&&now-prior.at<TAP_GAP;
+    const heroDrag=!actionArmed&&hit?.type==='companion'&&prior?.target===hit.kind&&now-prior.at<this.touch('tapGap');
     let role=zone;
     if (heroDrag) role='companion';
     else if (actionArmed) role='special';
     else if (zone==='world'&&e.pointerType==='mouse'&&!hit) role='mouse';
     if ([...this.points.values()].some(p=>p.role===role || this.actionRole(p.role)&&this.actionRole(role))) return;
     const p={id:e.pointerId,x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,now,role,base:zone,hit,mode:'still',max:0,
-      direct:zone==='world',sent:0,device:e.pointerType};
+      direct:zone==='world',sent:0,device:e.pointerType,heroKind:state.kind};
     const moveTap=this.taps.move;
-    p.pick=role==='move'&&!hit&&moveTap&&now-moveTap.at<TAP_GAP&&Math.hypot(moveTap.x-p.x,moveTap.y-p.y)<70;
+    p.pick=role==='move'&&!hit&&moveTap&&now-moveTap.at<this.touch('tapGap')&&Math.hypot(moveTap.x-p.x,moveTap.y-p.y)<70;
+    if (role==='action'&&!hit&&this.taps.action) {
+      const first=this.taps.action;
+      this.taps.action=null;
+      p.prefix=now-first.at<this.touch('tapGap')&&Math.hypot(first.x-p.x,first.y-p.y)<70;
+      if (!p.prefix) this.quickCast(this.bindings(state.kind).tap);
+    }
     this.points.set(p.id,p);
     this.canvas.setPointerCapture?.(e.pointerId);
     if (role==='companion') {
@@ -72,13 +81,13 @@ class DelveInput {
     if (role==='special') {
       this.armed=0;
       p.slot=this.armedSlot??2;
-      p.mode='special';
-      this.updateSpecial(p,state,now);
+      p.mode='aim';p.started=now;
+      this.updateAim(p,state,now);
       return;
     }
-    if ((role==='move'||role==='action')&&!hit&&!p.pick) {
+    if ((role==='move'||role==='action')&&!hit&&!p.pick&&!p.prefix) {
       const mate=[...this.points.values()].find(q=>q!==p && ((q.role==='move'&&role==='action') || (q.role==='action'&&role==='move')) &&
-        q.mode==='still' && !q.hit && !q.pick && q.max<TOUCH_SLOP && now-q.now<110);
+        q.mode==='still' && !q.hit && !q.pick && !q.prefix && q.max<this.touch('slop') && now-q.now<110);
       if (mate) this.pair={a:mate,b:p,at:now};
     }
   }
@@ -130,6 +139,7 @@ class DelveInput {
     if (p.mode==='companion') this.send('dragEnd');
     this.points.delete(p.id);
     if (p.role==='move') this.move(0,0,false,true);
+    if (p.role==='special') this.api.arm(false);
     if (p.mode==='heroPick') this.api.select?.(false);
     this.preview=null;
   }
@@ -143,11 +153,11 @@ class DelveInput {
     const age=now-at;
     const dy1=a.y-a.y0,dy2=b.y-b.y0;
     const dx1=a.x-a.x0,dx2=b.x-b.x0;
-    if (a.released && b.released && a.max<TOUCH_SLOP && b.max<TOUCH_SLOP && age<320) {
+    if (a.released && b.released && a.max<this.touch('slop') && b.max<this.touch('slop') && age<320) {
       this.pair=null;
       this.points.delete(a.id);this.points.delete(b.id);
       this.taps.action=null;this.taps.move=null;
-      if (this.taps.both && pair.at-this.taps.both.at<TAP_GAP) {
+      if (this.taps.both && pair.at-this.taps.both.at<this.touch('tapGap')) {
         this.taps.both=null;this.api.map();
       } else this.taps.both={at:now};
       return;
@@ -161,7 +171,7 @@ class DelveInput {
       for (const p of [a,b]) if (p.released) this.points.delete(p.id);
       return;
     }
-    const moved=Math.max(a.max,b.max)>TOUCH_SLOP;
+    const moved=Math.max(a.max,b.max)>this.touch('slop');
     if (moved && !pair.moved) pair.moved=now;
     if (moved&&(age<106 || Math.abs(dx1)>22&&Math.abs(dx1)>Math.abs(dy1)*0.8 ||
       Math.abs(dx2)>22&&Math.abs(dx2)>Math.abs(dy2)*0.8 || now-pair.moved>140) ||
@@ -182,59 +192,65 @@ class DelveInput {
       if (p.mode==='heroPick') {
         this.api.select?.(true,this.heroDirection(p));return;
       }
-      if (p.pick&&p.mode==='still'&&now-p.now>=HOLD_TIME&&p.max<=TOUCH_SLOP) {
+      if (p.pick&&p.mode==='still'&&now-p.now>=this.touch('hold')&&p.max<=this.touch('slop')) {
         p.mode='heroPick';this.taps.move=null;this.api.select?.(true);return;
       }
-      if (p.max>TOUCH_SLOP) {
+      if (p.max>this.touch('slop')) {
         p.mode='move';
         this.taps.move=null;
-      } else if (now-p.now>HOLD_TIME) {
+      } else if (now-p.now>this.touch('hold')) {
         p.mode='hold';
         this.taps.move=null;
       }
       return;
     }
-    if (p.role==='special') {this.updateSpecial(p,c,now);return;}
-    if (p.role!=='action'&&p.role!=='mouse') return;
-    const hero=c.hero;
-    if (!hero) return;
-    if (p.mode==='still'&&p.max>TOUCH_SLOP) {
-      p.mode='aim';p.slot=0;this.taps.action=null; p.firstAim=now;
+    if (!this.actionRole(p.role)||p.heroKind!==c.kind) return;
+    if (p.mode==='still') {
+      const bindings=p.role==='mouse'?DEFAULT_BINDINGS:this.bindings(c.kind);
+      const drag=p.max>this.touch('slop');
+      if (!drag&&now-p.now<this.touch('hold')) return;
+      const plain=drag?'drag':'hold';
+      const prefixed=drag?'tapDrag':'tapHold';
+      const isPrefix=p.prefix&&bindings[prefixed]!==undefined;
+      this.startAction(p,c,now,bindings[isPrefix?prefixed:plain],isPrefix?prefixed:plain);
     }
-    if (p.mode==='still'&&now-p.now>HOLD_TIME) {
-      this.taps.action=null; p.slot=1;
-      const mode=HEROES[hero.kind].skills[1].mode;
-      if (mode==='barrier') p.mode='barrier';
-      else {
-        const duration=HEROES[hero.kind].skills[1].duration;
-        this.send('cast',{slot:1,channel:!!duration});
-        p.mode=duration?'channel':'done';
-      }
+    this.updateAim(p,c,now);
+  }
+
+  startAction(p,c,now,slot,gesture) {
+    this.taps.action=null;
+    if (slot===undefined) {p.mode='done';return;}
+    const skill=HEROES[c.hero.kind].skills[slot];
+    p.slot=slot;p.gesture=gesture;p.started=now;
+    const instantHold=gesture==='hold'&&['guard','shield','chant','disrupt'].includes(skill.mode);
+    if (instantHold) {
+      this.send('cast',{slot,channel:!!skill.duration});
+      p.mode=skill.duration?'channel':'done';
+      return;
     }
-    if (p.mode==='aim'||p.mode==='barrier') {
-      const point=this.aim(p,hero,p.slot);
-      this.preview={slot:p.slot,point};
-      if (p.mode==='aim'&&hero.kind===1 && now-p.firstAim>162 && now-p.now>185) {
-        p.mode='channel';this.send('cast',{slot:0,...point,channel:true});p.sent=now;
+    p.mode='aim';
+    this.api.preview?.(slot);
+  }
+
+  updateAim(p,c,now) {
+    if (p.mode!=='aim'&&p.mode!=='channel') return;
+    const skill=HEROES[c.hero.kind].skills[p.slot];
+    if (p.mode==='channel') {
+      if (['beam','arrows'].includes(skill.mode)&&now-p.sent>35) {
+        this.send('aim',{slot:p.slot,...this.aim(p,c.hero,p.slot)});p.sent=now;
       }
-    } else if (p.mode==='channel'&&now-p.sent>35&&hero.kind===1&&p.slot===0) {
-      this.send('aim',{slot:0,...this.aim(p,hero,0)});p.sent=now;
+      return;
+    }
+    const point=this.aim(p,c.hero,p.slot);
+    if (skill.mode!=='disrupt') this.preview={slot:p.slot,point};
+    const wait=skill.mode==='beam'?(p.max>this.touch('slop')?85:145):162;
+    if (skill.duration&&now-p.started>=wait) {
+      this.send('cast',{slot:p.slot,...point,channel:true});p.sent=now;p.mode='channel';
     }
   }
 
-  updateSpecial(p,c,now) {
-    const hero=c.hero;
-    if (!hero) return;
-    if (HEROES[hero.kind].skills[p.slot].mode==='disrupt') return;
-    const point=this.aim(p,hero,p.slot);
-    if (p.mode==='special') {
-      this.preview={slot:p.slot,point};
-      if (p.slot===2&&hero.kind===2 && now-p.now>(p.max>TOUCH_SLOP?85:145)) {
-        p.mode='channel'; this.send('cast',{slot:2,...point,channel:true});p.sent=now;
-      }
-    } else if (p.mode==='channel'&&now-p.sent>35) {
-      this.send('aim',{slot:2,...point});p.sent=now;
-    }
+  quickCast(slot,point={}) {
+    if (slot!==undefined) this.send('cast',{slot,quick:true,...point});
   }
 
   updateCompanion(p,now,force=false) {
@@ -253,12 +269,12 @@ class DelveInput {
     if (p.direct || p.device==='mouse' && p.role==='mouse') {
       return this.view.screenPoint(p.x,p.y);
     }
-    const skill=skillStats(hero,slot);
+    const skill=skillStats(hero,slot,this.context()?.state.tuning);
     const dx=p.x-p.x0,dy=p.y-p.y0;
     const stroke=Math.hypot(dx,dy);
     const angle=stroke>5?Math.atan2(dy,dx):hero.angle;
-    const reach=quick?(skill.range||150):p.mode==='barrier'&&stroke<8 ? 104 :
-      clamp(stroke/(this.view.camera.scale||1)*1.85+44,50,skill.range);
+    const reach=quick?(skill.range||150):skill.mode==='barrier'&&stroke<8 ? Math.min(104,skill.range) :
+      clamp(stroke/(this.view.camera.scale||1)*this.touch('aim')+44,50,skill.range);
     return polar(hero,angle,reach);
   }
 
@@ -277,12 +293,22 @@ class DelveInput {
       if (c) this.send('cast',{slot:0,...this.view.screenPoint(p.x,p.y),quick:true});
       return;
     }
-    if (p.role!=='move'&&p.role!=='action') return;
+    if (p.role==='action') {
+      const bindings=this.bindings(p.heroKind);
+      if (p.prefix) {
+        if (bindings.doubleAim!==undefined) {
+          this.armed=now+5500;this.armedSlot=bindings.doubleAim;this.api.arm(true,this.armedSlot);
+        } else this.quickCast(bindings.double??bindings.tap);
+      } else if (SECOND_TOUCH_GESTURES.some(key=>bindings[key]!==undefined)) {
+        this.taps.action={at:now,x:p.x,y:p.y};
+      } else this.quickCast(bindings.tap);
+      return;
+    }
+    if (p.role!=='move') return;
     const last=this.taps[p.role];
-    if (last && p.now-last.at<TAP_GAP && Math.hypot(last.x-p.x,last.y-p.y)<70) {
+    if (last && p.now-last.at<this.touch('tapGap') && Math.hypot(last.x-p.x,last.y-p.y)<70) {
       this.taps[p.role]=null;
-      if (p.role==='move') this.send('switch');
-      else {this.armed=now+5500;this.armedSlot=2;this.api.arm(true,2);}
+      this.send('switch');
     } else if (!p.released || p.released<now+5) this.taps[p.role]={at:now,x:p.x,y:p.y};
   }
 
@@ -290,8 +316,8 @@ class DelveInput {
     if (!this.points.has(p.id)) return;
     const c=this.context();
     this.points.delete(p.id);
-    if (p.mode==='chord') return;
-    if (!c) return;
+    if (p.mode==='chord'||!c) return;
+    if (this.actionRole(p.role)&&p.role!=='companion'&&p.heroKind!==c.kind) return;
     if (p.role==='companion') {
       this.send('dragEnd');this.preview=null;return;
     }
@@ -301,7 +327,7 @@ class DelveInput {
       this.api.select?.(false);
       return;
     }
-    if (p.role==='move'&&(p.mode==='move'||p.mode==='hold'||p.max>TOUCH_SLOP)) {
+    if (p.role==='move'&&(p.mode==='move'||p.mode==='hold'||p.max>this.touch('slop'))) {
       this.move(0,0,false,true);return;
     }
     if (p.mode==='channel') {
@@ -309,23 +335,24 @@ class DelveInput {
       if (p.role==='special') this.api.arm(false);
       return;
     }
-    if (p.role==='special') {
+    if (p.mode==='still'&&this.actionRole(p.role)&&(p.max>this.touch('slop')||now-p.now>=this.touch('hold'))) {
+      this.updatePoint(p,now);
+      if (p.mode==='channel') {this.send('end',{slot:p.slot});this.preview=null;return;}
+    }
+    if (p.mode==='aim') {
       const skill=HEROES[c.hero.kind].skills[p.slot];
-      const point=skill.mode==='disrupt'?{}:this.aim(p,c.hero,p.slot);
-      this.send('cast',{slot:p.slot,...point});this.preview=null;this.api.arm(false);return;
+      const quick=p.role!=='special'&&p.gesture==='drag'&&now-p.now<181&&p.max<104;
+      const point=skill.mode==='disrupt'?{}:this.aim(p,c.hero,p.slot,quick);
+      this.send('cast',{slot:p.slot,...point,quick});this.preview=null;
+      if (p.role==='special') this.api.arm(false);
+      return;
     }
-    if (p.mode==='aim'||p.mode==='barrier'||p.max>TOUCH_SLOP&&this.actionRole(p.role)) {
-      const slot=p.mode==='barrier'?1:0;
-      const quick=now-p.now<181&&p.max<104;
-      const point=this.aim(p,c.hero,slot,quick);
-      this.send('cast',{slot,...point,quick});this.preview=null;return;
-    }
-    if (p.mode==='still'&&p.max<=TOUCH_SLOP) this.tap(p,now);
+    if (p.mode==='still'&&p.max<=this.touch('slop')) this.tap(p,now);
   }
 
   heroDirection(p) {
     const dx=p.x-p.x0,dy=p.y-p.y0;
-    if (Math.hypot(dx,dy)<23) return undefined;
+    if (Math.hypot(dx,dy)<this.touch('picker')) return undefined;
     return Math.abs(dx)>Math.abs(dy)?dx>0?1:3:dy<0?0:2;
   }
 
@@ -408,11 +435,11 @@ class DelveInput {
     for (const p of [...this.points.values()]) if (!p.released&&!this.paired(p)) this.updatePoint(p,now);
     for (const role of ['move','action','both']) {
       const first=this.taps[role];
-      if (first && now-first.at>=TAP_GAP) {
-        if (role==='both'&&this.pair?.at-first.at<TAP_GAP || [...this.points.values()].some(p=>p.role===role&&p.mode==='still'&&p.now-first.at<TAP_GAP&&Math.hypot(p.x-first.x,p.y-first.y)<70)) continue;
+      if (first && now-first.at>=this.touch('tapGap')) {
+        if (role==='both'&&this.pair?.at-first.at<this.touch('tapGap') || [...this.points.values()].some(p=>p.role===role&&p.mode==='still'&&p.now-first.at<this.touch('tapGap')&&Math.hypot(p.x-first.x,p.y-first.y)<70)) continue;
         this.taps[role]=null;
         if (role==='move') this.send('interact');
-        if (role==='action') this.send('cast',{slot:0,quick:true});
+        if (role==='action') this.quickCast(this.bindings(c.kind).tap);
         if (role==='both') this.api.party();
       }
     }
@@ -424,7 +451,7 @@ class DelveInput {
     if (walking) {
       if (walking.mode==='move') {
         const dx=walking.x-walking.x0,dy=walking.y-walking.y0,d=Math.hypot(dx,dy);
-        const strength=clamp((d-5)/47,0,1);
+        const strength=clamp((d-this.touch('slop')/2)/this.touch('walk'),0,1);
         if (d>0) { x=dx/d*strength; y=dy/d*strength; }
       } else if (walking.mode==='hold') hold=true;
     }
