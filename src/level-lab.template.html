@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Drag’nDelve Level Lab</title>
+  <style>/* LAB_STYLE */</style>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true"><i></i></span>
+      <div><p>DRAG’NDELVE</p><h1>Level Lab</h1></div>
+    </div>
+    <span class="version">v0.1.6</span>
+  </header>
+  <main class="workspace">
+    <aside class="controls" aria-label="Generation controls">
+      <section>
+        <h2>Floor settings</h2>
+        <label for="dungeon">Dungeon</label>
+        <select id="dungeon"></select>
+        <label for="level">Level</label>
+        <select id="level"></select>
+        <label for="seed">Seed <small>0 uses the original floor plan</small></label>
+        <div class="seed-line">
+          <input id="seed" type="number" inputmode="numeric" value="38025" min="0" max="4294967295" step="1">
+          <button id="shuffle" title="Pick a random seed and rebuild the layout">Random</button>
+        </div>
+        <button id="newLayout" class="primary">Generate layout</button>
+      </section>
+      <section>
+        <h2>Generation stages</h2>
+        <p class="note">Select a stage to review it. Rerolling clears the stages below it.</p>
+        <ol id="stages" class="stage-list"></ol>
+        <label for="density">Monster density</label>
+        <div class="density-line">
+          <input id="density" type="range" min=".6" max="10" step=".05" value="10">
+          <output id="densityValue" for="density">10×</output>
+        </div>
+      </section>
+    </aside>
+    <section class="preview" aria-label="Floor preview">
+      <div class="preview-head">
+        <div><h2 id="floorName">Floor preview</h2><p id="floorMeta"></p></div>
+        <div class="map-tools" aria-label="Map view controls">
+          <button id="minus" aria-label="Zoom out">−</button>
+          <button id="plus" aria-label="Zoom in">+</button>
+          <button id="fit">Fit</button>
+          <button id="rotate" aria-pressed="false">Rotate</button>
+        </div>
+      </div>
+      <div class="map-wrap" id="mapWrap">
+        <canvas id="map" aria-label="Generated floor map. Drag to pan or tap a feature to inspect it." tabindex="0"></canvas>
+      </div>
+      <div class="inspection">
+        <div id="legend" class="legend" aria-label="Map legend"></div>
+        <div class="detail" aria-live="polite"><b id="featureName">Inspect the map</b><span id="featureDetail">Tap a room or marker to see its details.</span></div>
+      </div>
+    </section>
+  </main>
+  <div id="notice" class="sr-only" aria-live="polite" role="status"></div>
+  <script>/* GENERATOR_SOURCE */</script>
+  <script>/* LAB_SOURCE */</script>
+</body>
+</html>
