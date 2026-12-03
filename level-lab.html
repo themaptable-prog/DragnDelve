@@ -1,0 +1,1076 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Drag’nDelve Level Lab</title>
+  <style>:root {
+  color-scheme:dark;
+  font-family:system-ui,sans-serif;
+  background:#111419;
+  color:#eee7db;
+  --panel:#191e26;
+  --line:#353c46;
+  --muted:#b3b6bd;
+  --accent:#f6cb83;
+}
+* {box-sizing:border-box}
+body {margin:0}
+button,input,select {font:inherit}
+button,input[type=number],select {
+  background:#212732;
+  color:inherit;
+  border:1px solid var(--line);
+  border-radius:5px;
+  min-height:38px;
+  padding:5px 10px;
+}
+button {cursor:pointer}
+button:hover:not(:disabled) {border-color:var(--accent)}
+button:disabled {opacity:.48;cursor:default}
+:focus-visible {outline:2px solid #95d9e4;outline-offset:2px}
+p,h1,h2,ol {margin:0}
+h1 {font-size:23px;line-height:1.08;letter-spacing:-.02em}
+h2 {font-size:16px;font-weight:650}
+.top {
+  min-height:66px;
+  padding:10px clamp(12px,3vw,36px);
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  border-bottom:1px solid var(--line);
+}
+.brand {display:flex;gap:11px;align-items:center}
+.brand p,.version {font:600 10px/1.3 ui-monospace,monospace;letter-spacing:.10em;color:#c2b39f}
+.logo {
+  width:32px;height:32px;display:grid;place-items:center;
+  border:1px solid #7b6348;border-radius:7px;color:var(--accent);
+}
+.logo i {width:18px;height:18px;border:2px dashed currentColor;transform:rotate(45deg)}
+.workspace {
+  display:grid;
+  grid-template-columns:minmax(255px,300px) minmax(0,1fr);
+  gap:14px;
+  padding:14px clamp(12px,3vw,36px);
+  align-items:start;
+  max-width:1920px;
+  margin:auto;
+}
+.controls,.preview {background:var(--panel);border:1px solid var(--line);border-radius:9px;min-width:0}
+.controls section {padding:15px}
+.controls section+section {border-top:1px solid var(--line)}
+.controls label {display:block;margin:12px 0 5px;font-size:12px;font-weight:650}
+.controls label small {font-weight:400;color:var(--muted);margin-left:3px}
+.controls select,.primary {width:100%}
+.seed-line {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+.primary {margin-top:9px;background:var(--accent);color:#272014;border-color:var(--accent);font-weight:680}
+.stage-list {display:grid;list-style:none;padding:0;gap:6px;margin-top:10px}
+.stage-list li {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+.stage-list button {font-size:12px;padding:6px 8px}
+.stage-view {display:flex;align-items:center;text-align:left;gap:7px;line-height:1.2}
+.stage-view small {display:block;color:var(--muted);font-size:10px;margin-top:2px}
+.stage-view i {width:7px;height:7px;flex:0 0 7px;border:1px solid #8a8f99;border-radius:50%}
+.stage-view[aria-pressed=true] {color:var(--accent);border-color:#c8a46b;background:#382d21}
+.stage-view[aria-pressed=true] i {border-color:var(--accent);background:var(--accent)}
+.density-line {display:flex;gap:9px;align-items:center}
+.density-line input {width:100%;accent-color:var(--accent)}
+.density-line output {font:12px ui-monospace,monospace;min-width:4ch;text-align:end}
+.note,.preview-head p {color:var(--muted);font-size:12px;margin-top:5px}
+.preview-head {min-height:66px;padding:10px 14px;display:flex;gap:8px;justify-content:space-between;align-items:center}
+.preview-head h2 {color:#f1dfbe}
+.map-tools {display:flex;gap:5px}
+.map-tools button {padding:4px 9px;min-width:38px;font-size:13px}
+.map-tools button[aria-pressed=true] {border-color:#c8a46b;color:var(--accent)}
+.map-wrap {height:clamp(350px,63dvh,970px);background:#10141a radial-gradient(#26313a 1px,transparent 1px) 0 0/18px 18px;border-block:1px solid var(--line)}
+canvas {display:block;width:100%;height:100%;touch-action:none;cursor:grab;outline-offset:-3px}
+canvas.dragging {cursor:grabbing}
+.inspection {padding:10px 14px;display:grid;gap:9px}
+.legend {display:flex;flex-wrap:wrap;gap:7px 13px}
+.legend span {display:flex;align-items:center;gap:5px;font-size:11px;color:#d3d1ce}
+.legend i {width:9px;height:9px;display:inline-block;border-radius:2px;background:var(--marker)}
+.detail {display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 8px;font-size:12px;min-height:19px}
+.detail span {color:var(--muted)}
+.sr-only {position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(max-width:690px) {
+  .workspace {grid-template-columns:1fr;padding:10px}
+  .preview {grid-row:1}
+  .map-wrap {height:clamp(270px,48dvh,490px)}
+  .controls {display:contents}
+  .controls section {background:var(--panel);border:1px solid var(--line);border-radius:9px;min-width:0}
+  .controls section:first-child {grid-row:3}
+  .controls section+section {grid-row:2}
+}
+@media(max-width:460px) {
+  .preview-head {flex-wrap:wrap}
+  .map-tools button {min-height:34px}
+}
+</style>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true"><i></i></span>
+      <div><p>DRAG’NDELVE</p><h1>Level Lab</h1></div>
+    </div>
+    <span class="version">v0.1.6</span>
+  </header>
+  <main class="workspace">
+    <aside class="controls" aria-label="Generation controls">
+      <section>
+        <h2>Floor settings</h2>
+        <label for="dungeon">Dungeon</label>
+        <select id="dungeon"></select>
+        <label for="level">Level</label>
+        <select id="level"></select>
+        <label for="seed">Seed <small>0 uses the original floor plan</small></label>
+        <div class="seed-line">
+          <input id="seed" type="number" inputmode="numeric" value="38025" min="0" max="4294967295" step="1">
+          <button id="shuffle" title="Pick a random seed and rebuild the layout">Random</button>
+        </div>
+        <button id="newLayout" class="primary">Generate layout</button>
+      </section>
+      <section>
+        <h2>Generation stages</h2>
+        <p class="note">Select a stage to review it. Rerolling clears the stages below it.</p>
+        <ol id="stages" class="stage-list"></ol>
+        <label for="density">Monster density</label>
+        <div class="density-line">
+          <input id="density" type="range" min=".6" max="10" step=".05" value="10">
+          <output id="densityValue" for="density">10×</output>
+        </div>
+      </section>
+    </aside>
+    <section class="preview" aria-label="Floor preview">
+      <div class="preview-head">
+        <div><h2 id="floorName">Floor preview</h2><p id="floorMeta"></p></div>
+        <div class="map-tools" aria-label="Map view controls">
+          <button id="minus" aria-label="Zoom out">−</button>
+          <button id="plus" aria-label="Zoom in">+</button>
+          <button id="fit">Fit</button>
+          <button id="rotate" aria-pressed="false">Rotate</button>
+        </div>
+      </div>
+      <div class="map-wrap" id="mapWrap">
+        <canvas id="map" aria-label="Generated floor map. Drag to pan or tap a feature to inspect it." tabindex="0"></canvas>
+      </div>
+      <div class="inspection">
+        <div id="legend" class="legend" aria-label="Map legend"></div>
+        <div class="detail" aria-live="polite"><b id="featureName">Inspect the map</b><span id="featureDetail">Tap a room or marker to see its details.</span></div>
+      </div>
+    </section>
+  </main>
+  <div id="notice" class="sr-only" aria-live="polite" role="status"></div>
+  <script>'use strict';
+
+const TILE = 48;
+const DEFAULT_MONSTER_DENSITY = 10;
+const PI = Math.PI;
+const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const center = (x, y) => ({x: (x + 0.5) * TILE, y: (y + 0.5) * TILE});
+
+const FIXTURE = {
+  carpet:{radius:47,hp:0}, curtain:{radius:29,hp:0}, pool:{radius:42,hp:0},
+  fountain:{radius:29,hp:0,solid:true}, chair:{radius:13,hp:24,solid:true},
+  table:{radius:24,hp:62,solid:true}, urn:{radius:14,hp:30,solid:true}
+};
+
+const ENEMY_TYPES = {
+  skulk:   {shape:'rat', hp:26, speed:114, damage:13, attacks:['bite'], eyes:'#ffa979'},
+  swarm:   {shape:'bat', hp:22, speed:137, damage:11, attacks:['lunge'], eyes:'#ffe09a'},
+  knight:  {shape:'guard', hp:55, speed:72, damage:17, armor:0.19, attacks:['cleave'], eyes:'#ff716e'},
+  hex:     {shape:'mage', hp:35, speed:75, damage:15, attacks:['bolt'], eyes:'#c797fc'},
+  slinger: {shape:'archer', hp:35, speed:84, damage:15, attacks:['arrow'], eyes:'#ffcf77'},
+  ooze:    {shape:'ooze', hp:47, speed:58, damage:14, attacks:['pool'], eyes:'#a3f9b0'},
+  wisp:    {shape:'wisp', hp:23, speed:108, damage:14, attacks:['bolt'], eyes:'#8af2ff'},
+  lurker:  {shape:'spider', hp:39, speed:111, damage:15, attacks:['lunge'], eyes:'#fddc82'},
+  husk:    {shape:'guard', hp:76, speed:60, damage:19, armor:0.26, attacks:['slam'], eyes:'#f3ae59'},
+  shield:  {shape:'guard', hp:65, speed:83, damage:17, armor:0.24, attacks:['ward'], eyes:'#ffe798'},
+  drake:   {shape:'drake', hp:51, speed:105, damage:18, attacks:['breath'], eyes:'#fb9a67'},
+  ember:   {shape:'wisp', hp:28, speed:116, damage:15, attacks:['spark'], eyes:'#ff936b'}
+};
+
+const DUNGEONS = [
+  {name:'The Broken Keep', mark:'♜', floor:'#514747', wall:'#302d3b', trim:'#9d7d68', light:'#fbb16a', map:[14,68],
+    roster:['skulk','knight','swarm','slinger','shield'], nouns:['Ash Rat','Rustguard','Rafter Bat','Keep Archer','Shield Thrall'],
+    boss:'Warden of Nails', shape:'guard', bossAttacks:['cleave','ward','charge','volley','nova'],
+    levels:[
+      ['The Outer Gate','1223454312465421','212310132240432','011232421231213','Split Gate|Gatehouse Row|The Broken Standard','The Nail-Eater'],
+      ['The Watch Galleries','2112346543245632','120321432103242','123012332123443','Watch Steps|The Arrow Slits|Banner Walk','Sergeant Cinder'],
+      ['The Oubliettes','4332123456543452','132014231432012','210324423231341','Iron Stair|Forgotten Cells|The Chain Well','The Gaoler Below'],
+      ['The Feast of Dust','2312456534245634','321402134231240','032143211242434','Burnt Kitchens|Hall of Plates|The Empty Feast','The Ragged Steward'],
+      ['The Nail Throne','3212354654324565','214231342042132','132341232423434','Crown Approach|The Bent Crown|Throne of Nails','Crownless Halvard']
+    ]},
+  {name:'The Glasswater Catacombs', mark:'◒', floor:'#365156', wall:'#20353d', trim:'#6ca59a', light:'#83e8d7', map:[28,39],
+    roster:['ooze','wisp','lurker','hex','shield'], nouns:['Grave Slime','Glasslight','Mire Crawler','Drowned Reader','Crypt Acolyte'],
+    boss:'The Drowned Cantor', shape:'mage', bossAttacks:['bolt','pool','volley','ward','nova'],
+    levels:[
+      ['The Silt Steps','4432345654323432','024132041241302','211320431240432','Silt Landing|Flood Marks|The Sunken Lintel','Siltjaw'],
+      ['The Salt Reliquary','2134543245632341','102341224130243','132243312344323','Salt Steps|Pillars of Wax|Relic Vault','Saltbone Keeper'],
+      ['The Reed Graves','3456543234543212','130423042134102','241320421341234','Reed Cut|The Still Boats|Lantern Graves','The Wailing Ferry'],
+      ['The Candle Flood','2343245643456432','234101421324203','141233241423343','Candle Shelf|The Long Drowning|Wet Cathedral','The Wax Widow'],
+      ['The Silver Water','5432346543234566','341230142430142','032143242344434','Sinking Door|The Glass Choir|Cantor’s Basin','First Voice Morn']
+    ]},
+  {name:'Briarwake Abbey', mark:'✥', floor:'#405044', wall:'#273832', trim:'#94a56d', light:'#c8ed87', map:[54,65],
+    roster:['lurker','swarm','ooze','hex','husk'], nouns:['Cloister Spider','Moss Bat','Spore Curd','Thorn Scribe','Root Husker'],
+    boss:'The Briar Abbot', shape:'mage', bossAttacks:['pool','slam','ward','rain','charge'],
+    levels:[
+      ['The Root Doors','1245654345432321','123401243120342','120431223431342','The Tangle|Broken Vestry|Root Doors','Brother Burrow'],
+      ['The Spore Cloister','5432324564323434','212433014230431','213231424203434','Spore Walk|The Green Glass|The Moss Dome','Mother Puffball'],
+      ['The Bell Garden','2334543256543453','340123420413123','321243102441343','Slow Garden|Silent Belfries|The Hanging Bell','The Last Bell-Ringer'],
+      ['The Chapel of Thorns','4334543235654345','412431024314230','242321342143324','Briar Wall|The Snagged Pews|Thorn Altar','Sister Nightthorn'],
+      ['The Heartwood','3212465432354566','314203124321403','134242441232434','Heartwood Steps|The Abbot’s Roots|The Buried Canopy','The Root Deacon']
+    ]},
+  {name:'The Hollow Forge', mark:'⟁', floor:'#59443e', wall:'#392c2e', trim:'#ba8060', light:'#ff9274', map:[69,40],
+    roster:['ember','husk','slinger','knight','drake'], nouns:['Kiln Ember','Slag Golem','Cinderbolt','Hammer Guard','Coal Drake'],
+    boss:'The Kiln Tyrant', shape:'husk', bossAttacks:['slam','charge','spark','nova','volley'],
+    levels:[
+      ['The Coal Run','3456432345654321','241032314230143','021342431421234','Coal Chutes|The Sorting Floor|Red Shafts','Slagback'],
+      ['The Iron Moulds','2234564324565432','014321432023412','141324422342343','Old Forms|The Pouring Room|Molten Gallery','The Iron Figure'],
+      ['The Ventworks','4432356543234562','321430241234021','214342143243422','Air Shafts|The Copper Lungs|Searing Vents','Sootlung'],
+      ['The Hammer Crucible','2324564324356543','243012343421014','342141234234444','Scrap Duct|Furnace Run|The Great Hammer','Crucible Maw'],
+      ['The Kiln Below','5432134564324566','423104322143124','141234432441343','The Fire Doors|The Old Anvil|The Tyrant’s Kiln','Anvil-Saint Tern']
+    ]},
+  {name:'The Dragon’s Hollow', mark:'♞', floor:'#514150', wall:'#2c263b', trim:'#b38b96', light:'#ffd380', map:[88,18],
+    roster:['drake','ember','husk','wisp','lurker'], nouns:['Hollow Drake','Scorchling','Obsidian Husk','Goldwisp','Scale Crawler'],
+    boss:'Veyr, the Gold-Eater', shape:'dragon', bossAttacks:['inferno','charge','rain','volley','nova'],
+    levels:[
+      ['The Scales of Stone','1345654324345632','142301423420131','142343124231443','Scale Shelves|The Stone Ribs|The Scratched Gate','Ashclaw'],
+      ['The Oxide Caverns','4323456543245653','321421403214234','331442341322434','Golden Silt|Oxide Tunnels|The Bright Divide','Giltjaw'],
+      ['The Ember Choir','2334543234565432','413240324213041','142343424334434','Hushed Cracks|Ember Ridges|The Singing Floor','The Coal Herald'],
+      ['The Old Hoard','3212356543245632','340124321423412','213444332423434','Copper Slope|Forsaken Tribute|The Hollow Hoard','The Hoardkeeper'],
+      ['The Crown of Fire','6543234564324566','423413024342134','342441234324444','Crown Switchbacks|The Dragon’s Gate|Crown of Fire','Neral, Last Drakesworn']
+    ]}
+];
+
+const AFFLICTIONS={
+  drain:{label:'Life drain',color:'#e38be8',duration:6},
+  slow:{label:'Slow',color:'#80ccef',duration:6.5},
+  cool:{label:'Cooldown drag',color:'#e7c287',duration:7},
+  weak:{label:'Weakened',color:'#f19388',duration:7}
+};
+
+const ENCOUNTER_TYPES={
+  escort:['Lantern escort','Walk beside the lantern to guide it to the far end of the side room.'],
+  wards:['Ward-pillar fight','Disable the ward pillars, then defeat their guards.'],
+  timed:['Timed cache','Reach the marked cache before its seal closes.'],
+  hunt:['Elite hunt','Defeat the marked elite and its guards.']
+};
+
+
+'use strict';
+
+function seedRoll(seed) {
+  let state=seed>>>0;
+  return ()=>{
+    state=(state+0x6d2b79f5)>>>0;
+    let n=Math.imul(state^(state>>>15),state|1);
+    n^=n+Math.imul(n^(n>>>7),n|61);
+    return ((n^(n>>>14))>>>0)/4294967296;
+  };
+}
+function floorPlan(seed) {
+  const roll=seedRoll(seed), pick=n=>Math.floor(roll()*n);
+  const square=roll()<0.045, columns=square?302:62+pick(12);
+  const route=[Math.round(columns/2)], rows=[13];
+  let current=route[0];
+  for(let i=1;i<16;i++) {
+    current=clamp(current+[-15,-10,-5,0,5,10,15][pick(7)]*(square?7:1),20,columns-20);
+    route.push(current);
+    rows.push(rows.at(-1)+(square?19:(roll()<.65?19+pick(4):23+pick(2))));
+  }
+  const branchSites=[1,2,3,4,6,7,9,11,12,13];
+  for(let i=branchSites.length-1;i>0;i--) {
+    const n=pick(i+1);
+    [branchSites[i],branchSites[n]]=[branchSites[n],branchSites[i]];
+  }
+  const branches=Array(15).fill(0);
+  for (const i of branchSites.slice(0,3+pick(3))) branches[i-1]=1+pick(4);
+  const chance=roll(), count=chance<0.16?1:chance<0.76?2:3;
+  const options=[['key'],['gate'],['gem'],['key','gate'],['key','gem'],['gate','gem'],['key','gate','gem']];
+  const objectives=options.filter(set=>set.length===count)[pick(count===3?1:3)];
+  return {route,rows,branches,encounters:Array.from({length:15},()=>1+pick(4)),columns,
+    objectives,gems:objectives.includes('gem')?3+pick(8):0};
+}
+
+function variantSeed(seed,variant,salt) {
+  if(!variant) return seed;
+  return ((seed^Math.imul(variant,salt))>>>0)||1;
+}
+
+function dungeonHash(salt) {
+  return n=>((Math.imul(n+salt,1103515245)^Math.imul(n+829,171779))>>>13)>>>0;
+}
+
+function generateDungeonLayout({dungeon,level,seed=0},variant=0) {
+  seed=variantSeed(seed,variant,0x561a22d1);
+  const theme = DUNGEONS[dungeon];
+  const [name, route, sideRoutes, encounters, stages] = theme.levels[level];
+  const plan=seed?floorPlan((seed+Math.imul(dungeon*5+level+1,0x9e3779b1))>>>0):null;
+  const height=plan?plan.rows.at(-1)+14:387, width=plan?plan.columns:124;
+  const tiles = new Uint8Array(width * height);
+  const rooms=[], objects=[], gates=[], doors=[], branches=[], gems=[], anchors=[];
+  const guardianRooms=[], keykeepers={}, branchTiles={}, roomMix={};
+  const floor = (x,y) => x >= 0 && y >= 0 && x < width && y < height ? tiles[y * width + x] : 0;
+  function carve(x, y, w, h, style) {
+    for (let py = y; py < y + h; py++) {
+      for (let px = x; px < x + w; px++) tiles[py * width + px] = style;
+    }
+  }
+  function link(x1,y1,x2,y2,radius,style) {
+    const middle = Math.floor((y1 + y2) / 2);
+    carve(x1 - radius, y1, radius * 2 + 1, middle - y1 + 1, style);
+    carve(Math.min(x1,x2) - radius, middle - radius, Math.abs(x2-x1) + radius * 2 + 1, radius * 2 + 1, style);
+    carve(x2 - radius, middle, radius * 2 + 1, y2 - middle + 1, style);
+    return middle;
+  }
+  const miniRoom = level === 4 ? 8 : 15;
+  const salt = dungeon * 113 + level * 53+(seed%100003);
+  const hash = dungeonHash(salt);
+  const progress = dungeon * 5 + level;
+  for (let i=0;i<16;i++) {
+    const x=plan?plan.route[i]:23 + +route[i] * 12;
+    const y=plan?plan.rows[i]:14 + i * 23 + (i % 3);
+    const stage = i < 5 ? 1 : i < 10 ? 2 : 3;
+    const final = i === 15 && level === 4;
+    const bossRoom = i === miniRoom || final;
+    const refuge = i === 0 || i === 5 || i === 10 || i === 14;
+    const rx = bossRoom ? final ? 10 : 7 : 5 + hash(i) % 3;
+    const ry = bossRoom ? final ? 9 : 6 : 4 + hash(i + 19) % 2;
+    const room = {...center(x,y), mx:x,my:y,rx,ry,stage,i};
+    const prev = rooms.at(-1);
+    if (prev) {
+      const radius = (i + dungeon + level) % 4 === 0 ? 1 : 2 + hash(i + 31) % 2;
+      const middle = link(prev.mx,prev.my,x,y,radius,stage);
+      room.approach={middle,radius};
+      if (level === 4 && i === miniRoom + 1) {
+        const start = Math.max(middle + radius + 1, y - ry - 2);
+        gates.push({x:(x-radius)*TILE,y:start*TILE,w:(2*radius+1)*TILE,h:TILE});
+      }
+    }
+    rooms.push(room);
+    carve(x-rx,y-ry,2*rx+1,2*ry+1,stage);
+    if(bossRoom) guardianRooms.push(i);
+    if(!refuge&&!bossRoom) roomMix[i]=plan?plan.encounters[i-1]:+encounters[i-1];
+    if (refuge) {
+      objects.push({...room,id:'camp'+i,type:'checkpoint',name:'Waystone',stage});
+      if (i === 0 && progress > 0) objects.push({...center(x-4,y-2),id:'back',type:'back',name:'Return to previous level',stage});
+    }
+    if(final) {
+      anchors.push({...center(x-rx+2,y-ry+2),kind:'heal'});
+      anchors.push({...center(x+rx-2,y+ry-2),kind:'haste'});
+    }
+    if (i === 15) {
+      objects.push({...center(x,y+ry-2),id:'exit',type:'exit',name:progress === 24 ? 'Claim the dragon’s hoard' : 'Open the next passage',stage});
+    }
+    const branch=plan?plan.branches[i-1]:+sideRoutes[i-1];
+    if (i===0||i===15||bossRoom||!branch) continue;
+    const side=plan?(x>width-24?-1:x<24?1:(branch%2?1:-1)):(x>73||(x>41&&branch%2===0)?-1:1);
+    const length=plan?10+branch:12+branch*2;
+    const bx = x + side * length;
+    const by = y + (i % 2 ? -3 : 3);
+    const branchRadius = branch >= 3 ? 6 : 4;
+    branches.push({room:i,from:center(x,by),to:center(bx,by),grade:branch});
+    carve(Math.min(x,bx),by-1,Math.abs(x-bx)+1,3,stage);
+    carve(bx-branchRadius,by-4,2*branchRadius+1,9,stage);
+    branchTiles[i]={x:bx,y:by,side};
+  }
+  function lockedPassage(before,after) {
+    const minY=before.my-10, maxY=after.my+10;
+    const candidates=[];
+    for (let y=before.my+5;y<after.my-4;y++) {
+      let x=0;
+      while (x<width) {
+        if (!floor(x,y)) {x++;continue;}
+        const left=x;
+        while (floor(x,y)) x++;
+        if (x-left>=3) candidates.push({left,right:x-1,row:y,width:x-left});
+      }
+    }
+    candidates.sort((a,b)=>a.width-b.width||Math.abs(a.row-after.approach.middle)-Math.abs(b.row-after.approach.middle));
+    for (const cut of candidates) {
+      const seen=new Uint8Array((maxY-minY+1)*width);
+      const queue=[before.mx+(before.my-minY)*width];
+      seen[queue[0]]=1;
+      const exit=after.mx+(after.my-minY)*width;
+      for (let index=0;index<queue.length&&!seen[exit];index++) {
+        const current=queue[index],cx=current%width,cy=Math.floor(current/width)+minY;
+        for (const [dx,dy] of [[0,-1],[0,1],[-1,0],[1,0]]) {
+          const x=cx+dx,y=cy+dy;
+          if (y<minY||y>maxY||!floor(x,y)||y===cut.row&&x>=cut.left&&x<=cut.right) continue;
+          const key=x+(y-minY)*width;
+          if (seen[key]) continue;
+          seen[key]=1;queue.push(key);
+        }
+      }
+      if (seen[exit]) continue;
+      const midpoint=Math.round((cut.left+cut.right)/2);
+      for (const offset of [2,3,1,4]) {
+        for (const x of [midpoint,midpoint-1,midpoint+1]) {
+          const y=cut.row-offset;
+          if (seen[x+(y-minY)*width]&&floor(x-1,y)&&floor(x+1,y)) return {...cut,guardX:x,guardY:y};
+        }
+      }
+    }
+    return null;
+  }
+  for(const room of rooms) {
+    const objective=plan?(room.i===4&&plan.objectives.includes('key')?'key':room.i===11&&plan.objectives.includes('gate')?'gate':null):
+      ([3,7,12].includes(room.i)&&(room.i!==7||(level+dungeon)%2===0)?'key':null);
+    if (objective) {
+      const passage=lockedPassage(rooms[room.i-1],room);
+      if (passage) {
+        const {left,row,guardX,guardY,width}=passage;
+        const id='lock'+room.i;
+        const key='iron'+room.i;
+        const points=center(left+(width-1)/2,row);
+        if(objective==='key') keykeepers[room.i]={x:guardX,y:guardY,key,watch:points};
+        doors.push({id,key,guard:null,room:room.i,x:left*TILE,y:row*TILE,w:width*TILE,h:TILE});
+        objects.push({...points,id,type:'door',name:objective==='key'?'Iron door':'Rune gate',key,stage:room.stage});
+        if (objective==='gate') {
+          const before=rooms[room.i-1];
+          objects.push({...center(before.mx+2,before.my),id:'switch'+room.i,type:'switch',name:'Gate switch',door:id,stage:before.stage});
+        }
+      }
+    }
+  }
+  if (plan?.gems) {
+    const spots=[...branches.map(b=>({...b.to,room:b.room})),...rooms.filter(r=>![0,5,10,14,15].includes(r.i)).map(r=>({...center(r.mx+2,r.my-2),room:r.i}))];
+    const shuffled=spots.slice().sort((a,b)=>hash(Math.round(a.x+a.y*33))-hash(Math.round(b.x+b.y*33)));
+    for (const [i,spot] of shuffled.slice(0,plan.gems).entries()) gems.push({...spot,id:'gem'+i});
+  }
+  return {dungeon,level,progress,name,theme,stages:stages.split('|'),tiles,width,height,floor,rooms,objects,
+    gates,doors,branches,gems,anchors,seed,objectives:plan?.objectives||['key'],
+    layout:{guardianRooms,keykeepers,branchTiles,roomMix,salt}};
+}
+
+
+'use strict';
+
+function furnishDungeon(map,variant=0) {
+  const {dungeon,level,rooms,branches,anchors,layout}=map;
+  const {guardianRooms,branchTiles,salt}=layout;
+  const hash=dungeonHash(variantSeed(salt,variant,0x4f93bd13));
+  const rng=seedRoll(variantSeed(map.seed,variant,0x2fc75cb9));
+  const fixturesByDungeon=[
+    ['carpet','curtain','chair','table','fountain','urn'],
+    ['pool','urn','chair','fountain','table','curtain'],
+    ['carpet','fountain','curtain','table','chair','pool'],
+    ['table','urn','pool','chair','curtain','carpet'],
+    ['pool','curtain','urn','table','carpet','fountain']
+  ];
+  const placements=fixturesByDungeon[dungeon];
+  const {objects:structure}=map;
+  const objects=[], torches=[], props=[];
+  for(const room of rooms) {
+    const {i,mx:x,my:y,rx,ry,stage}=room,prev=rooms[i-1];
+    const guardian=guardianRooms.includes(i),refuge=structure.some(obj=>obj.id==='camp'+i);
+    if (prev&&Math.abs(x-prev.mx)>10) {
+      const {middle,radius}=room.approach;
+      for(const dx of [-1,1]) torches.push({...center(Math.round((2*x+prev.mx)/3),middle+dx*radius),type:'hanging',stage});
+    }
+    for (const side of [-1,1]) {
+      const type=refuge?'candle':guardian?'brazier':'wall';
+      torches.push({...center(x+side*(rx-1),y-ry+1),type,stage});
+      torches.push({...center(x+side*(rx-1),y+ry-1),type,stage});
+    }
+    if(refuge) {
+      objects.push(structure.find(obj=>obj.id==='camp'+i));
+      objects.push({...center(x+rx-2,y-1),id:'shop'+i,type:'shop',name:'Runeforge',stage});
+      if(i===0&&map.progress>0) objects.push(structure.find(obj=>obj.type==='back'));
+    }
+    if(i===15) objects.push(structure.find(obj=>obj.type==='exit'));
+    const branch=branches.find(entry=>entry.room===i);
+    if(branch) {
+      const {x:bx,y:by,side}=branchTiles[i],grade=branch.grade;
+      torches.push({...center(bx,by-3),type:grade>2?'hearth':'hanging',stage});
+      const chest=variant?rng()<(grade===3?.45:.86):grade!==3;
+      if(chest) {
+        const chestGrade=variant?Math.min(5,Math.max(1,grade+Math.floor(rng()*3)-1)):grade;
+        const dy=variant?Math.floor(rng()*5)-2:0;
+        objects.push({...center(bx+side*2,by+dy),id:'chest'+i,type:'chest',name:chestGrade>=4?'Ironbound Chest':'Cache',stage,grade:chestGrade});
+      }
+    }
+    const side=hash(room.i+63)%2?1:-1;
+    const offsets=[
+      [room.rx-2,room.ry-1],[-room.rx+2,-room.ry+2],[-room.rx+2,room.ry-2]
+    ];
+    for (let index=0;index<offsets.length;index++) {
+      if (guardian&&index===2) continue;
+      const [dx,dy]=offsets[index];
+      const type=room.i===0 ? ['carpet','chair','fountain'][index] : placements[(room.i+level+room.stage*(index+1)+index+(variant?hash(i+index)%placements.length:0))%placements.length];
+      const position=center(room.mx+dx*side,room.my+dy);
+      if (FIXTURE[type].solid&&anchors.some(anchor=>distance(position,anchor)<98)) continue;
+      props.push({...position,id:props.length,type,angle:(index%2?PI/2:0),hp:FIXTURE[type].hp});
+    }
+    if (branch) {
+      const type=placements[(room.i+level+2)%placements.length];
+      props.push({x:branch.to.x+side*TILE,y:branch.to.y+2*TILE,id:props.length,type,angle:PI/2,hp:FIXTURE[type].hp});
+    }
+  }
+  objects.push(...structure.filter(obj=>obj.type==='door'||obj.type==='switch'));
+  return Object.assign(map,{objects,torches,props});
+}
+
+
+'use strict';
+
+function populateDungeon(map,density,variant=0) {
+  const {dungeon,level,progress,theme,layout,rooms,doors,gates,anchors,branches,props}=map;
+  const {guardianRooms,keykeepers,branchTiles,roomMix,salt}=layout;
+  const mini=theme.levels[level][5];
+  const hash=dungeonHash(variantSeed(salt,variant,0x65ca8923));
+  const enemies=[];
+  let roomIndex=0;
+  function addEnemy(index, x, y, rank, extra={}) {
+    const type = theme.roster[index % theme.roster.length];
+    const entry = ENEMY_TYPES[type];
+    const named = rank === 4 ? mini : rank === 5 ? theme.boss : theme.nouns[index % theme.roster.length];
+    const attacks = [...entry.attacks];
+    const additions = [index % 2 ? 'ward' : 'cleave', index % 2 ? 'cleave' : 'ward', 'bolt','charge','nova','volley','rain'];
+    for (const add of additions) {
+      if (attacks.length >= rank) break;
+      if (!attacks.includes(add)) attacks.push(add);
+    }
+    if (rank === 4) attacks.splice(0, attacks.length, 'cleave', dungeon % 2 ? 'pool' : 'ward', 'volley', dungeon > 2 ? 'charge' : 'nova');
+    if (rank === 5) attacks.splice(0, attacks.length, ...theme.bossAttacks);
+    const hp = rank === 5 ? (dungeon===4?18000:1250+dungeon*640) : rank === 4 ? 325 + progress * 24 : Math.round(entry.hp * (1 + progress * 0.057) * [0,1,1.7,2.45][rank]);
+    enemies.push({...center(x,y), id:enemies.length, hp, maxHp:hp, speed:entry.speed * (rank >= 4 ? 1.05 : 1),
+      name:named, shape:rank === 5 ? theme.shape : entry.shape, rank, attacks, eyes:entry.eyes,
+      armor:(entry.armor || 0) + (rank >= 4 ? 0.10 : 0),
+      damage:(rank >= 4 ? 24 + rank * 2 : entry.damage) * (1 + progress * 0.042), radius:[0,15,19,23,33,theme.shape === 'dragon' ? 53 : 41][rank],
+      room:roomIndex,species:type,...extra
+    });
+    return enemies.length - 1;
+  }
+  for(const room of rooms) {
+    const {i,mx:x,my:y}=room;
+    roomIndex=i;
+    if(guardianRooms.includes(i)) room.guardian=addEnemy(4,x,y+2,level===4&&i===15?5:4);
+    else if(Object.hasOwn(roomMix,i)) {
+      const mix=variant?1+hash(i+125)%4:roomMix[i];
+      const count = 4 + ((mix + hash(i + 7)) % 4);
+      const slots = [[-3,-2],[2,-2],[-2,1],[3,2],[0,3],[0,-3],[-4,2]];
+      for (let e = 0; e < count; e++) {
+        const [dx,dy] = slots[(e+(variant?hash(i+43)%slots.length:0))%slots.length];
+        const rank = e === 0 && mix >= 3 ? ((i + progress) % 4 === 0 ? 3 : 2) : 1;
+        addEnemy(mix+e+i, x+dx, y+dy, rank);
+      }
+    }
+    const branch=branches.find(entry=>entry.room===i);
+    if(branch?.grade>=3) {
+      const {x:bx,y:by}=branchTiles[i];
+      for(let n=0;n<branch.grade+2;n++) addEnemy(i+n+1+(variant?hash(i)%5:0),bx+n%3-1,by+Math.floor(n/3)-1,n===0?3:1);
+    }
+  }
+  const originalEnemies=enemies.length;
+  for(const room of rooms) {
+    roomIndex=room.i;
+    const keeper=keykeepers[room.i];
+    if(keeper) {
+      const door=doors.find(entry=>entry.room===roomIndex);
+      door.guard=addEnemy((roomIndex+1)%5,keeper.x,keeper.y,2,{key:keeper.key,reinforcement:true,watch:keeper.watch});
+    }
+    if (room.i && room.i!==14 && room.guardian===undefined && room.i!==5 && room.i!==10 && (progress<5 || room.i%3===1)) {
+      const {middle,radius}=room.approach;
+      if (!doors.some(d=>d.room===room.i)) {
+        const approach=Math.max(middle+radius,room.my-room.ry-3);
+        addEnemy(room.i+level,room.mx,approach,1,{reinforcement:true});
+        if (progress<2 && (room.i<5 || room.i%3===1)) addEnemy(room.i+level+1,room.mx+Math.min(radius,1),approach+1,1,{reinforcement:true});
+      }
+    }
+  }
+  const guardians = rooms.filter(room => room.guardian !== undefined).map(room => room.guardian);
+  for(const anchor of anchors) anchor.guardian=rooms.at(-1).guardian;
+  for (const gate of gates) gate.guardian = guardians[0];
+  const baseline=enemies.length;
+  if (density<1) {
+    const optional=enemies.filter(e=>e.rank<4&&!e.key).sort((a,b)=>hash(a.id+131)-hash(b.id+131));
+    for (const enemy of optional.slice(Math.round(optional.length*density))) enemy.disabled=true;
+  }
+  if (density>1) {
+    const packs=[];
+    for (const room of rooms) {
+      if ([0,5,10,14].includes(room.i)||room.guardian!==undefined) continue;
+      const slots=[];
+      for (let dy=-room.ry+1;dy<room.ry;dy++) for (let dx=-room.rx+1;dx<room.rx;dx++) {
+        const x=room.mx+dx,y=room.my+dy,spot=center(x,y);
+        if (enemies.some(e=>distance(e,spot)<60)||props.some(p=>FIXTURE[p.type].solid&&distance(p,spot)<48)||
+            doors.some(d=>spot.x>=d.x&&spot.x<d.x+d.w&&Math.abs(spot.y-d.y)<TILE*2)) continue;
+        slots.push({x,y,order:hash(x*409+y)});
+      }
+      slots.sort((a,b)=>a.order-b.order);
+      const spaced=[];
+      for (const p of slots) if (spaced.every(s=>Math.hypot(s.x-p.x,s.y-p.y)>1.1)) spaced.push(p);
+      if (spaced.length) packs.push({room:room.i,spaced,slots});
+    }
+    const goal=baseline+Math.round((density-1)*(baseline-guardians.length-doors.length));
+    for (let wave=0;enemies.length<goal&&packs.some(p=>p.spaced[wave]);wave++) {
+      for (const pack of packs) {
+        const slot=pack.spaced[wave];
+        if (!slot||enemies.length>=goal) continue;
+        roomIndex=pack.room;
+        addEnemy((pack.room+wave+level)%5,slot.x,slot.y,wave>2&&(pack.room+wave)%5===0?2:1,{densityExtra:true});
+      }
+    }
+    // Keep the v1.2 positions and IDs, then add closer formations beyond the old density range.
+    const offsets=[[.27,.25],[-.25,-.27],[.28,-.23],[-.27,.28]];
+    for (const [layer,[dx,dy]] of offsets.entries()) {
+      if (enemies.length>=goal) break;
+      for (let wave=0;enemies.length<goal&&packs.some(p=>p.slots[wave]);wave++) {
+        for (const pack of packs) {
+          const slot=pack.slots[wave];
+          if (!slot||enemies.length>=goal) continue;
+          const x=slot.x+dx,y=slot.y+dy,spot=center(x,y);
+          if (props.some(p=>FIXTURE[p.type].solid&&distance(p,spot)<FIXTURE[p.type].radius+17)) continue;
+          roomIndex=pack.room;
+          addEnemy((pack.room+wave+layer+level)%5,x,y,(wave+pack.room)%9===0?2:1,{densityExtra:true});
+        }
+      }
+    }
+  }
+  return Object.assign(map,{enemies,guardians,originalEnemies,density,baseline});
+}
+
+
+'use strict';
+
+function addDungeonDiscoveries(map,variant=0) {
+  const {rooms,objects,tiles,width,height,seed,progress}=map;
+  const random=seedRoll(variantSeed((seed^Math.imul(progress+57,0x3458c21))>>>0,variant,0x3c778311));
+  map.secrets=[];map.traps=[];
+  if(random()<.53) {
+    const room=rooms[[1,3,6,9][Math.floor(random()*4)]];
+    objects.push({...center(room.mx+room.rx-1,room.my+1),id:'chart',type:'chart',name:'Wall map',stage:room.stage});
+  }
+  const pick=4+Math.floor(random()*10);
+  for(let i=0;i<10;i++) {
+    const room=rooms[2+(i+pick)%12];
+    if(room.guardian!==undefined||[5,10].includes(room.i)) continue;
+    for(const side of (random()<.5?[-1,1]:[1,-1])) {
+      if(map.secrets.length) break;
+      for(const dy of [0,2,-2]) {
+        const y=room.my+dy, seam=room.mx+side*(room.rx+1);
+        const start=side>0?seam:seam-7,finish=side>0?seam+7:seam;
+        const edge=seam-side;
+        if(start<=1||finish+1>=width||y<5||y+4>=height) continue;
+        const clear=Array.from({length:7},(_,t)=>y+t-3).every(py=>{
+          for(let px=start-(side<0?1:0);px<=finish+(side>0?1:0);px++) if(map.floor(px,py)) return false;
+          return true;
+        });
+        if(!clear||!map.floor(edge,y)||!map.floor(edge,y+1)) continue;
+        for(let py=y-2;py<=y+2;py++) for(let px=start;px<=finish;px++) {
+          if(px===seam&&py!==y&&py!==y+1) continue;
+          tiles[py*width+px]=room.stage;
+        }
+        const at=center(seam,y+.5),door={...at,id:'secret0',type:'secret',name:'Secret seam',stage:room.stage,
+          x0:seam*TILE,y0:y*TILE,w:TILE,h:2*TILE,side,room:room.i};
+        const prize=center(seam+side*5,y);
+        map.secrets.push({...door,to:prize});
+        objects.push(door,{...prize,id:'secret-cache0',type:'chest',name:'Hidden cache',stage:room.stage,grade:5});
+        map.torches.push({...center(seam+side*6,y-1),type:'candle',stage:room.stage});
+        break;
+      }
+    }
+    if(map.secrets.length) break;
+  }
+  // Trap fights use a room perimeter separate from the route's gate and guardian network.
+  if(random()<.70) {
+    const eligible=rooms.filter(r=>[2,6,9,12,13].includes(r.i)&&r.guardian===undefined);
+    const room=eligible[Math.floor(random()*eligible.length)];
+    const rx=(room.rx-.25)*TILE,ry=(room.ry-.30)*TILE;
+    const closed={id:'trap0',room:room.i,x:room.x,y:room.y,rx,ry,
+      walls:[
+        {x:room.x-rx,y:room.y-ry,w:2*rx,h:15},
+        {x:room.x-rx,y:room.y+ry-15,w:2*rx,h:15},
+        {x:room.x-rx,y:room.y-ry,w:15,h:2*ry},
+        {x:room.x+rx-15,y:room.y-ry,w:15,h:2*ry}
+      ]};
+    closed.enemies=map.enemies.filter(e=>e.room===room.i&&e.rank<4&&!e.key&&!e.disabled&&insideTrap(closed,e,33)).map(e=>e.id);
+    if(closed.enemies.length) map.traps.push(closed);
+  }
+  const curses=Object.keys(AFFLICTIONS);
+  for(const enemy of map.enemies) if(!enemy.disabled&&enemy.rank>=2&&enemy.rank<5&&(enemy.id+progress*11)%7===0) {
+    enemy.affliction=curses[(enemy.id*7+progress)%curses.length];
+  }
+  addBranchEncounters(map,random);
+  return map;
+}
+
+function insideTrap(trap,point,margin=0) {
+  return Math.abs(point.x-trap.x)<trap.rx-margin&&Math.abs(point.y-trap.y)<trap.ry-margin;
+}
+
+function addBranchEncounters(map,rng) {
+  map.encounters=[];
+  for(const branch of map.branches) {
+    if(rng()>.57) continue;
+    const origin=branch.to;
+    const id='trial'+branch.room;
+    const kind=Object.keys(ENCOUNTER_TYPES)[Math.floor(rng()*4)];
+    const sign=branch.to.x>branch.from.x?1:-1;
+    const start={x:origin.x-2*TILE*sign,y:origin.y};
+    const end={x:origin.x+2*TILE*sign,y:origin.y};
+    if(!map.floor(Math.floor(start.x/TILE),Math.floor(start.y/TILE))||!map.floor(Math.floor(end.x/TILE),Math.floor(end.y/TILE))) continue;
+    const ids=map.enemies.filter(e=>e.room===branch.room&&!e.disabled&&!e.key&&Math.abs(e.x-origin.x)<180&&Math.abs(e.y-origin.y)<144)
+      .sort((a,b)=>b.rank-a.rank).slice(0,6).map(e=>e.id);
+    if((kind==='wards'||kind==='hunt')&&!ids.length) continue;
+    if(kind==='hunt'&&!ids.some(id=>map.enemies[id].rank>=2)) continue;
+    const trial={id,kind,room:branch.room,start,end,ids,stage:map.rooms[branch.room].stage};
+    map.encounters.push(trial);
+    map.objects.push({...start,id,type:'trial',name:ENCOUNTER_TYPES[kind][0],stage:trial.stage});
+    if(kind==='timed') map.objects.push({...end,id:id+'-cache',trial:id,type:'trial-cache',name:'Race cache',stage:trial.stage});
+    if(kind==='wards') {
+      trial.pillars=[];
+      for(const [i,dy] of [-1,1].entries()) {
+        const at={x:origin.x+TILE*sign,y:origin.y+dy*TILE};
+        const pill={...at,id:id+'-ward'+i,trial:id,type:'trial-ward',name:'Ward pillar',stage:trial.stage};
+        if(map.floor(Math.floor(at.x/TILE),Math.floor(at.y/TILE))) {trial.pillars.push(pill.id);map.objects.push(pill);}
+      }
+    }
+    if(kind==='wards'&&!trial.pillars.length) {map.encounters.pop();map.objects.pop();continue;}
+    if(map.encounters.length>=3) break;
+  }
+}
+
+
+'use strict';
+
+// Each stage consumes a snapshot of the previous one. Only the game build uses the
+// in-place implementation, since it does not need to retain the intermediate layers.
+const DungeonGenerator=(()=>{
+  function copyMap(previous) {
+    const {floor,...data}=previous;
+    const copy=structuredClone(data);
+    const {tiles,width,height}=copy;
+    copy.floor=(x,y)=>x>=0&&y>=0&&x<width&&y<height?tiles[y*width+x]:0;
+    return copy;
+  }
+
+  return Object.freeze({
+    layout:generateDungeonLayout,
+    furnishings:(map,variant=0)=>furnishDungeon(copyMap(map),variant),
+    population:(map,density=DEFAULT_MONSTER_DENSITY,variant=0)=>populateDungeon(copyMap(map),density,variant),
+    discoveries:(map,variant=0)=>addDungeonDiscoveries(copyMap(map),variant),
+    build({dungeon,level,seed=0,density=DEFAULT_MONSTER_DENSITY}) {
+      const map=generateDungeonLayout({dungeon,level,seed});
+      furnishDungeon(map);
+      populateDungeon(map,density);
+      addDungeonDiscoveries(map);
+      delete map.layout;
+      return map;
+    }
+  });
+})();
+</script>
+  <script>'use strict';
+
+const $=id=>document.getElementById(id);
+const stageNames=['Layout','Furnishings','Monsters','Discoveries'];
+const generators=[
+  null,
+  (map,variant)=>DungeonGenerator.furnishings(map,variant),
+  (map,variant)=>DungeonGenerator.population(map,readDensity(),variant),
+  (map,variant)=>DungeonGenerator.discoveries(map,variant)
+];
+const stageSummaries=[
+  map=>map.rooms.length+' rooms · '+map.branches.length+' branches',
+  map=>map.objects.filter(o=>o.type==='chest').length+' chests · '+map.props.length+' props',
+  map=>map.enemies.filter(e=>!e.disabled).length+' monsters · '+map.density+'× density',
+  map=>map.secrets.length+' secrets · '+map.traps.length+' traps · '+map.encounters.length+' encounters'
+];
+const palettes={
+  route:'#667a80',start:'#99e2b7',end:'#f5cc80',checkpoint:'#87d6e0',door:'#dbaa78',gate:'#dba9f2',switch:'#f0a6e0',
+  gem:'#76dbff',guardian:'#ff947e',key:'#ffe2a0',shop:'#c8b0ef',chest:'#f2c581',torch:'#d3a76f',prop:'#86a3a8',
+  enemy:'#e68176',elite:'#ffaf9b',chart:'#e4cfaf',secret:'#8fd3a7',trap:'#e296cc',trial:'#c6acff'
+};
+const snapshots=[];
+const canvas=$('map'),ctx=canvas.getContext('2d');
+const camera={scale:1,x:0,y:0,width:0,height:0,rotated:matchMedia("(min-width: 691px)").matches,fit:true};
+let active=0,marked=null,markers=[],pointer=null;
+let staticMap=null;
+
+function options(select,labels) {
+  select.replaceChildren(...labels.map((label,index)=>new Option(label,index)));
+}
+function refreshFloorOptions() {
+  const index=+$('level').value;
+  options($('level'),DUNGEONS[+$('dungeon').value].levels.map(([name],level)=>(level+1)+' · '+name));
+  $('level').value=index;
+}
+function readDensity() {
+  return Number($('density').value);
+}
+function rebuildLayout(variant=0,base=snapshots[0]?.base) {
+  const requested=$('seed').valueAsNumber;
+  const seed=Number.isFinite(requested)?clamp(Math.trunc(requested),0,4294967295):0;
+  if(!variant) base={dungeon:+$('dungeon').value,level:+$('level').value,seed};
+  $('dungeon').value=base.dungeon;
+  refreshFloorOptions();
+  $('level').value=base.level;
+  $('seed').value=base.seed;
+  const map=DungeonGenerator.layout(base,variant);
+  snapshots.splice(0,snapshots.length,{map,variant,base});
+  showStage(0,true);
+  $('notice').textContent='Layout generated. Seed '+map.seed+'.';
+}
+function generateStage(index) {
+  if(index===0) {rebuildLayout(snapshots[0].variant+1);return;}
+  if(!snapshots[index-1]) return;
+  const variant=snapshots[index]?snapshots[index].variant+1:0;
+  const map=generators[index](snapshots[index-1].map,variant);
+  snapshots.splice(index,snapshots.length-index,{map,variant});
+  showStage(index);
+  $('notice').textContent=stageNames[index]+' generated. '+stageSummaries[index](map)+'.';
+}
+function showStage(index,fit=false) {
+  active=index;marked=null;
+  const {map,variant}=snapshots[index];
+  $('floorName').textContent=map.name;
+  $('floorMeta').textContent=stageNames[index]+' · '+map.width+' × '+map.height+' tiles · Seed '+map.seed+
+    (variant?' · Variant '+variant:'');
+  for(const [i,row] of Array.from($('stages').children).entries()) {
+    const [view,run]=row.children, snapshot=snapshots[i];
+    view.disabled=!snapshot;
+    view.setAttribute('aria-pressed',i===index);
+    view.querySelector('small').textContent=snapshot?stageSummaries[i](snapshot.map)+(snapshot.variant?' · V'+snapshot.variant:''):'Waiting for '+stageNames[i-1].toLowerCase();
+    run.disabled=i>0&&!snapshots[i-1];
+    run.textContent=snapshot?'Reroll':'Generate';
+    run.setAttribute('aria-label',run.textContent+' '+stageNames[i].toLowerCase());
+  }
+  staticMap=buildFloorImage(map);
+  markers=mapMarkers(map);
+  renderLegend(map);
+  inspect(null);
+  if(fit) fitMap();
+  else paint();
+}
+function buildFloorImage(map) {
+  const bitmap=document.createElement('canvas');
+  bitmap.width=map.width;bitmap.height=map.height;
+  const g=bitmap.getContext('2d');
+  const palette=['#12161d','#566773','#607260','#6f6355'];
+  for(let y=0;y<map.height;y++) {
+    let x=0;
+    while(x<map.width) {
+      const style=map.floor(x,y);
+      const start=x++;
+      while(x<map.width&&map.floor(x,y)===style) x++;
+      if(style) {g.fillStyle=palette[style];g.fillRect(start,y,x-start,1);}
+    }
+  }
+  return bitmap;
+}
+function mapMarkers(map) {
+  const items=[];
+  const add=(entry,group,label,detail,shape='circle',size=4)=>items.push({
+    x:entry.x/TILE,y:entry.y/TILE,group,label,detail,shape,size
+  });
+  for(const room of map.rooms) add(room,'route','Room '+(room.i+1),map.stages[room.stage-1]+' · '+(2*room.rx+1)+' × '+(2*room.ry+1)+' tiles','room',2);
+  for(const branch of map.branches) add(branch.to,'route','Branch off room '+(branch.room+1),'Branch grade '+branch.grade,'diamond',3);
+  for(const gem of map.gems) add(gem,'gem','Exit gem','Required for the level exit','diamond');
+  for(const gate of map.gates) add({x:gate.x+gate.w/2,y:gate.y+gate.h/2},'gate','Guardian gate','Opens when the earlier guardian is defeated','gate');
+  for(const [room,keeper] of Object.entries(map.layout.keykeepers)) {
+    if(!map.enemies) add(center(keeper.x,keeper.y),'key','Keykeeper position','Required for the door to room '+(+room+1),'diamond',3);
+  }
+  for(const index of map.layout.guardianRooms) {
+    const {mx,my}=map.rooms[index];
+    if(!map.enemies) add(center(mx,my+2),'guardian','Guardian position','Required fight in room '+(index+1),'square',4);
+  }
+  for(const obj of map.objects) {
+    switch(obj.type) {
+      case 'checkpoint': add(obj,obj.id==='camp0'?'start':'checkpoint',obj.id==='camp0'?'Start · Waystone':obj.name,obj.id==='camp0'?'Party entrance':'Checkpoint in room '+(obj.i+1),'square',5);break;
+      case 'exit': add(obj,'end','Exit',obj.name,'square',5);break;
+      case 'back': add(obj,'start',obj.name,'Return passage','diamond',3);break;
+      case 'door': add(obj,obj.name==='Rune gate'?'gate':'door',obj.name,obj.name==='Rune gate'?'Find the matching switch':obj.key,'gate');break;
+      case 'switch': add(obj,'switch',obj.name,'Opens '+obj.door,'diamond');break;
+      case 'shop': add(obj,'shop',obj.name,'Shop','square');break;
+      case 'chest': add(obj,'chest',obj.name,'Treasure grade '+obj.grade,'square');break;
+      case 'chart': add(obj,'chart',obj.name,'Reveals the floor map','square');break;
+      case 'secret': add(obj,'secret',obj.name,'Enter the hidden chamber here','diamond');break;
+      case 'trial': add(obj,'trial',obj.name,'Optional side encounter','diamond');break;
+      case 'trial-ward':
+      case 'trial-cache': add(obj,'trial',obj.name,'Part of '+obj.trial,'square',3);break;
+    }
+  }
+  for(const torch of map.torches||[]) add(torch,'torch',torch.type,'Light fixture','circle',2);
+  for(const prop of map.props||[]) add(prop,'prop',prop.type,FIXTURE[prop.type].solid?'Solid fixture':'Decoration','square',2);
+  for(const enemy of map.enemies||[]) {
+    if(enemy.disabled) continue;
+    const group=enemy.key?'key':enemy.rank>=4?'guardian':enemy.rank>=2?'elite':'enemy';
+    add(enemy,group,enemy.name,'ID '+enemy.id+' · Rank '+enemy.rank+
+      (enemy.key?' · '+enemy.key:'')+(enemy.affliction?' · '+AFFLICTIONS[enemy.affliction].label:''),enemy.key?'diamond':enemy.rank>=4?'square':'circle',enemy.rank===1?1.5:4);
+  }
+  for(const trap of map.traps||[]) add(trap,'trap','Trap room','Room '+(trap.room+1)+' · '+trap.enemies.length+' enemies','trap',5);
+  return items.sort((a,b)=>a.size-b.size);
+}
+function renderLegend(map) {
+  const groups=[
+    ['start','Entrance'],['end','Exit'],['checkpoint','Checkpoint'],['route','Rooms & branches'],['door','Iron door'],['gate','Gate'],
+    ['switch','Switch'],['gem','Gem'],['guardian',map.enemies?'Guardian':'Guardian site'],['key',map.enemies?'Keykeeper':'Keykeeper site'],
+    ['chest','Chest'],['shop','Shop'],['torch','Light'],['prop','Prop'],['enemy','Monster'],['elite','Elite'],['chart','Wall map'],
+    ['secret','Hidden room'],['trap','Trap room'],['trial','Side encounter']
+  ];
+  $('legend').replaceChildren(...groups.filter(([id])=>markers.some(mark=>mark.group===id)).map(([id,label])=>{
+    const span=document.createElement('span'),swatch=document.createElement('i');
+    swatch.style.setProperty('--marker',palettes[id]);
+    span.append(swatch,label);
+    return span;
+  }));
+}
+function mapBounds() {
+  return camera.rotated?[staticMap.height,staticMap.width]:[staticMap.width,staticMap.height];
+}
+function point(x,y) {
+  return camera.rotated?[camera.x+y*camera.scale,camera.y+(staticMap.width-x)*camera.scale]:
+    [camera.x+x*camera.scale,camera.y+y*camera.scale];
+}
+function fitMap() {
+  if(!staticMap) return;
+  const [w,h]=mapBounds();
+  camera.fit=true;
+  camera.scale=Math.max(.1,Math.min((camera.width-24)/w,(camera.height-24)/h));
+  camera.x=(camera.width-w*camera.scale)/2;camera.y=(camera.height-h*camera.scale)/2;
+  paint();
+}
+function paint() {
+  if(!staticMap||!camera.width) return;
+  ctx.clearRect(0,0,camera.width,camera.height);
+  ctx.save();
+  ctx.translate(camera.x,camera.y);
+  ctx.scale(camera.scale,camera.scale);
+  if(camera.rotated) {ctx.translate(0,staticMap.width);ctx.rotate(-Math.PI/2);}
+  ctx.imageSmoothingEnabled=false;
+  ctx.drawImage(staticMap,0,0);
+  ctx.restore();
+  const {map}=snapshots[active];
+  for(const trap of map.traps||[]) {
+    ctx.fillStyle='#ed92c638';
+    for(const edge of trap.walls) {
+      const a=point(edge.x/TILE,edge.y/TILE),b=point((edge.x+edge.w)/TILE,(edge.y+edge.h)/TILE);
+      ctx.fillRect(Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(1,Math.abs(a[0]-b[0])),Math.max(1,Math.abs(a[1]-b[1])));
+    }
+  }
+  for(const item of markers) drawMarker(item);
+}
+function drawMarker(item) {
+  const [x,y]=point(item.x,item.y),size=item.size;
+  if(x<-20||x>camera.width+20||y<-20||y>camera.height+20) return;
+  ctx.fillStyle=palettes[item.group];ctx.strokeStyle=ctx.fillStyle;
+  if(item.shape==='square') ctx.fillRect(x-size,y-size,2*size,2*size);
+  else if(item.shape==='circle'||item.shape==='room') {
+    ctx.beginPath();ctx.arc(x,y,size,0,2*Math.PI);ctx.fill();
+    if(item.shape==='room'&&camera.scale>2.1) {
+      ctx.font='10px ui-monospace,monospace';ctx.fillStyle='#f0e4d0';ctx.fillText(item.label.slice(5),x+5,y-4);
+    }
+  } else if(item.shape==='gate') {
+    const length=widthForGate(item),w=camera.rotated?3:length,h=camera.rotated?length:3;
+    ctx.fillRect(x-w/2,y-h/2,w,h);
+  } else {
+    ctx.beginPath();ctx.moveTo(x,y-size);ctx.lineTo(x+size,y);ctx.lineTo(x,y+size);ctx.lineTo(x-size,y);ctx.closePath();
+    if(item.shape==='trap') ctx.stroke();else ctx.fill();
+  }
+  if(item===marked) {
+    ctx.strokeStyle='#fff5df';ctx.lineWidth=1.5;
+    ctx.beginPath();ctx.arc(x,y,size+5,0,2*Math.PI);ctx.stroke();
+  }
+}
+function widthForGate(item) {
+  const map=snapshots[active].map;
+  const gate=[...map.doors,...map.gates].find(entry=>Math.abs((entry.x+entry.w/2)/TILE-item.x)<.01&&
+    Math.abs((entry.y+entry.h/2)/TILE-item.y)<.01);
+  return Math.max(7,(gate?.w||3*TILE)/TILE*camera.scale);
+}
+function inspect(item) {
+  marked=item;
+  $('featureName').textContent=item?.label||'Inspect the map';
+  $('featureDetail').textContent=item?item.detail+' · Tile '+Math.floor(item.x)+', '+Math.floor(item.y):'Tap a room or marker to see its details.';
+}
+function zoom(factor,x=camera.width/2,y=camera.height/2) {
+  const next=clamp(camera.scale*factor,.25,26),change=next/camera.scale;
+  camera.x=x-(x-camera.x)*change;camera.y=y-(y-camera.y)*change;camera.scale=next;camera.fit=false;
+  paint();
+}
+function position(event) {
+  const rect=canvas.getBoundingClientRect();
+  return [event.clientX-rect.left,event.clientY-rect.top];
+}
+canvas.addEventListener('pointerdown',event=>{
+  if(event.button!==0||pointer) return;
+  const [x,y]=position(event);
+  pointer={id:event.pointerId,x,y,fromX:x,fromY:y,moved:false};
+  canvas.setPointerCapture(event.pointerId);
+});
+canvas.addEventListener('pointermove',event=>{
+  if(pointer?.id!==event.pointerId) return;
+  const [x,y]=position(event);
+  pointer.moved ||= Math.hypot(x-pointer.fromX,y-pointer.fromY)>4;
+  if(pointer.moved) {
+    camera.x+=x-pointer.x;camera.y+=y-pointer.y;camera.fit=false;
+    canvas.classList.add('dragging');paint();
+  }
+  pointer.x=x;pointer.y=y;
+});
+canvas.addEventListener('pointerup',event=>{
+  if(pointer?.id!==event.pointerId) return;
+  if(!pointer.moved) {
+    const [x,y]=position(event);
+    let match=null,distance=14;
+    for(const item of markers) {
+      const [px,py]=point(item.x,item.y),d=Math.hypot(px-x,py-y);
+      if(d<=distance) {match=item;distance=d;}
+    }
+    inspect(match);paint();
+  }
+  pointer=null;canvas.classList.remove('dragging');
+});
+canvas.addEventListener('pointercancel',()=>{pointer=null;canvas.classList.remove('dragging');});
+canvas.addEventListener('wheel',event=>{
+  event.preventDefault();zoom(Math.exp(-event.deltaY*.002),...position(event));
+},{passive:false});
+canvas.addEventListener('keydown',event=>{
+  const shifts={ArrowUp:[0,36],ArrowDown:[0,-36],ArrowLeft:[36,0],ArrowRight:[-36,0]};
+  const shift=shifts[event.key];
+  if(!shift) return;
+  event.preventDefault();camera.x+=shift[0];camera.y+=shift[1];camera.fit=false;paint();
+});
+const resize=new ResizeObserver(()=>{
+  const {width,height}=canvas.getBoundingClientRect(), pixelRatio=Math.min(2,devicePixelRatio||1);
+  camera.width=width;camera.height=height;
+  canvas.width=Math.round(width*pixelRatio);canvas.height=Math.round(height*pixelRatio);
+  ctx.setTransform(pixelRatio,0,0,pixelRatio,0,0);
+  if(camera.fit) fitMap();else paint();
+});
+resize.observe($('mapWrap'));
+$('plus').onclick=()=>zoom(1.4);
+$('minus').onclick=()=>zoom(1/1.4);
+$('fit').onclick=fitMap;
+$('rotate').setAttribute('aria-pressed',camera.rotated);
+$('rotate').onclick=()=>{
+  camera.rotated=!camera.rotated;
+  $('rotate').setAttribute('aria-pressed',camera.rotated);
+  fitMap();
+};
+$('dungeon').onchange=refreshFloorOptions;
+$('newLayout').onclick=()=>rebuildLayout();
+$('shuffle').onclick=()=>{
+  $('seed').value=crypto.getRandomValues(new Uint32Array(1))[0]||1;
+  rebuildLayout();
+};
+$('density').oninput=()=>{$('densityValue').textContent=readDensity()+'×';};
+for(const [index,name] of stageNames.entries()) {
+  const row=document.createElement('li'),view=document.createElement('button'),run=document.createElement('button');
+  view.className='stage-view';
+  view.innerHTML='<i aria-hidden="true"></i><span>'+name+'<small></small></span>';
+  view.onclick=()=>showStage(index);run.onclick=()=>generateStage(index);
+  row.append(view,run);$('stages').append(row);
+}
+$('density').value=DEFAULT_MONSTER_DENSITY;
+$('densityValue').textContent=DEFAULT_MONSTER_DENSITY+'×';
+options($('dungeon'),DUNGEONS.map(theme=>theme.name));
+refreshFloorOptions();
+rebuildLayout();
+</script>
+</body>
+</html>

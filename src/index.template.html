@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1117">
+<meta name="description" content="Drag’nDelve is a four-hero, torchlit dungeon crawl. Explore 25 handcrafted levels solo or with friends.">
+<title>Drag’nDelve</title>
+<style>/* GAME_STYLE */</style>
+</head>
+<body>
+<main id="app">
+  <section id="home" class="home" aria-label="Drag’nDelve main menu">
+    <div class="cover" aria-hidden="true"></div>
+    <div class="home-panel">
+      <div class="title-block">
+        <div class="brand-mark" aria-hidden="true"><span></span><b>✦</b><span></span></div>
+        <h1>Drag’nDelve</h1>
+        <p>Four heroes. Five dungeons. One way down.</p>
+      </div>
+      <div class="home-actions">
+        <button class="primary" data-open="new">New expedition <span aria-hidden="true">↗</span></button>
+        <button data-action="continue" id="resume">Continue <span id="resumeDetail"></span></button>
+        <div class="two-buttons">
+          <button data-action="multiplayer">Co-op</button><button data-action="world">Overworld</button>
+        </div>
+      </div>
+      <div class="meta-actions">
+        <button data-open="help">Controls</button>
+        <button data-open="settings">Settings</button>
+        <button data-action="fullscreen">Full screen</button>
+        <span class="build-number" aria-label="Version 0.1.6">v0.1.6</span>
+      </div>
+    </div>
+    <p class="cover-caption">The Broken Keep</p>
+  </section>
+
+  <section id="arena" aria-label="Dungeon exploration" hidden>
+    <canvas id="dungeon" aria-label="Dungeon and characters" tabindex="-1"></canvas>
+    <div id="zone-guide-left" class="zone-guide" aria-hidden="true" hidden></div>
+    <div id="zone-guide-right" class="zone-guide" aria-hidden="true" hidden></div>
+    <div id="arenaHud" class="arena-hud">
+      <header class="ingame-top">
+        <div class="hud-right">
+          <div id="hudTools" class="hud-tools">
+            <button id="mapToggle" data-action="map" aria-label="Show mini-map" title="Map (M)">◇</button>
+            <button data-open="inventory" aria-label="Inventory" title="Inventory (I)">♜</button>
+            <button data-open="pause" aria-label="Game menu" title="Game menu (Esc)">☰</button>
+          </div>
+          <p id="hudWallet" class="wallet"><span id="goldHud"></span> <span id="xpHud"></span><span id="gemHud"></span></p>
+        </div>
+      </header>
+      <div id="partyHud" class="party-hud" aria-label="Party health"></div>
+      <aside id="miniMap" class="mini-map" aria-label="Mini-map" hidden>
+        <div class="location">
+          <p id="dungeonName"></p>
+          <h1 id="levelName"></h1>
+          <p id="stageName"></p>
+        </div>
+        <canvas id="miniCanvas" aria-label="Nearby rooms and branches"></canvas>
+      </aside>
+      <div class="combat-hud">
+        <div id="chainHud" class="chain" hidden>
+          <div><span id="chainText"></span><span id="chainTime"></span></div>
+          <i id="chainBar"></i>
+        </div>
+        <div id="bossHud" class="boss-hud" hidden>
+          <div><span id="bossName"></span><span id="bossAction"></span></div>
+          <i id="bossHp"></i>
+        </div>
+      </div>
+      <output id="toast" class="toast" aria-live="polite"></output>
+      <div id="heroPick" class="hero-pick" aria-label="Choose a hero" hidden>
+        <span data-direction="0" style="--hero:#ef6555">↑ Warrior</span><span data-direction="1" style="--hero:#83cb73">→ Ranger</span>
+        <span data-direction="2" style="--hero:#69a9ff">↓ Wizard</span><span data-direction="3" style="--hero:#f2cb62">← Priest</span>
+      </div>
+      <div class="bottom-hud">
+        <button id="objectHint" class="object-hint" data-action="interact" hidden></button>
+        <output id="aimHint" class="aim-hint" hidden></output>
+        <output id="partyCues" class="party-cues" hidden></output>
+        <output id="statusHud" class="status-hud" hidden></output>
+        <div id="actionRows" class="action-rows">
+          <div id="itemMoves" class="item-moves" aria-label="Equipment actions"></div>
+          <div id="skillsHud" class="skills-hud" aria-label="Primary actions"></div>
+        </div>
+      </div>
+    </div>
+    <div id="veil" class="veil" aria-live="polite" hidden>
+      <p id="veilTop"></p><strong id="veilText"></strong>
+    </div>
+  </section>
+
+  <section id="worldScreen" class="world-screen" aria-label="Overworld" hidden>
+    <header class="world-header">
+      <div><p class="overline">Drag’nDelve</p><h1 id="worldTitle">Overworld</h1></div>
+      <div class="meta-actions"><button data-action="fullscreen">Full screen</button><button id="worldBack" data-action="world-back">Back</button></div>
+    </header>
+    <div class="world-map" id="worldMap" aria-label="Route between the five dungeons">
+      <svg id="worldTrails" aria-hidden="true" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg>
+      <div id="mapMarkers"></div>
+      <div id="worldHelmet" class="world-helmet" aria-hidden="true"><span></span></div>
+    </div>
+    <div class="world-footer">
+      <div id="worldDetail"></div>
+      <div class="world-actions">
+        <button id="worldRematch" data-action="world-rematch" hidden>Boss rematch</button>
+        <button class="primary" id="worldEnter" data-action="world-enter">Enter dungeon <span aria-hidden="true">↗</span></button>
+      </div>
+    </div>
+  </section>
+
+  <div id="damageFlash" class="damage-flash" aria-hidden="true"></div>
+  <div id="overlay" class="overlay" hidden>
+    <section id="panel" class="panel" role="dialog" aria-modal="true" aria-labelledby="panelTitle">
+      <header class="panel-head"><h2 id="panelTitle"></h2><button data-action="dismiss" aria-label="Close">×</button></header>
+      <div id="panelBody" class="panel-body"></div>
+    </section>
+  </div>
+  <section id="zoneEditor" class="zone-editor" role="dialog" aria-modal="true" aria-label="Touch zone layout" hidden>
+    <div class="zone-canvas" aria-hidden="true"></div>
+    <div class="zone-toolbar">
+      <div class="zone-heading"><strong>Touch zones</strong><span id="zoneOrientation"></span></div>
+      <p>Move a box, resize with its grips, or drag in empty space on either side to draw a new zone.</p>
+      <div class="zone-buttons"><button data-action="zones-reset">Reset this orientation</button><button data-action="zones-cancel">Cancel</button><button class="primary" data-action="zones-save">Save</button></div>
+    </div>
+    <div id="edit-zone-left" class="zone-box" data-zone-side="left" tabindex="0">
+      <span></span><i class="zone-grip top-grip" data-grip="trim"></i><i class="zone-grip bottom-grip" data-grip="grow"></i>
+    </div>
+    <div id="edit-zone-right" class="zone-box" data-zone-side="right" tabindex="0">
+      <span></span><i class="zone-grip top-grip" data-grip="trim"></i><i class="zone-grip bottom-grip" data-grip="grow"></i>
+    </div>
+  </section>
+  <div id="playlinkMount"></div>
+  <output id="banner" class="banner" role="status" hidden></output>
+</main>
+<script>/* PLAYLINK_SOURCE */</script>
+<script>/* GAME_SOURCE */</script>
+</body>
+</html>
