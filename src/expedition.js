@@ -12,13 +12,13 @@ const GEAR = {
   shield:['Kite shield','offhand','Guard',[0,3],0,0,0,.16,-.015,'ward','#8fb9c2'],
   book:['Spellbook','offhand','Area',[2],6,22,.035,.022,0,'nova','#9787eb'],
   wand:['Yew wand','offhand','Line',[2,1],7,32,.06,0,0,'salvo','#b6acf0'],
-  symbol:['Sun symbol','offhand','Ward',[3],2,13,.025,.055,0,'mend','#efcd75'],
+  symbol:['Sun symbol','offhand','Ward',[3],2,13,.025,.055,0,'cleanse','#efcd75'],
   chain:['Chain armour','armor','Guard',[0,3],0,0,0,.20,-.018,null,'#adbebf'],
   brigand:['Brigandine','armor','Guard',[0,1],2,0,0,.16,.01,null,'#b17b59'],
   robe:['Runewoven robe','armor','Ward',[2,3],3,9,.025,.12,.01,'renew','#9b93dc'],
   helm:['Iron helm','head','Guard',[0],0,0,0,.105,0,null,'#a0afc6'],
   hood:['Wayfarer hood','head','Ward',[1,2],1,6,.025,.075,.013,null,'#7cc294'],
-  crown:['Sun circlet','head','Ward',[3,2],1,8,.018,.085,0,null,'#ecca7b'],
+  crown:['Sun circlet','head','Ward',[3,2],1,8,.018,.085,0,'mend','#ecca7b'],
   boots:['Trail boots','feet','Step',[1,2],0,0,.018,.047,.062,'dash','#be986a'],
   greaves:['Iron greaves','feet','Guard',[0,3],0,0,0,.085,.023,null,'#a6acba']
 };
@@ -36,41 +36,9 @@ const ITEM_MOVES={
   nova:['Runic Burst',9,'An expanding blast around the bearer.'],
   ward:['Bulwark',11,'Protect yourself and nearby allies.'],
   mend:['Mend',12,'Restore health to nearby allies.'],
-  renew:['Renewal',14,'Restore health and boost regeneration for six seconds.']
+  renew:['Renewal',14,'Restore health and boost regeneration for six seconds.'],
+  cleanse:['Cleansing Light',12,'Remove curses from yourself and nearby allies.']
 };
-
-function seedRoll(seed) {
-  let state=seed>>>0;
-  return ()=>{
-    state=(state+0x6d2b79f5)>>>0;
-    let n=Math.imul(state^(state>>>15),state|1);
-    n^=n+Math.imul(n^(n>>>7),n|61);
-    return ((n^(n>>>14))>>>0)/4294967296;
-  };
-}
-function floorPlan(seed) {
-  const roll=seedRoll(seed), pick=n=>Math.floor(roll()*n);
-  const square=roll()<0.045, columns=square?302:62+pick(12);
-  const route=[Math.round(columns/2)], rows=[13];
-  let current=route[0];
-  for(let i=1;i<16;i++) {
-    current=clamp(current+[-15,-10,-5,0,5,10,15][pick(7)]*(square?7:1),20,columns-20);
-    route.push(current);
-    rows.push(rows.at(-1)+(square?19:(roll()<.65?19+pick(4):23+pick(2))));
-  }
-  const branchSites=[1,2,3,4,6,7,9,11,12,13];
-  for(let i=branchSites.length-1;i>0;i--) {
-    const n=pick(i+1);
-    [branchSites[i],branchSites[n]]=[branchSites[n],branchSites[i]];
-  }
-  const branches=Array(15).fill(0);
-  for (const i of branchSites.slice(0,3+pick(3))) branches[i-1]=1+pick(4);
-  const chance=roll(), count=chance<0.16?1:chance<0.76?2:3;
-  const options=[['key'],['gate'],['gem'],['key','gate'],['key','gem'],['gate','gem'],['key','gate','gem']];
-  const objectives=options.filter(set=>set.length===count)[pick(count===3?1:3)];
-  return {route,rows,branches,encounters:Array.from({length:15},()=>1+pick(4)),columns,
-    objectives,gems:objectives.includes('gem')?3+pick(8):0};
-}
 
 const GEAR_FILTERS={
   weapon:['Weapons','sword'], offhand:['Off-hand gear','shield'], armor:['Armour','chain'],
@@ -112,13 +80,13 @@ function gearName(item) {
 }
 function gearMetrics(item,hero) {
   const entry=GEAR[item?.type];
-  if (!entry||item.tier<1) return {damage:0,range:0,rate:0,armor:0,speed:0};
+  if (!entry||item.tier<1) return {damage:0,range:0,rate:0,armor:0,speed:0,resist:0};
   const quality=(.60+item.tier*.105+(item.enhance||0)*.10)*(entry[3].includes(hero)?1.16:1);
-  return {damage:entry[4]*quality,range:entry[5]*quality,rate:entry[6]*quality,armor:entry[7]*quality,speed:entry[8]*quality};
+  return {damage:entry[4]*quality,range:entry[5]*quality,rate:entry[6]*quality,armor:entry[7]*quality,speed:entry[8]*quality,resist:({shield:.07,robe:.12,crown:.16,symbol:.11,book:.055}[item.type]||0)*quality};
 }
 function kitMetrics(inventory,hero) {
   const kit=inventory.equipped[hero], byId=new Map(inventory.items.map(item=>[item.id,item]));
-  const result={damage:0,range:0,rate:0,armor:0,speed:0,runes:[],moves:[],icons:{}};
+  const result={damage:0,range:0,rate:0,armor:0,speed:0,resist:0,runes:[],moves:[],icons:{}};
   for (const [slot,id] of Object.entries(kit)) {
     const item=byId.get(id);
     if(!item||!GEAR[item.type]) continue;
@@ -176,7 +144,7 @@ function inventoryPage(inventory,query) {
   const filters=Array.isArray(query.filters)?query.filters.slice(0,7).filter(k=>Object.hasOwn(GEAR_FILTERS,k)):Object.keys(GEAR_FILTERS);
   const search=typeof query.search==='string'?query.search.slice(0,75).toLowerCase().trim():'';
   const sort=query.sort;
-  const items=inventory.items.filter(item=>filters.includes(gearGroup(item))&&(!search||gearName(item).toLowerCase().includes(search)));
+  const items=inventory.items.filter(item=>(!query.favorites||item.favorite)&&filters.includes(gearGroup(item))&&(!search||gearName(item).toLowerCase().includes(search)));
   if(sort==='tier') items.sort((a,b)=>b.tier-a.tier||b.id-a.id);
   else if(sort==='name') items.sort((a,b)=>gearName(a).localeCompare(gearName(b))||b.tier-a.tier);
   else if(sort==='affinity') items.sort((a,b)=>Number(!!GEAR[b.type]?.[3].includes(hero))-Number(!!GEAR[a.type]?.[3].includes(hero))||b.tier-a.tier);

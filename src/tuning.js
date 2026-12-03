@@ -3,7 +3,7 @@
 const QUICK_TUNING = ['enemy.count','enemy.health','enemy.damage'];
 const TUNING_GROUPS = [
   ['Encounters',[
-    ['enemy.count','Monster count',10,0.60,2,0.05,'×'],
+    ['enemy.count','Monster count',DEFAULT_MONSTER_DENSITY,0.60,2,0.05,'×'],
     ['enemy.health','Monster health',2.5,0.40,3,0.05,'×'],
     ['enemy.damage','Monster damage',2.5,0.40,3,0.05,'×'],
     ['enemy.speed','Monster movement',1,0.4,2,0.05,'×'],

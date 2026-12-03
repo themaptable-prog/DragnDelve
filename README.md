@@ -1,4 +1,4 @@
-# Drag’nDelve v1.5
+# Drag’nDelve v0.1.6
 
 A four-hero, torchlit dungeon crawl. Play with three CPU companions or bring up to three friends. The campaign runs through five dungeons and 25 seeded levels, with three named stages per level. Defeat Veyr, the Gold-Eater, and claim the hoard to finish the expedition.
 
@@ -25,11 +25,11 @@ Double-tap a CPU character and hold the second tap to drag them. Release inside 
 
 Plant both thumbs briefly, then swipe up to rally followers or down to have them hold their ground. Followers can hold while you go elsewhere or switch to a different hero. Tap both to see party status. Double-tap both to cycle the mini-map and full map. The map shows branches off explored rooms and carries the dungeon, level, and stage names. Optional skill shortcuts and corner hints are in Settings.
 
-On a keyboard, move with **WASD** or the **arrow keys**, aim with the pointer, and use **1–3** for skills. Hold the key to sustain a channel. A mouse click aims the frequent attack. **E** interacts, **Q** cycles available CPU heroes, **R** rallies, **M** cycles map views, **F** requests full screen, and **Esc** opens or closes the menu.
+On a keyboard, move with **WASD** or the **arrow keys**, aim with the pointer, and use **1–3** for skills. Hold the key to sustain a channel. A mouse click aims the frequent attack. **E** interacts, **Q** cycles available CPU heroes, **R** rallies, **M** cycles map views, **P** sends a rally ping in co-op, **F** requests full screen, and **Esc** opens or closes the menu.
 
 ## HUD and gesture settings
 
-Use **Settings → HUD background opacity** to make HUD panels transparent while keeping their labels and icons. **HUD content opacity** fades the labels and icons as well. Open **Move HUD elements** to reposition the menu buttons, map, party, abilities, prompts, or meters. Drag each group in the preview and select **Save layout**. The orientation selector lets you save different portrait and landscape layouts. The group selector makes overlapping items easier to pick.
+Use **Settings → HUD background opacity** to make HUD panels transparent while keeping their labels and icons. **HUD content opacity** fades the labels and icons as well. Open **Move HUD elements** to reposition the menu buttons, map, party, action rows, prompts, or meters. The two action rows move together. Drag each group in the preview and select **Save layout**. The orientation selector lets you save different portrait and landscape layouts. The group selector makes overlapping items easier to pick.
 
 Open **Settings → Edit controls** to assign attack-side gestures for each hero. Choose the hero and assign an ability to each gesture you want to use. Every ability needs at least one binding. Only one of the two double-tap actions can be assigned at a time. The practice pad runs the same recognizer as combat so you can try the draft before saving.
 
@@ -39,9 +39,11 @@ To try Warrior Smash with a quicker sequence, choose **Warrior → Use tap, then
 
 Visit a **Waystone** to save the party’s XP, loot, upgrades, and changes in the dungeon. Defeated monsters stay gone as you backtrack. If you reload or wipe, the game restores the last saved Waystone and places the party there. On Easy a downed hero recovers in ten seconds. On Medium, another hero can revive them by standing on them for ten seconds without attacking. On Hard, a fallen hero returns at the next Waystone.
 
-Monsters and treasure drop coins and materials. Walk over the drops to collect them for the party. The **Runeforge** exchanges coins for materials in adjustable quantities and shows the party’s stock beside each upgrade requirement. Each ability has 30 tiers, with additional effects at milestone tiers. A damaging hit restarts the 30-second XP chain timer. Defeats during the chain raise its XP multiplier.
+Monsters and treasure drop coins and materials. Walk over the drops to collect them for the party. The **Runeforge** exchanges coins for materials in adjustable quantities and shows the party’s stock beside each upgrade requirement. Each ability has 30 tiers, with additional effects at milestone tiers. Open **Preview tiers** in Character, or **Tiers** at the Runeforge, to see power, range, cooldown, unlock effects, and the price of every tier. A damaging hit restarts the 30-second XP chain timer. Defeats during the chain raise its XP multiplier.
 
 Follow the main route and explore the side branches for caches and larger packs. Patrols move while they’re within view of a player. Iron doors open with keys dropped by nearby keykeepers. Bump or hit furniture to move it. Strong hits can smash chairs, tables, and urns. Complete the guardians to unlock the next passage. The fifth level in each dungeon has a mid-level mini-boss and a dungeon boss at the end. After you clear a dungeon, the overworld helmet travels to the newly unlocked one.
+
+Select a cleared dungeon on the **Overworld** to start a boss rematch. You can also open **Boss rematches** from the expedition menu. A rematch uses a separate arena and returns the party to its expedition afterward. Attempts are counted separately for each boss as soon as you enter their arena. Winning either of the first two attempts earns party XP, coins, materials, and an item. Attempt three and later give the boss twice its normal health and damage and grant no loot or XP.
 
 The game reads earlier checkpoints from the same browser save location. It retains defeated enemies and opens any new iron doors already behind a v1.0 checkpoint.
 
@@ -55,19 +57,21 @@ In co-op, the host applies world settings for the expedition. Touch layouts and 
 
 ## Inventory, character stats and actions
 
-Open **Inventory** from the HUD or press **I**. Everyone shares the same item list. The **+** beside an item equips it for the selected hero. A border matching a hero’s colour identifies who is wearing it. Select an item to choose a specific hand, unequip it or manage a rune. All pixel item-group filters start enabled. Press a group once to toggle it and press the same group again to show only that group. **All** restores every group.
+Open **Inventory** from the HUD or press **I**. Everyone shares the same item list. The **+** beside an item equips it for the selected hero. A border matching a hero’s colour identifies who is wearing it. Select an item to compare its effects against your current kit, choose a hand, unequip it, or manage a rune. Mark an item as a favourite to include it in the favourites filter and protect it from sale or scrapping. All pixel item-group filters start enabled. Press a group once to toggle it and press the same group again to show only that group. **All** restores every group.
 
 The Warrior can use a sword in each hand. The Priest can use two shields or a great hammer with a shield. The Wizard can equip two wands or two books. To take an equipped item from another hero in multiplayer, the host must turn off **Lock equipped items in co-op** in the expedition menu. The lock starts enabled.
 
-Double-press a hero portrait in the HUD or Inventory to open the **Character** tab. It lists worn equipment and shows current stats before the bracketed equipment-free values. Green marks gains and red marks losses. Drag actions from the list onto HUD slots, or choose a slot from an action’s selector. Slots can be empty. **Edit attack gestures** accepts primary attacks and equipment actions.
+Double-press a hero portrait in the HUD or Inventory to open the **Character** tab. It lists worn equipment and shows current stats before the bracketed equipment-free values. Green marks gains and red marks losses. The three primary actions stay on the bottom row. Equipment actions automatically appear above them in equipment-slot order. Tap an equipment action to use it instantly or to get ready to aim. You can keep moving while you aim. **Edit attack gestures** accepts primary and equipment actions.
 
 Drops of the same material pool together. Chests usually contain several gear items, with occasional gear from monsters. At the Runeforge, use **Equipment** to enhance or sell gear. Broken items sell for scraps. The **Exchange** supports several materials in one basket, +1, +10 and +50 buttons, and one **Coins** total.
 
 ## Dungeon discoveries and hazards
 
-A wall map can reveal the full floor in both map views. Solid lines mark explored routes and dashed lines indicate routes revealed by the wall map. Secret chambers remain concealed on the map until you stand beside the seam and tap the wall. Some rooms pull the first hero inside behind barriers. Clear the trapped enemies to drop the barriers. If the captive falls on Medium or Hard, the barriers open briefly for recovery.
+A wall map can reveal the full floor in both map views. Solid lines mark explored routes and dashed lines indicate routes revealed by the wall map. Tap a room or branch on the full map to set a personal waypoint. It stays visible on both maps and gives you a bearing and distance in the HUD. Co-op players can select a rally, danger, loot, or help ping and tap the map to share it. Secret chambers remain concealed on the map until you stand beside the seam and tap the wall. Watch for floor seams at trapped rooms. These rooms pull the first hero inside behind barriers. Clear the trapped enemies to drop the barriers. If the captive falls on Medium or Hard, the barriers open briefly for recovery.
 
-Unlit dungeon geometry is black. Glowing eyes, runes, and other light sources can still be visible. Elite enemies can inflict life drain, slow movement and attacks, prolong cooldowns, or reduce damage. Healing orbs bob in place and expire. They only heal injured heroes in pickup range. Stronger enemies can drop larger orbs that heal more and last longer.
+Unlit dungeon geometry is black. Glowing eyes, runes, and other light sources can still be visible. Elite enemies can inflict life drain, slow movement and attacks, prolong cooldowns, or reduce damage. Their attack warnings take the colour of the curse. Curse-resistant equipment reduces its duration. The Sun symbol’s **Cleansing Light** removes active curses from nearby allies. Healing orbs bob in place and expire. They only heal injured heroes in pickup range. Stronger enemies can drop larger orbs that heal more and last longer.
+
+Optional branch encounters include escorting a lantern, deactivating ward pillars, racing a resealing cache, and hunting a marked elite. They reward equipment and supplies.
 
 New floors are seeded per campaign. Depending on the floor, find an iron key, operate a rune gate switch, collect gems for the final door, or do a combination of these. Earlier checkpoints retain their geometry and progress. The prior per-hero bags merge into the shared inventory. [Read the v1.4 generator review and implementation plan](REVIEW-AND-PLAN.md).
 
@@ -79,6 +83,8 @@ New floors are seeded per campaign. Depending on the floor, find an iron key, op
 4. Repeat for the other guests. Everyone selects **Ready**, then the host selects **Start game**. The host resolves overlapping hero preferences and CPU companions fill open character slots.
 5. The host’s **Co-op → Host settings** can continue a saved co-op expedition or start a fresh one. Close the PlayLink panel to reach the game’s Co-op menu and reopen it without breaking the lobby.
 
+Solo menus pause the dungeon. In co-op the dungeon stays active under menus, with a red flash at the screen edge when your hero takes damage. The HUD and map point to fallen, stunned, or trapped allies. On Medium they also show revive progress.
+
 The host runs the shared world and owns its checkpoint save. A temporary guest disconnect leaves their seat available for recovery, with the CPU covering the character in the meantime. PlayLink supports planned host handoff. For QR camera access, HTTPS usually works best. PlayLink also offers relay and opt-in PeerJS methods. See `PlayLink-README.md` for their connection requirements.
 
 ## Files
@@ -86,3 +92,20 @@ The host runs the shared world and owns its checkpoint save. A temporary guest d
 - `index.html` is the standalone release.
 - `src` and `assets` contain the editable game and artwork.
 - Run `python3 build.py` in this folder to rebuild `index.html`. The script uses the Python standard library.
+
+## Level Lab
+
+Open **level-lab.html** directly in a browser. It starts with the layout so you can inspect the floor before placing anything. Select a dungeon and level, then enter a seed or choose **Random**. Seed 0 uses the original floor plan. Use the zoom controls, rotate the map, and drag to pan. Tap a marker to inspect its coordinates and details.
+
+| Stage | Main file | Generates |
+| --- | --- | --- |
+| Layout | src/dungeon-layout.js | Rooms, corridors, branches, entrance, exit, checkpoints, locked passages, switches, gems, and sites for keykeepers and guardians |
+| Furnishings | src/dungeon-furnishings.js | Chests, shops, props, and lights |
+| Monsters | src/dungeon-population.js | Enemy groups, keykeepers, guardians, and density scaling |
+| Discoveries | src/dungeon-features.js | Wall maps, hidden chambers, traps, curse assignments, and side encounters |
+
+Generate each stage in order. Rerolling a stage keeps its upstream snapshots and clears all later results. Select an earlier completed stage to review its snapshot without clearing results. The first result at each stage uses the game’s generation rules. Rerolls are deterministic variants for the same seed and upstream choices. The monster density slider takes effect when you generate or reroll **Monsters**.
+
+The shared generator loads in the order declared in **build.py**. **src/dungeon-data.js** holds the generation tables and tile helpers. **src/dungeon-generator.js** exposes the separate stage functions and the game’s complete build. Update the relevant stage file, run **python3 build.py --lab** to rebuild the standalone tester, then run **python3 build.py** to rebuild the game. The lab runs the same generator source without loading the game, PlayLink, sound, or combat.
+
+The update ZIP is a patch for the v1.6 source folder. Extract it over that folder, preserving the **src/** paths. GitHub Pages needs the rebuilt **index.html** at the same path as your previous game so browser saves remain available. Upload **level-lab.html** separately if you want to host the tester on the same site.

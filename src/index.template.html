@@ -29,7 +29,7 @@
         <button data-open="help">Controls</button>
         <button data-open="settings">Settings</button>
         <button data-action="fullscreen">Full screen</button>
-        <span class="build-number" aria-label="Version 1.5">v1.5</span>
+        <span class="build-number" aria-label="Version 0.1.6">v0.1.6</span>
       </div>
     </div>
     <p class="cover-caption">The Broken Keep</p>
@@ -77,9 +77,12 @@
       <div class="bottom-hud">
         <button id="objectHint" class="object-hint" data-action="interact" hidden></button>
         <output id="aimHint" class="aim-hint" hidden></output>
-        <div id="skillsHud" class="skills-hud"></div>
+        <output id="partyCues" class="party-cues" hidden></output>
         <output id="statusHud" class="status-hud" hidden></output>
-        <div id="itemMoves" class="item-moves"></div>
+        <div id="actionRows" class="action-rows">
+          <div id="itemMoves" class="item-moves" aria-label="Equipment actions"></div>
+          <div id="skillsHud" class="skills-hud" aria-label="Primary actions"></div>
+        </div>
       </div>
     </div>
     <div id="veil" class="veil" aria-live="polite" hidden>
@@ -99,10 +102,14 @@
     </div>
     <div class="world-footer">
       <div id="worldDetail"></div>
-      <button class="primary" id="worldEnter" data-action="world-enter">Enter dungeon <span aria-hidden="true">↗</span></button>
+      <div class="world-actions">
+        <button id="worldRematch" data-action="world-rematch" hidden>Boss rematch</button>
+        <button class="primary" id="worldEnter" data-action="world-enter">Enter dungeon <span aria-hidden="true">↗</span></button>
+      </div>
     </div>
   </section>
 
+  <div id="damageFlash" class="damage-flash" aria-hidden="true"></div>
   <div id="overlay" class="overlay" hidden>
     <section id="panel" class="panel" role="dialog" aria-modal="true" aria-labelledby="panelTitle">
       <header class="panel-head"><h2 id="panelTitle"></h2><button data-action="dismiss" aria-label="Close">×</button></header>

@@ -1,15 +1,8 @@
 'use strict';
 
-const AFFLICTIONS={
-  drain:{label:'Life drain',color:'#e38be8',duration:6},
-  slow:{label:'Slow',color:'#80ccef',duration:6.5},
-  cool:{label:'Cooldown drag',color:'#e7c287',duration:7},
-  weak:{label:'Weakened',color:'#f19388',duration:7}
-};
-
-function dungeonFeatures(map) {
-  const {rooms,objects,props,tiles,width,height,seed,progress}=map;
-  const random=seedRoll((seed^Math.imul(progress+57,0x3458c21))>>>0);
+function addDungeonDiscoveries(map,variant=0) {
+  const {rooms,objects,tiles,width,height,seed,progress}=map;
+  const random=seedRoll(variantSeed((seed^Math.imul(progress+57,0x3458c21))>>>0,variant,0x3c778311));
   map.secrets=[];map.traps=[];
   if(random()<.53) {
     const room=rooms[[1,3,6,9][Math.floor(random()*4)]];
@@ -65,11 +58,42 @@ function dungeonFeatures(map) {
   for(const enemy of map.enemies) if(!enemy.disabled&&enemy.rank>=2&&enemy.rank<5&&(enemy.id+progress*11)%7===0) {
     enemy.affliction=curses[(enemy.id*7+progress)%curses.length];
   }
+  addBranchEncounters(map,random);
   return map;
 }
+
 function insideTrap(trap,point,margin=0) {
   return Math.abs(point.x-trap.x)<trap.rx-margin&&Math.abs(point.y-trap.y)<trap.ry-margin;
 }
-function featureWall(area,x,y) {
-  return x>=area.x&&x<area.x+area.w&&y>=area.y&&y<area.y+area.h;
+
+function addBranchEncounters(map,rng) {
+  map.encounters=[];
+  for(const branch of map.branches) {
+    if(rng()>.57) continue;
+    const origin=branch.to;
+    const id='trial'+branch.room;
+    const kind=Object.keys(ENCOUNTER_TYPES)[Math.floor(rng()*4)];
+    const sign=branch.to.x>branch.from.x?1:-1;
+    const start={x:origin.x-2*TILE*sign,y:origin.y};
+    const end={x:origin.x+2*TILE*sign,y:origin.y};
+    if(!map.floor(Math.floor(start.x/TILE),Math.floor(start.y/TILE))||!map.floor(Math.floor(end.x/TILE),Math.floor(end.y/TILE))) continue;
+    const ids=map.enemies.filter(e=>e.room===branch.room&&!e.disabled&&!e.key&&Math.abs(e.x-origin.x)<180&&Math.abs(e.y-origin.y)<144)
+      .sort((a,b)=>b.rank-a.rank).slice(0,6).map(e=>e.id);
+    if((kind==='wards'||kind==='hunt')&&!ids.length) continue;
+    if(kind==='hunt'&&!ids.some(id=>map.enemies[id].rank>=2)) continue;
+    const trial={id,kind,room:branch.room,start,end,ids,stage:map.rooms[branch.room].stage};
+    map.encounters.push(trial);
+    map.objects.push({...start,id,type:'trial',name:ENCOUNTER_TYPES[kind][0],stage:trial.stage});
+    if(kind==='timed') map.objects.push({...end,id:id+'-cache',trial:id,type:'trial-cache',name:'Race cache',stage:trial.stage});
+    if(kind==='wards') {
+      trial.pillars=[];
+      for(const [i,dy] of [-1,1].entries()) {
+        const at={x:origin.x+TILE*sign,y:origin.y+dy*TILE};
+        const pill={...at,id:id+'-ward'+i,trial:id,type:'trial-ward',name:'Ward pillar',stage:trial.stage};
+        if(map.floor(Math.floor(at.x/TILE),Math.floor(at.y/TILE))) {trial.pillars.push(pill.id);map.objects.push(pill);}
+      }
+    }
+    if(kind==='wards'&&!trial.pillars.length) {map.encounters.pop();map.objects.pop();continue;}
+    if(map.encounters.length>=3) break;
+  }
 }
