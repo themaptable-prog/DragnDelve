@@ -13,7 +13,7 @@
       <span class="logo" aria-hidden="true"><i></i></span>
       <div><p>DRAG’NDELVE</p><h1>Level Lab</h1></div>
     </div>
-    <span class="version">v0.1.6</span>
+    <span class="version">Lab v0.1.7</span>
   </header>
   <main class="workspace">
     <aside class="controls" aria-label="Generation controls">
@@ -23,7 +23,32 @@
         <select id="dungeon"></select>
         <label for="level">Level</label>
         <select id="level"></select>
-        <label for="seed">Seed <small>0 uses the original floor plan</small></label>
+        <label for="layoutMode">Layout style</label>
+        <select id="layoutMode">
+          <option value="styled">Dungeon style</option>
+          <option value="original">Original</option>
+        </select>
+        <div id="styledSettings" class="styled-settings">
+          <div>
+            <label for="loops">Reconnecting branches</label>
+            <select id="loops">
+              <option value="off">Off</option>
+              <option value="occasional" selected>Occasional</option>
+              <option value="frequent">Frequent</option>
+            </select>
+          </div>
+          <div>
+            <label for="runner">Second-longest floor</label>
+            <select id="runner">
+              <option value="-1">Seeded random</option>
+              <option value="0">Pin floor 1</option>
+              <option value="1">Pin floor 2</option>
+              <option value="2">Pin floor 3</option>
+              <option value="3">Pin floor 4</option>
+            </select>
+          </div>
+        </div>
+        <label for="seed">Seed <small id="seedHelp"></small></label>
         <div class="seed-line">
           <input id="seed" type="number" inputmode="numeric" value="38025" min="0" max="4294967295" step="1">
           <button id="shuffle" title="Pick a random seed and rebuild the layout">Random</button>
@@ -51,6 +76,12 @@
           <button id="rotate" aria-pressed="false">Rotate</button>
         </div>
       </div>
+      <div id="overlays" class="overlay-options" aria-label="Route overlays">
+        <label class="main-route"><input type="checkbox" data-route="main" checked> Required route</label>
+        <label class="long-route"><input type="checkbox" data-route="long" checked> Long dead ends</label>
+        <label class="loop-route"><input type="checkbox" data-route="loop" checked> Returns</label>
+        <label class="checkpoint-route"><input type="checkbox" data-route="checkpoint" checked> Boss approaches</label>
+      </div>
       <div class="map-wrap" id="mapWrap">
         <canvas id="map" aria-label="Generated floor map. Drag to pan or tap a feature to inspect it." tabindex="0"></canvas>
       </div>
@@ -58,6 +89,20 @@
         <div id="legend" class="legend" aria-label="Map legend"></div>
         <div class="detail" aria-live="polite"><b id="featureName">Inspect the map</b><span id="featureDetail">Tap a room or marker to see its details.</span></div>
       </div>
+      <section id="layoutReview" class="layout-review" aria-labelledby="diagnosticHeading">
+        <div class="review-head">
+          <div><h2 id="diagnosticHeading">Layout diagnostics</h2><p id="layoutSignature"></p></div>
+          <output id="diagnosticStatus"></output>
+        </div>
+        <ul id="diagList" class="diagnostics"></ul>
+      </section>
+    </section>
+    <section class="comparison" aria-labelledby="comparisonHeading">
+      <div class="review-head">
+        <div><h2 id="comparisonHeading">Dungeon comparison</h2><p>Review all five floors with the same seed and settings.</p></div>
+        <button id="showComparison" aria-expanded="false" aria-controls="floorComparison">Compare five floors</button>
+      </div>
+      <div id="floorComparison" hidden></div>
     </section>
   </main>
   <div id="notice" class="sr-only" aria-live="polite" role="status"></div>

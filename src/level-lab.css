@@ -98,3 +98,37 @@ canvas.dragging {cursor:grabbing}
   .preview-head {flex-wrap:wrap}
   .map-tools button {min-height:34px}
 }
+[hidden] {display:none!important}
+.styled-settings {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px}
+.styled-settings select {padding-inline:5px;font-size:12px}
+.styled-settings label {font-size:11px}
+.overlay-options {display:flex;gap:6px 12px;flex-wrap:wrap;padding:2px 14px 8px}
+.overlay-options label {font-size:11px;display:flex;align-items:center;gap:3px;cursor:pointer}
+.overlay-options input {margin:0 1px 0 0;accent-color:var(--route-color)}
+.main-route {--route-color:#b5c6e8;color:var(--route-color)}
+.long-route {--route-color:#f6cb83;color:var(--route-color)}
+.loop-route {--route-color:#c0a6e6;color:var(--route-color)}
+.checkpoint-route {--route-color:#89dfd4;color:var(--route-color)}
+.layout-review {border-top:1px solid var(--line);padding:12px 14px}
+.review-head {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.review-head p {font-size:12px;color:var(--muted);margin-top:3px}
+#diagnosticStatus {font-size:11px;color:#99e2b7;white-space:nowrap}
+#diagnosticStatus[data-error=true] {color:#ffb4a3}
+.diagnostics {list-style:none;padding:0;margin:10px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:5px}
+.diagnostics li {font-size:11px;color:var(--muted);background:#151920;padding:6px 8px;border-radius:4px;border:1px solid #2e3942}
+.diagnostics b {display:block;color:#a3d9ba;font-weight:630}
+.diagnostics [data-error=true] b {color:#ffb4a3}
+.comparison {grid-column:1/-1;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:14px}
+.comparison .review-head button {font-size:12px}
+.comparison-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:7px;margin-top:12px}
+.floor-card {display:block;text-align:left;padding:8px;min-width:0}
+.floor-card[aria-current=true] {border-color:var(--accent)}
+.floor-card b,.floor-card small {display:block}
+.floor-card small {font-size:10px;color:var(--muted);line-height:1.45}
+.floor-card em {font:600 10px ui-monospace,monospace;color:#f6cb83}
+.floor-card canvas {height:132px;margin:6px 0;width:100%;background:#12161d;cursor:inherit;touch-action:auto}
+.compare-status {font-size:11px;color:var(--muted);margin-top:6px}
+@media(max-width:690px) {
+  .comparison {grid-row:4}
+  .review-head {align-items:flex-start}
+}
