@@ -432,8 +432,8 @@ function makeDungeon(dungeon, level, density=tuned(null,'enemy.count'),seed=0) {
       }
     }
   }
-  return {dungeon,level,progress,name,theme,stages:stages.split('|'),tiles,width,height,floor,rooms,objects,torches,enemies,anchors,gates,guardians,
-    originalEnemies,branches,doors,props,density,baseline,seed,gems,objectives:plan?.objectives||['key']};
+  return dungeonFeatures({dungeon,level,progress,name,theme,stages:stages.split('|'),tiles,width,height,floor,rooms,objects,torches,enemies,anchors,gates,guardians,
+    originalEnemies,branches,doors,props,density,baseline,seed,gems,objectives:plan?.objectives||['key']});
 }
 
 function enemyStats(enemy,tuning) {
@@ -451,11 +451,13 @@ function enemyStats(enemy,tuning) {
   };
 }
 
-function realmPoint(map,x,y,gates,opened,ignoreDoor) {
+function realmPoint(map,x,y,gates,opened,ignoreDoor,traps) {
   const inside=area=>x>=area.x&&x<area.x+area.w&&y>=area.y&&y<area.y+area.h;
   return !!map.floor(Math.floor(x/TILE),Math.floor(y/TILE)) &&
     !map.gates.some((gate,i)=>!(gates?.[i]??gate.open)&&inside(gate)) &&
-    !map.doors.some(door=>door.id!==ignoreDoor&&!(opened.has?.(door.id)??opened.includes(door.id))&&inside(door));
+    !map.doors.some(door=>door.id!==ignoreDoor&&!(opened.has?.(door.id)??opened.includes(door.id))&&inside(door)) &&
+    !map.secrets.some(door=>door.id!==ignoreDoor&&!(opened.has?.(door.id)??opened.includes(door.id))&&featureWall({x:door.x0,y:door.y0,w:door.w,h:door.h},x,y)) &&
+    !map.traps.some(trap=>traps?.[trap.id]!==undefined&&trap.walls.some(wall=>featureWall(wall,x,y)));
 }
 
 function interactionPoint(map,obj,hero) {

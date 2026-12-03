@@ -124,9 +124,9 @@ class DungeonView {
     const c=this.ctx;
     const light=this.lctx;
     c.setTransform(1,0,0,1,0,0);
-    c.globalCompositeOperation='source-over';c.fillStyle='#060810';c.fillRect(0,0,this.canvas.width,this.canvas.height);
+    c.globalCompositeOperation='source-over';c.fillStyle='#000';c.fillRect(0,0,this.canvas.width,this.canvas.height);
     light.setTransform(1,0,0,1,0,0);light.globalCompositeOperation='source-over';
-    light.fillStyle='#242737';light.fillRect(0,0,this.lightCanvas.width,this.lightCanvas.height);
+    light.fillStyle='#000';light.fillRect(0,0,this.lightCanvas.width,this.lightCanvas.height);
     this.transform(c);
     const reachX=this.w/2/this.camera.scale+TILE*1.5,reachY=this.h*0.55/this.camera.scale+TILE*1.5;
     const bounds=[this.camera.x-reachX,this.camera.y-reachY,this.camera.x+reachX,this.camera.y+reachY];
@@ -135,7 +135,7 @@ class DungeonView {
     const open=new Set(state.opened);
     const sources=[];
     const time=state.t;
-    const clear=(x,y)=>realmPoint(map,x,y,state.gates,open);
+    const clear=(x,y)=>realmPoint(map,x,y,state.gates,open,undefined,state.traps);
     const seen=(a,b)=>traceLine(a,b,clear).clear;
     for (const entry of state.props) if (visible(entry,65)) {
       this.fixture(c,entry,map.props[entry.id],time,map.theme);
@@ -152,7 +152,14 @@ class DungeonView {
       if (amount>0.03) sources.push({...prop,radius:(prop.type==='candle'?122:prop.type==='hearth'?245:190),color:map.theme.light,strength:amount*0.67});
     }
     for (const obj of map.objects) if (visible(obj,190)) {
-      if (obj.type==='door') continue;
+      if (obj.type==='door'||obj.type==='secret') continue;
+      if(obj.type==='chart') {
+        c.fillStyle='#58432f';c.fillRect(obj.x-15,obj.y-22,30,24);
+        c.fillStyle='#e8c58d';c.fillRect(obj.x-11,obj.y-19,22,16);
+        c.fillStyle='#805d43';c.fillRect(obj.x-8,obj.y-16,13,2);c.fillRect(obj.x-8,obj.y-10,6,2);
+        if(open.has(obj.id)){c.fillStyle='#98694b';c.fillRect(obj.x+3,obj.y-8,5,4);}
+        continue;
+      }
       this.object(c,obj,open.has(obj.id),time,obj.id===state.checkpoint,map.theme);
       if (obj.type!=='chest') sources.push({...obj,radius:obj.type==='checkpoint'?194:140,
         color:obj.type==='shop'?'#d3a0ff':obj.type==='exit'?'#ffce7c':'#91deed',strength:0.69});
@@ -166,6 +173,24 @@ class DungeonView {
     }
     for (let i=0;i<map.gates.length;i++) if (!state.gates[i]) this.gate(c,map.gates[i],time);
     for (const door of map.doors) this.ironDoor(c,door,open.has(door.id),state.keys.includes(door.key));
+    for(const door of map.secrets) if(visible(door,75)) {
+      const until=state.doorsMoving?.[door.id]||0, opened=open.has(door.id);
+      if(opened&&until<=time) continue;
+      const progress=opened?clamp(1-(until-time)/.72,0,1):0;
+      const wall=door.x0-7*door.side+48*door.side*Math.min(.22,progress);
+      const height=door.h*(1-Math.max(0,progress-.18)/.82);
+      c.fillStyle=map.theme.wall;c.fillRect(wall,door.y0,door.w,height);
+      c.fillStyle='#514749';c.fillRect(wall+(door.side<0?door.w-2:0),door.y0,2,height);
+    }
+    for(const trap of map.traps) if(state.traps?.[trap.id]!==undefined&&visible(trap,410)) {
+      for(const wall of trap.walls) {
+        const glow=.68+Math.sin(time*8+wall.x)*.14;
+        c.globalAlpha=glow;c.fillStyle='#d887ef';c.fillRect(wall.x,wall.y,wall.w,wall.h);c.globalAlpha=1;
+        for(let i=0;i<wall.w;i+=24) c.fillRect(wall.x+i,wall.y-2,5,3);
+      }
+      const captive=this.position(state.heroes[state.traps[trap.id]]);
+      if(captive) sources.push({...captive,radius:220,color:'#e2a8fc',strength:.43});
+    }
     for (const b of state.barriers) if (visible(b,130)) this.barrier(c,b);
     for(const gem of map.gems) if(visible(gem)&&!state.gems.includes(gem.id)&&state.heroes.some(h=>distance(h,gem)<310&&seen(h,gem))) {
       const bob=Math.sin(time*5+gem.x)*2;
@@ -174,7 +199,10 @@ class DungeonView {
       sources.push({...gem,radius:60,color:'#8af4f1',strength:.53});
     }
     for (const field of state.fields) if (visible(field,180)) this.field(c,field,time);
-    for (const item of state.loot) if (visible(item)) this.drop(c,item,time);
+    for (const item of state.loot) if (visible(item)) {
+      this.drop(c,item,time);
+      if(item.kind===-4) sources.push({...item,radius:33+item.size*5,color:'#81e9a5',strength:.52});
+    }
     const entities=[...enemies.filter(e=>visible(e,75)).map(e=>({entry:e,hero:false})),
       ...state.heroes.filter(e=>visible(e,75)).map(e=>({entry:e,hero:true}))].sort((a,b)=>a.entry.y-b.entry.y);
     for (const enemy of state.enemies) if (enemy.wind && visible(enemy,425)) this.telegraph(c,enemy,time);
@@ -202,6 +230,11 @@ class DungeonView {
           radius:clamp((e.radius||e.width*4||75)+50,72,239),color:e.color,strength});
       }
     }
+    for(const {hero:isHero,entry} of entities) {
+      if(isHero) this.heroLabel(c,entry,local===entry.kind,time);
+      else if(entry.alerted) this.enemySignal(c,entry,map.enemies[entry.id],time,true);
+    }
+    for(const e of state.effects) if(e.kind==='number'&&visible(e)) this.effect(c,e,time);
     this.transform(light);
     light.globalCompositeOperation='lighter';
     sources.sort((a,b)=>b.strength-a.strength);
@@ -211,11 +244,11 @@ class DungeonView {
     c.globalCompositeOperation='multiply';c.drawImage(this.lightCanvas,0,0);
     c.globalCompositeOperation='source-over';
     this.transform(c);
-    for (const {hero:isHero,entry} of entities) {
-      if (isHero) this.heroLabel(c,entry,local===entry.kind,time);
-      else if (state.heroes.some(h=>h.status==='up' && distance(h,entry)<530 && seen(h,entry))) this.enemySignal(c,entry,map.enemies[entry.id],time);
+    for(const {hero:isHero,entry} of entities) {
+      if(!isHero&&state.heroes.some(h=>h.status==='up'&&distance(h,entry)<530&&seen(h,entry))) {
+        this.enemySignal(c,entry,map.enemies[entry.id],time,false);
+      }
     }
-    for (const e of state.effects) if (e.kind==='number' && visible(e)) this.effect(c,e,time);
     if (preview && hero.status==='up') this.preview(c,hero,preview,(x,y)=>!!clear(x,y));
   }
 
@@ -359,16 +392,19 @@ class DungeonView {
       entry.walk>t?Math.round(Math.sin(t*15+entry.id)*2.5):base.shape==='wisp'||base.shape==='bat'?Math.sin(t*5+entry.id)*5:0);
   }
 
-  enemySignal(c,enemy,base,t) {
+  enemySignal(c,enemy,base,t,body) {
     if (!base) return;
     const p=this.position(enemy), size=[0,37,47,54,72,base.shape==='dragon'?143:103][base.rank];
     const flying=base.shape==='wisp'||base.shape==='bat'?Math.sin(t*5+enemy.id)*5:0;
-    c.fillStyle=base.eyes;c.globalAlpha=enemy.alerted?0.95:0.31+Math.sin(t*3+enemy.id)*0.14;
-    const s=base.rank>=4?4:2.4;
-    c.fillRect(p.x-size*0.12,p.y-size*0.27+flying,s,s);
-    c.fillRect(p.x+size*0.09,p.y-size*0.27+flying,s,s);
-    c.globalAlpha=1;
-    if (base.rank>=2 && enemy.alerted && enemy.maxHp) {
+    if(!body) {
+      c.fillStyle=base.affliction?AFFLICTIONS[base.affliction].color:base.eyes;
+      c.globalAlpha=enemy.alerted?0.95:0.31+Math.sin(t*3+enemy.id)*0.14;
+      const s=base.rank>=4?4:2.4;
+      c.fillRect(p.x-size*0.12,p.y-size*0.27+flying,s,s);
+      c.fillRect(p.x+size*0.09,p.y-size*0.27+flying,s,s);
+      c.globalAlpha=1;
+    }
+    if (body&&base.rank>=2&&enemy.alerted&&enemy.maxHp) {
       c.fillStyle='#150e1b';c.fillRect(p.x-size*0.4,p.y-size*0.78,size*0.8,4);
       c.fillStyle=base.rank>=4?'#e48654':'#d0a765';c.fillRect(p.x-size*0.4,p.y-size*0.78,size*0.8*enemy.hp/enemy.maxHp,3);
       if (base.rank>=3||base.key) {
@@ -522,6 +558,13 @@ class DungeonView {
 
   drop(c,item,t) {
     const y=item.y-3+Math.sin(t*4+item.id)*2;
+    if(item.kind===-4) {
+      if(item.until<=t) return;
+      const radius=3+item.size*1.4;
+      c.globalAlpha=Math.min(1,(item.until-t)*2);
+      c.fillStyle='#5acc7f';c.beginPath();c.arc(item.x,y,radius,0,PI*2);c.fill();
+      c.fillStyle='#f0ffba';c.fillRect(item.x-2,y-2,4,4);c.globalAlpha=1;return;
+    }
     if(item.kind===-3&&item.item) {
       this.itemSprite(c,item.item.type,item.x-7,y-12,1.8);
       return;
@@ -639,7 +682,8 @@ class DungeonView {
       c.restore();return;
     }
     if (state.slot===undefined||!state.point) return;
-    const stats=skillStats(hero,state.slot,this.tuning), color=HEROES[hero.kind].light;
+    const stats=actionInfo(hero,state.slot,this.tuning), color=HEROES[hero.kind].light;
+    if(!stats) return;
     const angle=distance(p,state.point)>5?bearing(p,state.point):hero.angle;
     const len=['fireball','hail','barrier'].includes(stats.mode)?Math.min(stats.range,distance(p,state.point)):stats.range;
     const point=aimTrace(p,polar(p,angle,len),stats.mode,walkable).point;
@@ -648,7 +692,7 @@ class DungeonView {
     if (stats.mode==='square') {
       c.translate(p.x,p.y);c.rotate(angle);c.rect(0,-stats.range/2,stats.range,stats.range);
     } else if (stats.mode==='sweep') {
-      const spread=0.92+stats.tier*0.21;c.moveTo(p.x,p.y);c.arc(p.x,p.y,stats.range,angle-spread,angle+spread);c.closePath();
+      const spread=0.92+stats.stage*0.21;c.moveTo(p.x,p.y);c.arc(p.x,p.y,stats.range,angle-spread,angle+spread);c.closePath();
     } else if (stats.mode==='barrier') {
       const left=traceLine(point,polar(point,angle+PI/2,stats.width/2),walkable).point;
       const right=traceLine(point,polar(point,angle-PI/2,stats.width/2),walkable).point;
@@ -666,15 +710,22 @@ class DungeonView {
   hitAt(x,y,state,map,kind,localTuning) {
     const spot=this.screenPoint(x,y);
     const reach=clamp(tuned(localTuning,'touch.reach')/this.camera.scale,22,150);
+    const active=state.heroes[kind];
+    const open=new Set(state.opened);
+    const seam=active?.status==='up'&&map.secrets.find(door=>!open.has(door.id)&&distance(door,spot)<34&&
+      distance(active,door)<=82&&Math.sign(active.x-door.x)===-door.side&&
+      traceLine(active,door,(px,py)=>realmPoint(map,px,py,state.gates,open,door.id,state.traps)).clear);
+    if(seam) return {type:'object',id:seam.id};
     const cpu=state.heroes.filter(h=>h.kind!==kind&&!h.owner&&h.status==='up'&&distance(this.position(h),spot)<reach);
     cpu.sort((a,b)=>distance(this.position(a),spot)-distance(this.position(b),spot));
     if (cpu.length) return {type:'companion',kind:cpu[0].kind,id:'hero'+cpu[0].kind};
     if (state.heroes[kind]?.status==='up') {
       const hero=state.heroes[kind];
-      const open=new Set(state.opened);
       const within=o=>{
         const point=interactionPoint(map,o,hero);
-        return distance(point,hero)<=tuned(state.tuning,'party.reach')&&traceLine(hero,point,(x,y)=>realmPoint(map,x,y,state.gates,open,o.type==='door'?o.id:undefined)).clear;
+        const secret=o.type==='secret';
+        return (!secret||Math.sign(hero.x-o.x)===-o.side)&&distance(point,hero)<=(secret?82:tuned(state.tuning,'party.reach'))&&
+          traceLine(hero,point,(x,y)=>realmPoint(map,x,y,state.gates,open,o.type==='door'||secret?o.id:undefined,state.traps)).clear;
       };
       const item=map.objects.filter(o=>distance(interactionPoint(map,o,spot),spot)<reach&&!open.has(o.id)&&within(o))
         .sort((a,b)=>distance(a,spot)-distance(b,spot))[0];

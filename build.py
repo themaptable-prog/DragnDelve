@@ -19,7 +19,7 @@ def safe_script(script):
     return script.replace("</script", "<\\/script")
 
 style = read("game.css").replace("__COVER__", inline_image("cover")).replace("__WORLD__", inline_image("world"))
-files = ("content.js", "tuning.js", "expedition.js", "engine.js", "view.js", "audio.js", "zones.js", "controls.js", "input.js", "hud.js", "app.js")
+files = ("content.js", "tuning.js", "expedition.js", "dungeon-features.js", "engine.js", "view.js", "audio.js", "zones.js", "controls.js", "input.js", "hud.js", "app.js")
 code = "\n\n".join(read(file) for file in files)
 html = read("index.template.html")
 html = html.replace("/* GAME_STYLE */", style).replace("/* PLAYLINK_SOURCE */", safe_script(read("playlink.js")))

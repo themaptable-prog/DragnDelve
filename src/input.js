@@ -32,6 +32,11 @@ class DelveInput {
   send(type,data={}) { this.api.send({type,...data}); }
   touch(key) { return tuned(this.api.touchTuning?.(),'touch.'+key); }
   bindings(kind) { return this.api.bindings?.(kind)||DEFAULT_BINDINGS; }
+  execute(slot,options={}) {
+    const item=itemAction(slot);
+    if(item) this.send('itemCast',{move:item,x:options.x,y:options.y});
+    else this.send('cast',{slot,...options});
+  }
   clearAbility() {
     this.armed=0;this.taps.action=null;
     if (this.preview?.slot!==undefined) this.preview=null;
@@ -220,11 +225,12 @@ class DelveInput {
   startAction(p,c,now,slot,gesture) {
     this.taps.action=null;
     if (slot===undefined) {p.mode='done';return;}
-    const skill=HEROES[c.hero.kind].skills[slot];
+    const skill=actionInfo(c.hero,slot,c.state.tuning);
+    if(!skill) {p.mode='done';return;}
     p.slot=slot;p.gesture=gesture;p.started=now;
     const instantHold=gesture==='hold'&&['guard','shield','chant','disrupt'].includes(skill.mode);
     if (instantHold) {
-      this.send('cast',{slot,channel:!!skill.duration});
+      this.execute(slot,{channel:!!skill.duration});
       p.mode=skill.duration?'channel':'done';
       return;
     }
@@ -234,7 +240,8 @@ class DelveInput {
 
   updateAim(p,c,now) {
     if (p.mode!=='aim'&&p.mode!=='channel') return;
-    const skill=HEROES[c.hero.kind].skills[p.slot];
+    const skill=actionInfo(c.hero,p.slot,c.state.tuning);
+    if(!skill) return;
     if (p.mode==='channel') {
       if (['beam','arrows'].includes(skill.mode)&&now-p.sent>35) {
         this.send('aim',{slot:p.slot,...this.aim(p,c.hero,p.slot)});p.sent=now;
@@ -250,7 +257,7 @@ class DelveInput {
   }
 
   quickCast(slot,point={}) {
-    if (slot!==undefined) this.send('cast',{slot,quick:true,...point});
+    if (slot!==undefined) this.execute(slot,{quick:true,...point});
   }
 
   updateCompanion(p,now,force=false) {
@@ -269,7 +276,7 @@ class DelveInput {
     if (p.direct || p.device==='mouse' && p.role==='mouse') {
       return this.view.screenPoint(p.x,p.y);
     }
-    const skill=skillStats(hero,slot,this.context()?.state.tuning);
+    const skill=actionInfo(hero,slot,this.context()?.state.tuning);
     const dx=p.x-p.x0,dy=p.y-p.y0;
     const stroke=Math.hypot(dx,dy);
     const angle=stroke>5?Math.atan2(dy,dx):hero.angle;
@@ -340,10 +347,11 @@ class DelveInput {
       if (p.mode==='channel') {this.send('end',{slot:p.slot});this.preview=null;return;}
     }
     if (p.mode==='aim') {
-      const skill=HEROES[c.hero.kind].skills[p.slot];
+      const skill=actionInfo(c.hero,p.slot,c.state.tuning);
+      if(!skill) return;
       const quick=p.role!=='special'&&p.gesture==='drag'&&now-p.now<181&&p.max<104;
       const point=skill.mode==='disrupt'?{}:this.aim(p,c.hero,p.slot,quick);
-      this.send('cast',{slot:p.slot,...point,quick});this.preview=null;
+      this.execute(p.slot,{...point,quick});this.preview=null;
       if (p.role==='special') this.api.arm(false);
       return;
     }
@@ -392,6 +400,14 @@ class DelveInput {
     if (!this.keySkills.has(key)) return;
     this.send('end',{slot:this.keySkills.get(key)});
     this.keySkills.delete(key);
+  }
+
+  actionButton(e,slot) {
+    if(itemAction(slot)) {
+      if(e.button!==0||!this.context()) return;
+      e.preventDefault();
+      this.execute(slot);
+    } else this.buttonDown(e,slot);
   }
 
   buttonDown(e,slot) {

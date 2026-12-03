@@ -20,6 +20,7 @@ if (!ALLOWED_DIFFICULTIES.includes(prefs.difficulty)) prefs.difficulty='Easy';
 prefs.zones=sanitizeZones(prefs.zones);
 prefs.hudLayout=cleanHudLayout(prefs.hudLayout);
 prefs.bindings=checkBindings(prefs.bindings);
+prefs.actionSlots=cleanActionSlots(prefs.actionSlots);
 prefs.hudBG=Number.isFinite(prefs.hudBG)?clamp(prefs.hudBG,0,1):1;
 prefs.hudOpacity=Number.isFinite(prefs.hudOpacity)?clamp(prefs.hudOpacity,0.25,1):1;
 let devProfile=sanitizeTuning(get('devTuning')),devDraft={};
@@ -36,7 +37,7 @@ let game=null, current=null, map=null, modal=null, lobby=null, mode='home', netw
 let saveKey='solo', session=null, localPlayer='solo', mapKey='', bannerUntil=0, toastUntil=0, partyUntil=0;
 let lastEvent=0, sceneKey='', localHero=0, resumePrepped=null, initialRequest=false, lastFrame=performance.now();
 let shopTab=0,cart=[0,0,0,0,0],pendingCart=null, shopQuote=null, shopKey='', worldPick=0, worldKey='', worldActive=0, worldTransition=false, armedSlot=null;
-const gearUI={query:{},page:null,request:0,revision:-1};
+const gearUI={query:{},page:null,request:0,revision:-1,tab:'inventory',assign:null,portrait:null,filterTap:null};
 let miniVisible=false, menuTrail=[];
 let hudDraft=null,hudOrientation='portrait',bindingDraft=null,bindingHero=0,bindingTester=null;
 const choicesByPlayer=new Map();
@@ -48,7 +49,10 @@ const input=new DelveInput($('dungeon'),view,{
   send:command,
   mirrored:()=>prefs.mirrored,
   zones:()=>prefs.zones,
-  bindings:kind=>prefs.bindings[kind],
+  bindings:kind=>{
+    const hero=current?.heroes[kind];
+    return hero?Object.fromEntries(Object.entries(prefs.bindings[kind]).filter(([,id])=>availableActions(hero).includes(id))):prefs.bindings[kind];
+  },
   touchTuning:touchProfile,
   unlock:()=>audio.unlock(),
   map:()=>toggleMap(),
@@ -79,7 +83,7 @@ const zoneEditor=new ZoneEditor($('zoneEditor'),{
 });
 
 const multiplayer=PlayLink.create({
-  mount:$('playlinkMount'),gameId:'dragndelve',gameVersion:'1.4.0',maxPlayers:4,minPlayers:1,
+  mount:$('playlinkMount'),gameId:'dragndelve',gameVersion:'1.5.0',maxPlayers:4,minPlayers:1,
   initialSettings:{difficulty:prefs.difficulty,resume:false},
   validateSettings:s=>!!s&&ALLOWED_DIFFICULTIES.includes(s.difficulty)&&typeof s.resume==='boolean',
   captureState:()=>game?.transfer(),
@@ -218,6 +222,7 @@ function hooks() {
   return {
     save:value=>{if (!put(saveKey,value)) showBanner('This browser could not save the checkpoint.',4500);},
     controller:()=>networked?(lobby.controllerId||lobby.hostId):localPlayer,
+    host:()=>networked?lobby.hostId:localPlayer,
   };
 }
 function begin(save,seats,make=false) {
@@ -316,7 +321,7 @@ function adopt(state) {
     map=makeDungeon(state.dungeon,state.level,state.density,state.seed);
     mapKey=mapIdentity;
   }
-  const priorKind=localHero;
+  const priorKind=localHero, lockChanged=current?.gearLocked!==state.gearLocked||current?.playerCount!==state.playerCount;
   current=state;
   if(pendingCart&&state.cartReceipts?.[localPlayer]===pendingCart.receipt) {
     cart=cart.map((n,i)=>Math.max(0,n-pendingCart.quantities[i]));
@@ -353,7 +358,7 @@ function adopt(state) {
       $('veil').hidden=true;
     }
   }
-  if (state.scene==='play' && state.shops[localPlayer] && modal!=='shop') {
+  if (state.scene==='play' && state.shops[localPlayer] && modal!=='shop' && !(modal==='bindings'&&menuTrail.includes('shop'))) {
     shopQuote=null;shopTab=localHero;cart=[0,0,0,0,0];pendingCart=null;setModal('shop');
   }
   if (modal==='shop'&&!state.shops[localPlayer]) setModal(null,false);
@@ -361,6 +366,7 @@ function adopt(state) {
     gearUI.last=performance.now();gearQuery();
     if(game) renderPanel();
   }
+  if(gearActive()&&lockChanged) renderPanel();
   if (modal==='shop'&&getShopKey()!==shopKey) renderPanel();
   if (modal==='map') drawLocalMap();
 }
@@ -374,7 +380,7 @@ function setModal(name,reset=true,back=null) {
   modal=name;
   if (back&&was===back) menuTrail.push(back);
   else menuTrail=[];
-  if (was==='shop'&&name!==was) {command({type:'unshop'});pendingCart=null;}
+  if (was==='shop'&&name!==was&&!(name==='bindings'&&back==='shop')) {command({type:'unshop'});pendingCart=null;}
   $('overlay').hidden=!name;
   if (name) {
     renderPanel();
@@ -481,7 +487,7 @@ function drawMiniMap() {
   const {room,dungeon,level,stage}=levelDetails();
   $('dungeonName').textContent=dungeon+' · '+(current.level+1)+'/5';
   $('levelName').textContent=level;
-  $('stageName').textContent=stage;
+  $('stageName').textContent=stage+(current.chart?' · Wall map':'');
   drawMap($('miniCanvas'),room.i);
 }
 function paintZoneGuides() {
@@ -512,10 +518,10 @@ function hud(now) {
     btn.style.setProperty('--hp',member.hp/member.maxHp);
     btn.classList.toggle('local',member.kind===localHero);
     btn.classList.toggle('fallen',member.status!=='up');
-    btn.disabled=!!member.owner||member.status!=='up';
+    btn.disabled=false;
     btn.querySelector('small').textContent=member.kind===localHero?'You':member.status==='fallen'?'Fallen':member.status==='stunned'?'Stunned':
       member.owner?'Player':member.holding?'Holding':now<partyUntil?'CPU follower':'CPU';
-    btn.setAttribute('aria-label',HEROES[member.kind].name+' '+Math.ceil(member.hp)+' health'+(!btn.disabled?' · Take control':''));
+    btn.setAttribute('aria-label',HEROES[member.kind].name+' '+Math.ceil(member.hp)+' health · Double-tap for character');
   }
   const chain=current.remaining>0;
   $('chainHud').hidden=!chain;
@@ -556,25 +562,34 @@ function hud(now) {
     btn.querySelector('small').textContent=active?'Active':available>0?available.toFixed(1)+'s':(tier?'Tier '+tier+' · ':'')+gesture;
     btn.style.setProperty('--ready',active?1:1-Math.min(1,available/skillStats(hero,i,current.tuning).cd));
   });
-  const obj=current.scene==='play'&&hero.status==='up'&&!modal?map.objects.map(o=>[o,interactionPoint(map,o,hero)])
+  const obj=current.scene==='play'&&hero.status==='up'&&!modal?map.objects.filter(o=>o.type!=='secret').map(o=>[o,interactionPoint(map,o,hero)])
     .filter(([o,point])=>!current.opened.includes(o.id)&&distance(hero,point)<=tuned(current.tuning,'party.reach')&&
-      traceLine(hero,point,(x,y)=>realmPoint(map,x,y,current.gates,current.opened,o.type==='door'?o.id:undefined)).clear)
+      traceLine(hero,point,(x,y)=>realmPoint(map,x,y,current.gates,current.opened,o.type==='door'?o.id:undefined,current.traps)).clear)
     .sort((a,b)=>distance(hero,a[1])-distance(hero,b[1]))[0]?.[0]:null;
   $('objectHint').hidden=!obj;
   if (obj) $('objectHint').textContent=obj.type==='door'?(current.keys.includes(obj.key)?'Unlock iron door · Tap / E':'Locked iron door · Find the keykeeper'):obj.name+' · Tap / E';
   $('aimHint').hidden=armedSlot===null||modal||current.scene!=='play';
   if (!$('aimHint').hidden) {
-    const s=HEROES[hero.kind].skills[armedSlot];
-    $('aimHint').textContent=s.name+(s.mode==='beam'?' · Aim and hold':s.mode==='disrupt'?' · Tap to cast':' · Aim and release');
+    const s=actionInfo(hero,armedSlot,current.tuning);
+    if(s) $('aimHint').textContent=s.name+(s.mode==='beam'?' · Aim and hold':s.mode==='disrupt'?' · Tap to cast':' · Aim and release');
   }
-  const itemMoves=$('itemMoves'), moveKey=hero.kit.moves.map(move=>move+':'+Math.ceil(Math.max(0,(hero.itemCD[move]||0)-current.t))).join(',');
+  const itemMoves=$('itemMoves'), slots=characterActions(hero,prefs.actionSlots);
+  const available=availableActions(hero);
+  const wait=id=>Math.ceil(Math.max(0,(itemAction(id)?hero.itemCD[itemAction(id)]||0:hero.cds[id]||0)-current.t));
+  const moveKey=hero.kind+':'+slots.map(id=>available.includes(id)?id+':'+wait(id):'').join(',');
   if(itemMoves.dataset.moves!==moveKey) {
     itemMoves.dataset.moves=moveKey;
-    itemMoves.innerHTML=hero.kit.moves.map(move=>{
-      const wait=Math.ceil(Math.max(0,(hero.itemCD[move]||0)-current.t));
-      return '<button data-item-move="'+move+'" '+(wait?' disabled':'')+'>'+ITEM_MOVES[move][0]+(wait?' · '+wait+'s':'')+'</button>';
-    }).join('');
+    itemMoves.innerHTML=slots.map((id,i)=>available.includes(id)?
+      '<button data-hud-action="'+id+'" title="Slot '+(i+1)+'">'+actionInfo(hero,id,current.tuning).name+(wait(id)?' · '+wait(id)+'s':'')+'</button>':
+      '<span aria-hidden="true" class="empty-hud-slot"></span>').join('');
+    for(const btn of itemMoves.children) if(btn.dataset.hudAction!==undefined) {
+      btn.addEventListener('pointerdown',e=>input.actionButton(e,actionId(btn.dataset.hudAction)));
+      for(const event of ['pointerup','pointercancel','lostpointercapture']) btn.addEventListener(event,e=>input.buttonUp(e));
+    }
   }
+  const afflictions=Object.keys(hero.afflictions).filter(id=>hero.afflictions[id]>current.t);
+  $('statusHud').textContent=afflictions.map(id=>AFFLICTIONS[id].label).join(' · ');
+  $('statusHud').hidden=!afflictions.length;
   $('gemHud').textContent=map.gems.length?' ◆ '+current.gems.length+'/'+map.gems.length:'';
   paintZoneGuides();
   hudLayout.paint(prefs.hudLayout);
@@ -659,12 +674,15 @@ function refreshBindings() {
 }
 function renderBindings(body) {
   const profile=bindingDraft[bindingHero],hero=HEROES[bindingHero];
+  const equipped=current?.heroes[bindingHero]||{kind:bindingHero,upgrades:[0,0,0]};
+  const choices=availableActions(equipped);
+  const nameFor=id=>actionInfo(equipped,id,current?.tuning)?.name||'Unavailable ability';
   const skills=hero.skills.map(s=>s.name);
   const option=(value,label,selected)=>'<option value="'+value+'"'+(selected?' selected':'')+'>'+label+'</option>';
   body.innerHTML='<p>Assign gestures on the attack side. Tap waits briefly when you also assign a gesture that starts with a tap.</p>'+
     '<label class="panel-select">Hero <select data-binding-hero>'+HEROES.map((h,i)=>option(i,h.name,bindingHero===i)).join('')+'</select></label>'+
     ACTION_GESTURES.map(([key,label,description])=>'<label class="gesture-row"><span>'+label+'<small>'+description+'</small></span>'+
-      '<select data-bind="'+key+'">'+option('', 'Unassigned',profile[key]===undefined)+skills.map((name,i)=>option(i,name,profile[key]===i)).join('')+
+      '<select data-bind="'+key+'">'+option('', 'Unassigned',profile[key]===undefined)+[...new Set([...choices,profile[key]].filter(id=>id!==undefined))].map(id=>option(id,nameFor(id),profile[key]===id)).join('')+
       '</select></label>').join('')+
     '<div class="panel-actions">'+panelButton('Use tap, then hold for '+skills[2],'bindings-taphold')+'</div>'+
     '<p id="bindingStatus" role="status"></p><div id="bindingTest" class="gesture-test" aria-live="polite">Try a gesture here</div>'+
@@ -677,11 +695,11 @@ function renderBindings(body) {
     context:()=>modal==='bindings'&&!bindingValidation().length?{kind:sample.kind,hero:sample,state:{}}:null,
     bindings:()=>bindingDraft[bindingHero],touchTuning:touchProfile,zoneFor:()=>'action',unlock:()=>{},
     send:message=>{
-      if (message.type==='cast') pad.textContent=(message.channel?'Channeling ':'Cast ')+skills[message.slot];
-      if (message.type==='end') pad.textContent='Released '+skills[message.slot];
+      if (message.type==='cast'||message.type==='itemCast') pad.textContent=(message.channel?'Channeling ':'Cast ')+nameFor(message.move?'item:'+message.move:message.slot);
+      if (message.type==='end') pad.textContent='Released '+nameFor(message.slot);
     },
-    arm:(active,slot)=>{if(active) pad.textContent='Aiming '+skills[slot];},
-    preview:slot=>{pad.textContent='Aiming '+skills[slot];}
+    arm:(active,slot)=>{if(active) pad.textContent='Aiming '+nameFor(slot);},
+    preview:slot=>{pad.textContent='Aiming '+nameFor(slot);}
   },{listenWindow:false});
   refreshBindings();
 }
@@ -699,62 +717,147 @@ function gearAction(msg) {
   gearQuery();
 }
 function gearActive() {return modal==='inventory'||modal==='shop'&&shopTab===5;}
-function openGear(hero=localHero) {
-  gearUI.query={hero,filter:'all',sort:'recent',search:'',page:0,gear:null,rune:null};
+function openGear(hero=localHero,tab='inventory') {
+  gearUI.query={hero,filters:Object.keys(GEAR_FILTERS),sort:'recent',search:'',page:0,gear:null,rune:null};
+  gearUI.tab=tab;gearUI.assign=null;gearUI.filterTap=null;
   gearUI.page=null;gearQuery();
 }
-function inventoryMarkup(forge=false) {
-  const q=gearUI.query,page=gearUI.page, owner=current.heroes[q.hero], item=page?.gear, rune=page?.rune;
-  const opt=(v,label,key)=>'<option value="'+v+'" '+(q[key]===v?'selected':'')+'>'+label+'</option>';
-  const part='<div class="option-grid">'+heroOptions(q.hero,'inventoryhero')+'</div>';
-  if(!page||page.hero!==q.hero) return part+'<p>Loading inventory…</p>';
-  const controls='<div class="gear-filters"><input id="gearSearch" data-gear-filter="search" type="search" maxlength="75" placeholder="Find an item" aria-label="Find an item">'+
-    '<select data-gear-filter="filter" aria-label="Item type">'+Object.entries({all:'All items',...GEAR_SLOTS,rune:'Runes',broken:'Broken'}).map(([v,n])=>opt(v,n,'filter')).join('')+'</select>'+
-    '<select data-gear-filter="sort" aria-label="Sort items">'+Object.entries({recent:'Newest',tier:'Highest tier',name:'Name',affinity:'Class affinity'}).map(([v,n])=>opt(v,n,'sort')).join('')+'</select></div>';
-  const equipped='<p>Armour soak '+Math.round(100*armorSoak(owner.kit.armor+tunedHero(current.tuning,q.hero,'armor')))+'%</p><div class="gear-grid">'+Object.entries(GEAR_SLOTS).map(([slot,label])=>{
-    const entry=page.equipped[slot], taken=slot==='offhand'&&GEAR[page.equipped.weapon?.type]?.[1]==='two';
-    return '<button '+(entry?'data-item="'+entry.id+'" ':'disabled')+'><small>'+label+'</small>'+
-      (entry?'<span class="item-line">'+gearIcon(entry.type)+gearName(entry)+'</span>':taken?'Two-handed weapon':'Empty')+'</button>';
-  }).join('')+'</div>';
-  const items=page.items.map(entry=>{
-    const label=(entry.tier<0?'Broken T'+entry.tier:'Tier '+entry.tier)+(entry.enhance?' · +'+entry.enhance:'')+
-      (GEAR[entry.type]?.[3].includes(q.hero)?' · Affinity':'')+(entry.rune?' · Socketed':'');
-    return '<button class="shop-row '+(item?.id===entry.id||rune?.id===entry.id?'selected':'')+'" data-item="'+entry.id+'">'+
-      '<span class="item-line">'+gearIcon(entry.type)+'<span><b>'+gearName(entry)+'</b><small>'+label+'</small></span></span></button>';
-  }).join('');
-  const canEdit=!owner.owner||owner.owner===localPlayer;
-  let detail=rune?'<p>Selected rune '+gearName(rune)+' · Tier '+rune.tier+'. Select equipment to socket it.</p>':'';
-  if(item||rune) {
-    const target=item||rune, def=GEAR[target.type], summary=gearMetrics(target,q.hero);
-    const sale=itemSale(target), price=def?itemCost(target):null;
-    const stats=def?' · '+def[2]+' · +'+summary.damage.toFixed(1)+' damage · +'+summary.range.toFixed(0)+' range · '+Math.round(100*summary.rate)+'% speed of attack · '+Math.round(100*summary.speed)+'% movement · '+summary.armor.toFixed(2)+' defence':' · '+RUNE_TYPES[target.type][1]+' attack layer';
-    const action=(name,op,extra='',disabled=false)=>'<button data-gear-op="'+op+'" data-gear-id="'+target.id+'" '+extra+(disabled?' disabled':'')+'>'+name+'</button>';
-    let buttons='';
-    if(canEdit){
-      if(def&&target.tier>0) {
-        buttons=Object.entries(GEAR_SLOTS).filter(([id])=>gearSlot(target,id)).map(([id,label])=>
-          action('Equip '+label,'equip','data-slot="'+id+'"',id==='offhand'&&GEAR[page.equipped.weapon?.type]?.[1]==='two')
-        ).join('');
-        if(Object.values(page.equipped).some(e=>e?.id===target.id)) buttons+=action('Unequip','unequip');
-        if(target.rune) buttons+=action('Remove '+gearName(target.rune),'remove');
-        else if(rune) buttons+=action('Socket '+gearName(rune),'socket','data-rune="'+rune.id+'"');
-        if(forge) buttons+=action('Enhance · '+price.xp+' XP + '+price.coins+' coins + '+price.parts+' '+MATERIALS[price.material],
-          'enhance','data-expected="'+(target.enhance||0)+'"',(target.enhance||0)>=10||current.coins<price.coins||current.xp<price.xp||current.materials[price.material]<price.parts);
-      }
-      if(forge) buttons+=action((target.tier<0?'Scrap':'Sell')+' · '+sale.coins+' coins + '+sale.parts+' '+MATERIALS[sale.material],'sell','',!!target.rune);
-      buttons+=HEROES.map((h,i)=>i===q.hero?'':action('Give to '+h.name,'transfer','data-to="'+i+'"')).join('');
-    }
-    detail+='<div class="gear-detail"><div class="item-line">'+gearIcon(target.type)+'<b>'+gearName(target)+'</b></div><p>Tier '+target.tier+
-      (target.rune?' · '+gearName(target.rune):'')+stats+'</p>'+
-      (def?.[9]?'<p><b>'+ITEM_MOVES[def[9]][0]+'</b> · '+ITEM_MOVES[def[9]][2]+'</p>':'')+
-      (!canEdit?'<p>This player manages their own equipment.</p>':'')+
-      (!forge?'<p>Visit a Runeforge to enhance or sell equipment.</p>':'')+
-      '<div class="gear-actions">'+buttons+'</div></div>';
+function portraitPress(channel,index,open) {
+  const now=performance.now(), previous=gearUI.portrait;
+  if(previous?.channel===channel&&previous.index===index&&now-previous.at<=450) {
+    if(previous.timer) clearTimeout(previous.timer);
+    gearUI.portrait=null;open(true);return;
   }
+  if(previous?.timer) {clearTimeout(previous.timer);previous.single();}
+  const token={channel,index,at:now,single:()=>open(false)};
+  gearUI.portrait=token;
+  if(channel==='hud') token.timer=setTimeout(()=>{
+    if(gearUI.portrait!==token) return;
+    gearUI.portrait=null;open(false);
+  },450);
+  else open(false);
+}
+function characterScreenMarkup(hero,page) {
+  const k=hero.kind,tuning=current.tuning,kit=hero.kit,base=stat=>tunedHero(tuning,k,stat),movement=tuned(tuning,'party.speed');
+  const status=hero.afflictions||{}, slows=status.slow>current.t, weaker=status.weak>current.t;
+  const first=skillStats(hero,0,tuning), standardFirst=skillStats({...hero,kit:null},0,tuning);
+  const stats=[
+    ['Health capacity',hero.maxHp,base('hp'),0,''],
+    ['Armour rating',base('armor')+kit.armor,base('armor'),2,''],
+    ['Armour soak',100*armorSoak(base('armor')+kit.armor),100*armorSoak(base('armor')),1,'%'],
+    ['Dodge chance',100*base('defense'),100*base('defense'),1,'%'],
+    ['Movement speed',movement*(1+kit.speed)*(slows?.66:1),movement,1,' px/s'],
+    ['Attack speed',base('rate')*(1+kit.rate)*(slows?.73:1),base('rate'),2,'×'],
+    ['Primary attack power',first.power*(weaker?.66:1),standardFirst.power,1,''],
+    ['Primary attack range',first.range,standardFirst.range,0,' px'],
+    ['Damage multiplier',base('damage')*(weaker?.66:1),base('damage'),2,'×'],
+    ['Equipment damage',kit.damage,0,1,''],
+    ['Equipment range',kit.range,0,0,' px'],
+    ['Cooldown recovery',status.cool>current.t?.65:1,1,2,'×'],
+    ['Health regeneration',(2.2+hero.maxHp*.0058)*tuned(tuning,'party.regen'),(2.2+base('hp')*.0058)*tuned(tuning,'party.regen'),2,' HP/s']
+  ];
+  const fmt=(n,places,unit)=>Number(n.toFixed(places))+unit;
+  const summary='<h3>Stats</h3><dl class="character-stats">'+stats.map(([name,total,standard,digits,unit])=>{
+    const a=fmt(total,digits,unit),b=fmt(standard,digits,unit);
+    const color=a===b?'':total>standard?'stat-up':'stat-down';
+    return '<div><dt>'+name+'</dt><dd><b class="'+color+'">'+a+'</b> <span>('+b+')</span></dd></div>';
+  }).join('')+'</dl>';
+  const gear='<h3>Worn equipment</h3><div class="gear-grid">'+Object.entries(GEAR_SLOTS).map(([slot,label])=>{
+    const equip=page?.equipped?.[slot], primary=page?.equipped?.weapon;
+    const blocked=slot==='offhand'&&GEAR[primary?.type]?.[1]==='two'&&!(k===3&&primary.type==='hammer');
+    return '<div class="gear-detail"><small>'+label+'</small>'+(equip?
+      '<span class="item-line">'+gearIcon(equip.type)+gearName(equip)+'</span>':blocked?'Two-handed weapon':'Empty')+'</div>';
+  }).join('')+'</div>';
+  const available=availableActions(hero), bound=characterActions(hero,prefs.actionSlots);
+  const occupied=bound.map((id,i)=>{
+    const ready=available.includes(id), name=ready?actionInfo(hero,id,tuning).name:'Empty';
+    return '<div class="action-slot"><button data-action-slot="'+i+'" '+(!ready?'class="empty"':'')+
+      ' aria-label="Action '+(i+1)+', '+name+'">'+(i+1)+' · '+name+'</button>'+
+      (id!==null?'<button data-clear-action="'+i+'" aria-label="Clear action '+(i+1)+'">×</button>':'')+'</div>';
+  }).join('');
+  const sources=available.map(id=>{
+    const info=actionInfo(hero,id,tuning), gestures=labelsForAbility(prefs.bindings[k],id);
+    return '<div class="ability-allocation"><button data-drag-action="'+id+'" aria-pressed="'+(gearUI.assign===id)+'"><b>'+info.name+
+      '</b><small>'+gestures+'</small></button><label><span>HUD slot</span><select data-allocate-action="'+id+'" aria-label="Allocate '+info.name+'">'+
+      '<option value="">None</option>'+Array.from({length:ACTION_SLOTS},(_,i)=>'<option value="'+i+'" '+(bound[i]===id?'selected':'')+
+      '>Slot '+(i+1)+'</option>').join('')+'</select></label></div>';
+  }).join('');
+  return summary+gear+'<h3>Actions</h3><p>Drag an action into a HUD slot, or choose its slot from the list.</p>'+
+    '<div class="action-slots">'+occupied+'</div><div class="ability-list">'+sources+'</div>'+
+    '<div class="panel-actions">'+panelButton('Edit attack gestures','character-bindings')+panelButton('Reset HUD actions','action-reset')+'</div>';
+}
+function allocateAction(id,index) {
+  const hero=current?.heroes[gearUI.query.hero];
+  if(!hero||id!==null&&!availableActions(hero).includes(id)) return;
+  const layout=characterActions(hero,prefs.actionSlots);
+  prefs.actionSlots[hero.kind]=assignAction(layout,id,index);
+  gearUI.assign=null;
+  put('settings',prefs);renderPanel();
+}
+function renderGearPanel(forge=false) {
+  const q=gearUI.query,page=gearUI.page, ready=page?.hero===q.hero, hero=current.heroes[q.hero], items=gearUI.tab!=='character';
+  const head='<div class="gear-tabs"><button data-gear-tab="inventory" aria-pressed="'+items+'">Inventory</button>'+
+    '<button data-gear-tab="character" aria-pressed="'+!items+'">Character</button></div>'+
+    '<div class="option-grid">'+heroOptions(q.hero,'inventoryhero')+'</div>';
+  if(!ready) return head+'<p>Loading equipment…</p>';
+  if(!items) return head+characterScreenMarkup(hero,page);
+  const opt=(v,label)=>'<option value="'+v+'" '+(q.sort===v?'selected':'')+'>'+label+'</option>';
+  const controls='<div class="gear-filters"><input id="gearSearch" data-gear-filter="search" type="search" maxlength="75" placeholder="Find an item" aria-label="Find an item">'+
+    '<select data-gear-filter="sort" aria-label="Sort items">'+Object.entries({recent:'Newest',tier:'Highest tier',name:'Name',affinity:'Class affinity'}).map(([v,n])=>opt(v,n)).join('')+
+    '</select></div><div class="gear-filter-buttons" aria-label="Item groups">'+Object.entries(GEAR_FILTERS).map(([id,[name,icon]])=>
+      '<button data-gear-group="'+id+'" aria-pressed="'+q.filters.includes(id)+'" title="'+name+'">'+gearIcon(icon)+'<span>'+name+'</span></button>').join('')+
+      '<button data-gear-group="all">All</button></div>';
   const nav='<div class="gear-actions"><button data-inventory-page="-1" '+(page.page===0?'disabled':'')+'>Previous</button>'+
     '<button data-inventory-page="1" '+(page.page+1===page.pages?'disabled':'')+'>Next</button><small>Page '+(page.page+1)+' / '+page.pages+' · '+page.total+' items</small></div>';
-  return part+equipped+controls+detail+'<div class="shop-list">'+(items||'<p>No items match this filter.</p>')+'</div>'+nav;
+  const canEdit=!hero.owner||hero.owner===localPlayer;
+  const protectedItem=entry=>current.gearLocked&&current.playerCount>1&&page.worn[entry.id]>=0&&page.worn[entry.id]!==q.hero;
+  const ownerName=entry=>page.worn[entry.id]>=0?HEROES[page.worn[entry.id]].name:'';
+  const list=page.items.map(entry=>{
+    const label=(entry.tier<0?'Broken T'+entry.tier:'Tier '+entry.tier)+(entry.enhance?' · +'+entry.enhance:'')+
+      (GEAR[entry.type]?.[3].includes(q.hero)?' · Affinity':'')+(ownerName(entry)?' · '+ownerName(entry):'');
+    const slot=entry.tier>0?quickEquipSlot(entry,page.equipped,q.hero):null;
+    const allowed=canEdit&&slot&&!protectedItem(entry);
+    const color=HEROES[page.worn[entry.id]]?.color;
+    return '<div class="shared-item '+(page.gear?.id===entry.id||page.rune?.id===entry.id?'selected':'')+'"'+(color?' style="--wearer:'+color+'"':'')+'>'+
+      '<button data-quick-equip="'+entry.id+'" aria-label="Equip '+gearName(entry)+' on '+heroName(q.hero)+'" '+(allowed?'':'disabled')+'>+</button>'+
+      '<button data-item="'+entry.id+'" class="item-line">'+gearIcon(entry.type)+'<span><b>'+gearName(entry)+'</b><small>'+label+'</small></span></button></div>';
+  }).join('');
+  const rune=page.rune,target=page.gear||rune;
+  let detail='<p>Select an item to inspect its attributes.</p>';
+  if(target) {
+    const def=GEAR[target.type], summary=gearMetrics(target,q.hero), sale=itemSale(target), price=def?itemCost(target):null;
+    const data=def?def[2]+' · '+summary.damage.toFixed(1)+' damage · '+summary.range.toFixed(0)+' range · '+
+      Math.round(100*summary.rate)+'% attack speed · '+Math.round(100*summary.speed)+'% movement · '+summary.armor.toFixed(2)+' armour':
+      RUNE_TYPES[target.type][1]+' attack layer';
+    const locked=protectedItem(target), other=page.worn[target.id]>=0&&current.heroes[page.worn[target.id]]?.owner&&current.heroes[page.worn[target.id]].owner!==localPlayer;
+    const action=(name,op,extra='',disabled=false)=>'<button data-gear-op="'+op+'" data-gear-id="'+target.id+'" '+extra+(disabled?' disabled':'')+'>'+name+'</button>';
+    let actions='';
+    if(canEdit&&!locked) {
+      if(def&&target.tier>0) {
+        actions=Object.entries(GEAR_SLOTS).filter(([slot])=>gearSlot(target,slot,q.hero)).map(([slot,label])=>
+          action('Equip '+label,'equip','data-slot="'+slot+'" ',slot==='offhand'&&!offhandFits(page.equipped.weapon,target,q.hero))).join('');
+        if(page.worn[target.id]===q.hero) actions+=action('Unequip','unequip');
+        if(!other) {
+          if(target.rune) actions+=action('Remove '+gearName(target.rune),'remove');
+          else if(rune) actions+=action('Socket '+gearName(rune),'socket','data-rune="'+rune.id+'" ');
+          if(forge) actions+=action('Enhance · '+price.xp+' XP + '+price.coins+' coins + '+price.parts+' '+MATERIALS[price.material],
+            'enhance','data-expected="'+(target.enhance||0)+'" ',(target.enhance||0)>=10||current.coins<price.coins||current.xp<price.xp||current.materials[price.material]<price.parts);
+        }
+      }
+      if(forge&&!other) actions+=action((target.tier<0?'Scrap':'Sell')+' · '+sale.coins+' coins + '+sale.parts+' '+MATERIALS[sale.material],'sell','',!!target.rune);
+    }
+    detail='<div class="item-line">'+gearIcon(target.type)+'<b>'+gearName(target)+'</b></div><p>Tier '+target.tier+
+      ' · '+data+(ownerName(target)?' · Worn by '+ownerName(target):'')+'</p>'+
+      (def?.[9]?'<p>'+ITEM_MOVES[def[9]][0]+' · '+ITEM_MOVES[def[9]][2]+'</p>':'')+
+      (target.rune?'<p>Socketed '+gearName(target.rune)+'</p>':rune?'<p>Selected '+gearName(rune)+'</p>':'')+
+      (locked?'<p>The host protects equipped items.</p>':!canEdit?'<p>This player manages their own equipment.</p>':'')+
+      '<div class="gear-actions">'+actions+'</div>';
+  }
+  return head+controls+'<div class="gear-detail fixed-item-detail">'+detail+'</div><div class="shared-item-list">'+
+    (list||'<p>No items match this filter.</p>')+'</div>'+nav;
 }
+function heroName(kind) {return HEROES[kind].name;}
+
 function refreshInventorySearch() {
   const search=$('gearSearch');
   if(search) search.value=gearUI.query.search;
@@ -825,6 +928,7 @@ function renderPanel() {
     body.innerHTML='<div class="panel-actions">'+panelButton('Resume','dismiss','primary')+
       panelButton('Controls','help')+panelButton('Settings','settings')+panelButton('Inventory','inventory')+panelButton(document.fullscreenElement?'Exit full screen':'Full screen','fullscreen')+
       (prefs.dev?panelButton('Dev menu','dev'):'')+
+      (networked&&lobby.isHost?'<div class="settings-list"><label>Lock equipped items in co-op<input data-gear-lock type="checkbox" '+(current?.gearLocked?'checked':'')+'></label></div>':'')+
       (networked?panelButton('PlayLink lobby','open-playlink')+
       panelButton('Co-op preferences','coop-config'):'')+panelButton(networked?'Leave co-op':'Return to title','quit-check','danger')+'</div>';
   } else if (modal==='quit-check') {
@@ -834,13 +938,15 @@ function renderPanel() {
   } else if (modal==='map') {
     const {dungeon,level,stage}=levelDetails();
     title.textContent=level;
-    body.innerHTML='<p>'+dungeon+' · Level '+(current.level+1)+' of 5 · '+stage+'</p>'+
+    body.innerHTML='<p>'+dungeon+' · Level '+(current.level+1)+' of 5 · '+stage+'</p>'+(current.chart?'<p>Solid lines are explored. Dashed lines are revealed by the wall map.</p>':'')+
       '<canvas id="insideMap" class="map-inside" aria-label="Explored rooms, branches and Waystones"></canvas>';
     drawLocalMap();
   } else if (modal==='inventory') {
-    title.textContent='Inventory';
-    body.innerHTML=inventoryMarkup();
+    title.textContent='Party';
+    const scroll=body.scrollTop;
+    body.innerHTML=renderGearPanel();
     refreshInventorySearch();
+    body.scrollTop=scroll;
   } else if (modal==='shop') {
     title.textContent='Runeforge';
     renderShop(body);
@@ -866,7 +972,7 @@ function renderShop(body) {
     '<span style="color:'+MATERIAL_COLORS[i]+'">'+name+' '+current.materials[i]+'</span>').join('')+'</div>';
   let list='', detail='', payable=false;
   if(shopTab===5) {
-    body.innerHTML=stock+'<div class="option-grid">'+tabs+'</div>'+inventoryMarkup(true);
+    body.innerHTML=stock+'<div class="option-grid">'+tabs+'</div>'+renderGearPanel(true);
     refreshInventorySearch();body.scrollTop=scroll;return;
   }
   if (shopTab===4) {
@@ -910,9 +1016,9 @@ function drawMap(canvas,nearby) {
   if (canvas.width!==w||canvas.height!==h) {canvas.width=w;canvas.height=h;}
   const c=canvas.getContext('2d');
   c.clearRect(0,0,w,h);
-  const mini=nearby!==undefined, first=mini?Math.max(0,nearby-2):0, last=mini?Math.min(15,nearby+2):15;
+  const mini=nearby!==undefined, first=mini&&!current.chart?Math.max(0,nearby-2):0, last=mini&&!current.chart?Math.min(15,nearby+2):15;
   const used=new Set(current.explored.filter(i=>i>=first&&i<=last));
-  const branches=map.branches.filter(b=>used.has(b.room));
+  const branches=[...map.branches,...map.secrets.filter(door=>current.opened.includes(door.id)).map(door=>({room:door.room,from:door,to:door.to}))].filter(b=>current.chart||used.has(b.room));
   const points=map.rooms.slice(first,last+1).concat(branches.map(b=>b.to));
   const xmin=Math.min(...points.map(p=>p.x))-4*TILE, xmax=Math.max(...points.map(p=>p.x))+4*TILE;
   const ymin=map.rooms[first].y-5*TILE,ymax=map.rooms[last].y+5*TILE;
@@ -920,18 +1026,25 @@ function drawMap(canvas,nearby) {
   const transform=a=>[margin+(a.x-xmin)/(xmax-xmin)*(w-margin*2),margin+(a.y-ymin)/(ymax-ymin)*(h-margin*2)];
   c.lineWidth=mini?1.3:2.2;c.strokeStyle='#87958c';
   for (let i=1;i<map.rooms.length;i++) {
-    if (!used.has(i)||!used.has(i-1)) continue;
+    const explored=used.has(i)&&used.has(i-1);
+    if ((!explored&&!current.chart)||i<=first||i>last) continue;
+    c.strokeStyle=explored?'#b5c0af':'#5e685f';
+    c.setLineDash(explored?[]:[4,4]);
     const from=map.rooms[i-1], to=map.rooms[i];
     const a=transform(from),b=transform(to),m=transform({x:0,y:(to.approach.middle+0.5)*TILE})[1];
     c.beginPath();c.moveTo(...a);c.lineTo(a[0],m);c.lineTo(b[0],m);c.lineTo(...b);c.stroke();
   }
-  c.strokeStyle='#b4a480';
   for (const branch of branches) {
+    const explored=used.has(branch.room);
+    c.strokeStyle=explored?'#b4a480':'#576060';
+    c.setLineDash(explored?[]:[3,4]);
     c.beginPath();c.moveTo(...transform(map.rooms[branch.room]));c.lineTo(...transform(branch.from));c.lineTo(...transform(branch.to));c.stroke();
   }
-  for (const room of map.rooms) if (used.has(room.i)) {
-    const [x,y]=transform(room);c.fillStyle=map.theme.trim;const size=mini?2:4;
-    c.fillRect(x-size,y-size,size*2,size*2);
+  c.setLineDash([]);
+  for (const room of map.rooms) if(room.i>=first&&room.i<=last&&(used.has(room.i)||current.chart)) {
+    const [x,y]=transform(room),size=mini?2:4;
+    if(used.has(room.i)){c.fillStyle=map.theme.trim;c.fillRect(x-size,y-size,size*2,size*2);}
+    else {c.strokeStyle='#68736a';c.strokeRect(x-size,y-size,size*2,size*2);}
   }
   for (const door of map.doors) if (used.has(door.room)||used.has(door.room-1)) {
     const [x,y]=transform({x:door.x+door.w/2,y:door.y+door.h/2});
@@ -974,6 +1087,27 @@ $('overlay').addEventListener('pointerup',e=>{
 },{passive:true});
 $('overlay').addEventListener('pointercancel',e=>overlayTouches.delete(e.pointerId),{passive:true});
 
+let actionDrag=null;
+$('panelBody').addEventListener('pointerdown',e=>{
+  const node=e.target.closest('[data-drag-action],[data-action-slot]');
+  if(!node||!gearActive()||gearUI.tab!=='character'||e.button!==0) return;
+  const id=node.dataset.dragAction!==undefined?actionId(node.dataset.dragAction):
+    characterActions(current.heroes[gearUI.query.hero],prefs.actionSlots)[+node.dataset.actionSlot];
+  if(id===null||id===undefined) return;
+  actionDrag={id,pointer:e.pointerId,x:e.clientX,y:e.clientY};
+  node.setPointerCapture?.(e.pointerId);
+});
+$('panelBody').addEventListener('pointerup',e=>{
+  const drag=actionDrag;
+  if(!drag||drag.pointer!==e.pointerId) return;
+  actionDrag=null;
+  if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<9) return;
+  gearUI.ignoreDrag=performance.now()+350;
+  const target=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-action-slot]');
+  if(target) allocateAction(drag.id,+target.dataset.actionSlot);
+});
+$('panelBody').addEventListener('pointercancel',()=>{actionDrag=null;});
+
 document.addEventListener('click',e=>{
   const button=e.target.closest('button');
   if (!button || button.disabled) return;
@@ -1001,7 +1135,14 @@ document.addEventListener('click',e=>{
     put('settings',prefs);renderPanel();return;
   }
   if (d.world!==undefined) {worldPick=+d.world;drawWorld();return;}
-  if (d.heroSwitch!==undefined&&context()) {command({type:'switch',hero:+d.heroSwitch});return;}
+  if(d.heroSwitch!==undefined&&current&&!modal) {
+    const id=+d.heroSwitch;
+    portraitPress('hud',id,double=>{
+      if(double&&current&&!modal) {openGear(id,'character');setModal('inventory');}
+      else if(context()&&!current.heroes[id].owner&&current.heroes[id].status==='up') command({type:'switch',hero:id});
+    });
+    return;
+  }
   if (d.shophero!==undefined&&modal==='shop') {
     shopTab=+d.shophero;shopQuote=null;if(shopTab===5) openGear();renderPanel();return;
   }
@@ -1015,7 +1156,39 @@ document.addEventListener('click',e=>{
     renderPanel();return;
   }
   if(d.itemMove&&context()) {command({type:'itemCast',move:d.itemMove});return;}
-  if(gearActive()&&d.inventoryhero!==undefined) {openGear(+d.inventoryhero);renderPanel();return;}
+  if(gearActive()&&d.inventoryhero!==undefined) {
+    const id=+d.inventoryhero;
+    portraitPress('inventory',id,double=>{
+      if(!gearActive()) return;
+      gearUI.query.hero=id;gearUI.assign=null;
+      if(double) gearUI.tab='character';
+      gearQuery();renderPanel();
+    });
+    return;
+  }
+  if(gearActive()&&d.gearTab) {gearUI.tab=d.gearTab;gearUI.assign=null;renderPanel();return;}
+  if(gearActive()&&d.gearGroup) {
+    const id=d.gearGroup,last=gearUI.filterTap;
+    gearUI.query.filters=id==='all'?Object.keys(GEAR_FILTERS):
+      last===id?[id]:toggleGearFilter(gearUI.query.filters,id);
+    gearUI.filterTap=last===id||id==='all'?null:id;
+    gearUI.query.page=0;gearQuery();renderPanel();return;
+  }
+  if(gearActive()&&d.quickEquip!==undefined) {gearAction({id:+d.quickEquip,op:'equip'});renderPanel();return;}
+  if(gearActive()&&gearUI.tab==='character'&&d.dragAction!==undefined) {
+    if((gearUI.ignoreDrag||0)>performance.now()) return;
+    gearUI.assign=actionId(d.dragAction);renderPanel();return;
+  }
+  if(gearActive()&&gearUI.tab==='character'&&d.actionSlot!==undefined) {
+    if(gearUI.assign!==null) allocateAction(gearUI.assign,+d.actionSlot);
+    else {
+      gearUI.assign=characterActions(current.heroes[gearUI.query.hero],prefs.actionSlots)[+d.actionSlot];
+      renderPanel();
+    }
+    return;
+  }
+  if(gearActive()&&gearUI.tab==='character'&&d.clearAction!==undefined) {allocateAction(null,+d.clearAction);return;}
+
   if(gearActive()&&d.inventoryPage!==undefined) {gearUI.query.page=gearUI.page.page+ +d.inventoryPage;gearQuery();renderPanel();return;}
   if(gearActive()&&d.item!==undefined) {
     const id=+d.item;
@@ -1094,6 +1267,13 @@ document.addEventListener('click',e=>{
     else dismissPanel();
   }
   if (action==='help'||action==='settings') setModal(action,true,modal==='pause'?'pause':null);
+  if(action==='character-bindings'&&gearActive()) {
+    bindingDraft=checkBindings(prefs.bindings);bindingHero=gearUI.query.hero;
+    setModal('bindings',true,modal);return;
+  }
+  if(action==='action-reset'&&gearActive()) {
+    prefs.actionSlots[gearUI.query.hero]=null;gearUI.assign=null;put('settings',prefs);renderPanel();return;
+  }
   if(action==='inventory'&&current){openGear();setModal('inventory',true,modal);return;}
   if (action==='continue') startSolo(prefs.difficulty,prefs.hero,true);
   if (action==='start') {
@@ -1167,6 +1347,14 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{
   const node=e.target,d=node.dataset;
   if (!d) return;
+  if(d.gearLock!==undefined&&networked&&lobby.isHost) {command({type:'gear-lock',value:node.checked});return;}
+  if(gearActive()&&d.allocateAction!==undefined) {
+    const action=actionId(d.allocateAction);
+    const slots=characterActions(current.heroes[gearUI.query.hero],prefs.actionSlots);
+    const slot=node.value===''?slots.indexOf(action):+node.value;
+    if(slot>=0) allocateAction(node.value===''?null:action,slot);
+    return;
+  }
   if(gearActive()&&['search','filter','sort'].includes(d.gearFilter)) {
     gearUI.query[d.gearFilter]=node.value;gearUI.query.page=0;gearQuery();renderPanel();return;
   }
@@ -1178,7 +1366,7 @@ document.addEventListener('change',e=>{
   if (d.bindingHero!==undefined&&HEROES[+node.value]) {bindingHero=+node.value;renderPanel();return;}
   if (d.bind&&ACTION_GESTURES.some(([id])=>id===d.bind)) {
     if (node.value==='') delete bindingDraft[bindingHero][d.bind];
-    else if ([0,1,2].includes(+node.value)) bindingDraft[bindingHero][d.bind]=+node.value;
+    else if (actionId(node.value)!==null) bindingDraft[bindingHero][d.bind]=actionId(node.value);
     refreshBindings();
   }
 });

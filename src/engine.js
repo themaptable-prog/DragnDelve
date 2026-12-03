@@ -2,7 +2,7 @@
 
 const FORMATION = [{forward:-66,side:-63},{forward:-66,side:63},{forward:-112,side:0}];
 const SPAWN_OFFSETS = [[-33,-29],[33,-29],[-33,29],[33,29]];
-const VALID_MODES = new Set(['checkpoint','shop','chest','exit','back','door','switch']);
+const VALID_MODES = new Set(['checkpoint','shop','chest','exit','back','door','switch','chart','secret']);
 const newCampaign = (difficulty,seed=1+Math.floor(Math.random()*4294967294)) => ({
   seed,
   version:SAVE_VERSION, difficulty, dungeon:0, level:0, furthest:0, complete:false, checkpoint:'camp0',
@@ -59,6 +59,7 @@ class Expedition {
     this.saved.seed=this.data.seed;
     this.saved.legacyFloor=this.data.legacyFloor;
     this.hooks = hooks;
+    this.gearLocked=save.gearLocked!==false;
     this.setTuning(this.data.tuning);
     this.seats = {...seats};
     this.online = new Set(Object.keys(seats));
@@ -88,6 +89,8 @@ class Expedition {
     this.data.checkpoint=checkpoint;
     this.spawn=this.map.objects.find(o=>o.id===checkpoint) || this.map.objects[0];
     this.opened=new Set(realm.opened || []);
+    this.chart=!!realm.chart;
+    this.activeTraps={};this.trapRoster={};this.trapRetry={};this.doorMotion={};
     this.keys=new Set(realm.keys || []);this.gems=new Set(realm.gems||[]);
     this.discovered=new Set(realm.discovered || ['camp0']);
     this.explored=new Set(realm.explored || []);
@@ -131,7 +134,7 @@ class Expedition {
       const hp=tunedHero(this.tuning,kind,'hp');
       return {kind,x:this.spawn.x+offset[0],y:this.spawn.y+offset[1],radius:15,hp,maxHp:hp,angle:PI/2,
         upgrades:this.data.upgrades[kind],owner:null,leader:null,offset:null,followAt:0,followLocked:false,holding:false,holdOwner:null,
-        itemCD:{},itemGuard:0,renew:0,status:'up',until:0,lastHurt:-100,guard:0,global:0,cds:[0,0,0],channel:null,pending:[],revive:0,path:null,fixtureContacts:new Set()};
+        afflictions:{},drainAt:0,itemCD:{},itemGuard:0,renew:0,status:'up',until:0,lastHurt:-100,guard:0,global:0,cds:[0,0,0],channel:null,pending:[],revive:0,path:null,fixtureContacts:new Set()};
     });
     for(const hero of this.heroes) this.refreshKit(hero);
     this.syncSeats();
@@ -199,7 +202,7 @@ class Expedition {
   }
 
   pointWalkable(x,y,enemy=false,ignoreDoor) {
-    if (!realmPoint(this.map,x,y,null,this.opened,ignoreDoor)) return false;
+    if (!realmPoint(this.map,x,y,null,this.opened,ignoreDoor,this.activeTraps)) return false;
     if (enemy) {
       for (const b of this.barriers) if (b.hp>0 && segmentDistance({x,y},b.a,b.b)<13) return false;
     }
@@ -346,6 +349,14 @@ class Expedition {
       return;
     }
     if (msg.type==='interact') { this.interact(player,hero,msg); return; }
+    if (msg.type==='gear-lock') {
+      if(player===this.hooks.host?.()&&typeof msg.value==='boolean') {
+        this.gearLocked=msg.value;this.data.gearLocked=msg.value;
+        this.saved.gearLocked=msg.value;
+        this.hooks.save?.(this.saved);
+      }
+      return;
+    }
     if (msg.type==='gear') {this.tradeGear(player,hero,msg);return;}
     if (msg.type==='itemCast') {if(!this.shops.has(player)&&(msg.x===undefined||this.validPoint(msg))) this.specialGearMove(hero,msg);return;}
     if (msg.type==='buy' || msg.type==='basket' || msg.type==='upgrade') { this.purchase(player,hero,msg); return; }
@@ -404,18 +415,28 @@ class Expedition {
 
   canInteract(hero,obj) {
     const point=interactionPoint(this.map,obj,hero);
-    return !this.opened.has(obj.id) && distance(hero,point)<=this.value('party.reach') &&
-      traceLine(hero,point,(x,y)=>this.pointWalkable(x,y,false,obj.type==='door'?obj.id:undefined)).clear;
+    const secret=obj.type==='secret';
+    return !this.opened.has(obj.id) && distance(hero,point)<=(secret?82:this.value('party.reach')) &&
+      (!secret||Math.sign(hero.x-obj.x)===-obj.side) &&
+      traceLine(hero,point,(x,y)=>this.pointWalkable(x,y,false,obj.type==='door'||secret?obj.id:undefined)).clear;
   }
 
   nearestObject(hero) {
-    return this.map.objects.filter(o=>this.canInteract(hero,o))
+    return this.map.objects.filter(o=>o.type!=='secret'&&this.canInteract(hero,o))
       .sort((a,b)=>distance(hero,a)-distance(hero,b))[0];
   }
 
   interact(player,hero,msg) {
     const obj=typeof msg.id==='string' ? this.map.objects.find(o=>o.id===msg.id) : this.nearestObject(hero);
     if (!obj || !VALID_MODES.has(obj.type) || !this.canInteract(hero,obj)) return;
+    if(obj.type==='chart') {
+      this.chart=true;this.opened.add(obj.id);
+      this.event('key',obj.x,obj.y,{player,text:'Wall map found · Unexplored rooms are now outlined.'});return;
+    }
+    if(obj.type==='secret') {
+      this.opened.add(obj.id);this.doorMotion[obj.id]=this.t+.72;
+      this.event('break',obj.x,obj.y,{player,text:'A hidden chamber opens.'});return;
+    }
     if(obj.type==='switch') {
       this.opened.add(obj.id);this.opened.add(obj.door);
       this.event('key',obj.x,obj.y,{player,text:'Rune gate opened'});return;
@@ -544,8 +565,8 @@ class Expedition {
       const base=this.map.props[p.id];
       if (p.hp!==base.hp||distance(p,base)>1) props[p.id]={x:Math.round(p.x),y:Math.round(p.y),hp:p.hp,angle:p.angle};
     }
-    this.data.realms[this.map.progress]={version:2,seed:this.map.seed,gems:[...this.gems],density:this.map.density,enemies,props,keys:[...this.keys],opened:[...this.opened],discovered:[...this.discovered],
-      explored:[...this.explored],loot:this.loot.map(({x,y,kind,qty,key,item,recipient})=>({x:Math.round(x),y:Math.round(y),kind,qty,key,item,recipient}))};
+    this.data.realms[this.map.progress]={version:2,seed:this.map.seed,chart:this.chart,gems:[...this.gems],density:this.map.density,enemies,props,keys:[...this.keys],opened:[...this.opened],discovered:[...this.discovered],
+      explored:[...this.explored],loot:this.loot.filter(drop=>drop.kind!==-4).map(({x,y,kind,qty,key,item,recipient})=>({x:Math.round(x),y:Math.round(y),kind,qty,key,item,recipient}))};
   }
 
   save() {
@@ -606,33 +627,37 @@ class Expedition {
   tradeGear(player,hero,msg) {
     const inventory=this.data.inventory, owner=Number.isInteger(msg.hero)?this.heroes[msg.hero]:null;
     if(!owner||owner.owner&&owner.owner!==player||!Number.isSafeInteger(msg.id)) return;
-    const item=inventory.items.find(i=>i.id===msg.id&&i.hero===owner.kind);
+    const item=inventory.items.find(i=>i.id===msg.id);
     if(!item) return;
+    const wearer=wearingHero(inventory,item.id), other=this.heroes[wearer];
+    const locked=this.gearLocked&&this.online.size>1&&wearer>=0&&wearer!==owner.kind;
+    if(locked||msg.op!=='equip'&&other?.owner&&other.owner!==player) {
+      this.event('command',hero.x,hero.y,{player,text:'The other hero’s equipped item is protected.'});return;
+    }
     const gear=GEAR[item.type], kit=inventory.equipped[owner.kind];
-    const clearSlots=id=>{ for(const slot of Object.keys(kit)) if(kit[slot]===id) delete kit[slot]; };
+    const clearSlots=id=>{ for(const set of inventory.equipped) for(const slot of Object.keys(set)) if(set[slot]===id) delete set[slot]; };
     const forge=this.map.objects.find(o=>o.id===this.shops.get(player));
     const atForge=forge&&distance(hero,forge)<=this.value('party.reach')+20;
     if(msg.op==='equip') {
-      const target=gearSlot(item,msg.slot);
+      const loadout=Object.fromEntries(Object.entries(kit).map(([slot,id])=>[slot,inventory.items.find(i=>i.id===id)]));
+      const target=msg.slot===undefined?quickEquipSlot(item,loadout,owner.kind):gearSlot(item,msg.slot,owner.kind);
       if(!target||item.tier<1) return;
-      if(target==='offhand'&&GEAR[inventory.items.find(i=>i.id===kit.weapon)?.type]?.[1]==='two') {
-        this.event('command',hero.x,hero.y,{player,text:'Unequip your two-handed weapon first.'});return;
+      if(target==='offhand'&&!offhandFits(loadout.weapon,item,owner.kind)) {
+        this.event('command',hero.x,hero.y,{player,text:'The main-hand weapon occupies the off hand.'});return;
       }
       clearSlots(item.id);
-      if(gear[1]==='two') delete kit.offhand;
+      if(target==='weapon'&&!offhandFits(item,loadout.offhand,owner.kind)) delete kit.offhand;
       kit[target]=item.id;
-    } else if(msg.op==='unequip') clearSlots(item.id);
-    else if(msg.op==='transfer') {
-      const to=Number.isInteger(msg.to)?this.heroes[msg.to]:null;
-      if(!to||to===owner) return;
-      clearSlots(item.id);item.hero=to.kind;
+    } else if(msg.op==='unequip') {
+      if(wearer!==owner.kind) return;
+      clearSlots(item.id);
     } else if(msg.op==='socket'&&gear&&item.tier>0&&!item.rune) {
-      const rune=inventory.items.find(i=>i.id===msg.rune&&i.hero===owner.kind&&RUNE_TYPES[i.type]);
+      const rune=inventory.items.find(i=>i.id===msg.rune&&RUNE_TYPES[i.type]);
       if(!rune) return;
       item.rune={id:rune.id,type:rune.type,tier:rune.tier};
       inventory.items=inventory.items.filter(i=>i.id!==rune.id);
     } else if(msg.op==='remove'&&item.rune) {
-      inventory.items.push({...item.rune,hero:owner.kind,enhance:0});
+      inventory.items.push({...item.rune,enhance:0});
       delete item.rune;
     } else if(msg.op==='sell'&&atForge) {
       if(item.rune) return;
@@ -649,6 +674,7 @@ class Expedition {
     } else return;
     inventory.revision++;
     this.refreshKit(owner);
+    if(other&&other!==owner) this.refreshKit(other);
     this.event('command',hero.x,hero.y,{player,text:'Inventory updated'});
   }
 
@@ -682,7 +708,7 @@ class Expedition {
     const aim=msg.x===undefined?hero.angle:bearing(hero,msg);
     hero.itemCD[move]=this.t+ITEM_MOVES[move][1];
     hero.global=this.t+.37;
-    const power=(35+kit.damage*.70)*this.value('cast.power');
+    const power=(35+kit.damage*.70)*this.value('cast.power')*this.attackCondition(hero);
     const color='#ccddfc';
     if(move==='dash') {
       const point=polar(hero,aim,138+Math.min(100,kit.speed*260));
@@ -707,7 +733,7 @@ class Expedition {
 
   skillLayer(hero,skill,aim) {
     const tier=skill.tier, attack=!['shield','chant','disrupt','barrier'].includes(skill.mode);
-    const power=skill.power*(hero.owner?1:this.value('party.cpuDamage'));
+    const power=skill.power*(hero.owner?1:this.value('party.cpuDamage'))*this.attackCondition(hero);
     const utilityPower=16+hero.kit.damage*.25+tier*1.18;
     const end=traceLine(hero,polar(hero,aim.angle,Math.min(153,skill.range)),(x,y)=>this.pointWalkable(x,y)).point;
     const color=HEROES[hero.kind].light;
@@ -723,7 +749,7 @@ class Expedition {
     if(tier===30) this.gearAttack(hero,'area',hero,aim.angle,120,(attack?power:utilityPower)*.30,color);
     for(const rune of hero.kit.runes) {
       const [,shape,runeColor]=RUNE_TYPES[rune.type];
-      this.gearAttack(hero,shape,hero,aim.angle,shape==='line'?235:101,8+rune.tier*2.35,runeColor);
+      this.gearAttack(hero,shape,hero,aim.angle,shape==='line'?235:101,(8+rune.tier*2.35)*this.attackCondition(hero),runeColor);
     }
   }
 
@@ -745,11 +771,19 @@ class Expedition {
     }
     const heroes=this.heroes.filter(h=>h.status==='up');
     this.loot=this.loot.filter(drop=>{
-      if(!drop.qty) return false;
+      if(!drop.qty||drop.kind===-4&&this.t>=drop.until) return false;
       if(this.t-drop.born<.35) return true;
+      const collect=Math.min(attraction,this.value('loot.collect'));
+      if(drop.kind===-4) {
+        const recipient=heroes.filter(h=>h.hp<h.maxHp-.01&&distance(h,drop)<=collect&&this.clear(h,drop))
+          .sort((a,b)=>distance(a,drop)-distance(b,drop))[0];
+        if(!recipient) return true;
+        recipient.hp=Math.min(recipient.maxHp,recipient.hp+Math.max(6,recipient.maxHp*drop.heal));
+        this.event('heal',drop.x,drop.y);return false;
+      }
       const picker=heroes.filter(h=>distance(h,drop)<attraction&&this.clear(h,drop)).sort((a,b)=>distance(a,drop)-distance(b,drop))[0];
       if(!picker) return true;
-      const d=distance(drop,picker), collect=Math.min(attraction,this.value('loot.collect'));
+      const d=distance(drop,picker);
       if(d>collect) {
         const step=Math.min(d,dt*(130+(attraction-d)*3));
         const next=polar(drop,bearing(drop,picker),step);
@@ -758,10 +792,9 @@ class Expedition {
       if(drop.kind===-2){this.keys.add(drop.key);this.event('key',drop.x,drop.y,{text:'Iron key collected'});}
       else if(drop.kind===-3) {
         const inventory=this.data.inventory;
-        const kind=drop.recipient??(picker.owner?picker.kind:picker.leader??picker.kind);
-        inventory.items.push({...drop.item,id:++inventory.next,hero:kind});
+        inventory.items.push({...drop.item,id:++inventory.next});
         inventory.revision++;
-        this.event('loot',drop.x,drop.y,{text:gearName(drop.item)+' · '+HEROES[kind].name});
+        this.event('loot',drop.x,drop.y,{text:gearName(drop.item)+' added to party inventory'});
       } else {
         if(drop.kind===-1) this.data.coins+=drop.qty;
         else this.data.materials[drop.kind]+=drop.qty;
@@ -801,7 +834,7 @@ class Expedition {
     hero.aimed=true;
     hero.lastCast=this.t;
     const blessed=this.blessed(hero);
-    const rate=tunedHero(this.tuning,hero.kind,'rate')*(blessed?this.value('cast.chantSpeed'):1);
+    const rate=tunedHero(this.tuning,hero.kind,'rate')*(hero.afflictions.slow?.73:1)*(blessed?this.value('cast.chantSpeed'):1);
     hero.global=this.t+this.value('cast.lock')/rate;
     this.lastAttack=this.t;
     this.noise(hero,hero.owner?330:235);
@@ -823,7 +856,7 @@ class Expedition {
     if (!hero.channel) return;
     const slot=hero.channel.slot;
     hero.channel=null;
-    hero.cds[slot]=this.t+this.skill(hero,slot).cd/(tunedHero(this.tuning,hero.kind,'rate')*(this.blessed(hero)?this.value('cast.chantSpeed'):1));
+    hero.cds[slot]=this.t+this.skill(hero,slot).cd/(tunedHero(this.tuning,hero.kind,'rate')*(hero.afflictions.slow?.73:1)*(this.blessed(hero)?this.value('cast.chantSpeed'):1));
     hero.global=Math.max(hero.global,this.t+0.14);
   }
 
@@ -842,7 +875,7 @@ class Expedition {
     if (this.t+0.0001<active.tick) return;
     const skill=this.skill(hero,active.slot);
     if (!skill.duration || !skill.interval) { this.stopChannel(hero); return; }
-    active.tick=this.t+skill.interval/(this.blessed(hero)&&skill.mode!=='chant'?1+(this.value('cast.chantSpeed')-1)*0.69:1);
+    active.tick=this.t+skill.interval/(hero.afflictions.slow?.73:1)/(this.blessed(hero)&&skill.mode!=='chant'?1+(this.value('cast.chantSpeed')-1)*0.69:1);
     if (skill.mode==='chant') {
       for (const member of this.heroes) if (member.status==='up' && distance(member,hero)<skill.range && this.clear(member,hero)) {
         member.hp=Math.min(member.maxHp,member.hp+skill.power);
@@ -860,7 +893,7 @@ class Expedition {
     const {mode,range,width,power,stage:tier}=skill;
     const color=mode==='fireball'?'#ff9e53':HEROES[hero.kind].light;
     const end={x:aim.x,y:aim.y};
-    const scale=tunedHero(this.tuning,hero.kind,'damage')*(this.blessed(hero)?this.value('cast.chantDamage'):1)*(hero.owner?1:this.value('party.cpuDamage'));
+    const scale=tunedHero(this.tuning,hero.kind,'damage')*this.attackCondition(hero)*(this.blessed(hero)?this.value('cast.chantDamage'):1)*(hero.owner?1:this.value('party.cpuDamage'));
     const hurt=(enemy,m=1)=>this.hitEnemy(enemy,power*m*scale,hero);
     const sameSide=(e,r=range)=>distance(e,hero)<r+e.radius && this.clear(hero,e);
     const show=(kind,data={},time)=>this.effect(kind,hero,{angle:aim.angle,color,tier,...data},time);
@@ -1012,6 +1045,10 @@ class Expedition {
     this.data.stats.kills++;
     this.data.xp+=Math.round(([0,5,12,21,118,230][enemy.rank]+this.map.dungeon*2)*this.value('loot.xp')*(1+Math.min(this.value('loot.chainCap'),(this.chain-1)*this.value('loot.chainStep'))));
     this.drop(enemy,[0,4,10,17,39,67][enemy.rank]+this.map.dungeon, [0,1,2,4,7,12][enemy.rank]);
+    if(Math.random()<[0,.035,.18,.48,.95,1][enemy.rank]) {
+      this.loot.push({id:++this.uid,x:enemy.x,y:enemy.y,kind:-4,qty:1,born:this.t,until:this.t+4.5+enemy.rank*1.65,
+        heal:[0,.13,.21,.33,.5,.7][enemy.rank],size:enemy.rank});
+    }
     if(Math.random()<[0,.009,.035,.080,.9,1][enemy.rank]) this.lootGear(enemy,enemy.rank===5?4:enemy.rank===4?2:1,source);
     if (enemy.key && !this.opened.has('lock'+enemy.room) && !this.keys.has(enemy.key)) {
       this.loot.push({x:enemy.x,y:enemy.y,id:++this.uid,kind:-2,key:enemy.key,qty:1,born:this.t});
@@ -1065,14 +1102,15 @@ class Expedition {
     const rating=tunedHero(this.tuning,hero.kind,'armor')+(hero.kit?.armor||0);
     const armor=armorSoak(rating);
     const amount=Math.max(1,Math.round(damage*low*(1-armor)*multiplier*(1-disruption*0.13)*(other?0.9:1)));
-    hero.pending.push({at:this.t+this.value('cast.reaction'),amount});
+    hero.pending.push({at:this.t+this.value('cast.reaction'),amount,affliction:enemy.affliction});
     if (hero.pending.length>1 && hero.pending.at(-2).at>hero.pending.at(-1).at) hero.pending.sort((a,b)=>a.at-b.at);
   }
 
-  applyDamage(hero,dmg) {
+  applyDamage(hero,dmg,affliction) {
     if (hero.status!=='up' || this.protected(hero)) return;
     hero.hp=Math.max(0,hero.hp-dmg);
     hero.lastHurt=this.t;
+    if(affliction&&hero.hp>0) this.applyAffliction(hero,affliction);
     this.effect('number',hero,{text:'−'+dmg,color:'#ff9290',dy:24},0.63);
     this.event('hurt',hero.x,hero.y,{hero:hero.kind});
     if (hero.hp>0) return;
@@ -1085,7 +1123,9 @@ class Expedition {
   }
 
   updateHero(hero,dt) {
-    while (hero.pending.length && hero.pending[0].at<=this.t) this.applyDamage(hero,hero.pending.shift().amount);
+    while (hero.pending.length&&hero.pending[0].at<=this.t) {
+      const hit=hero.pending.shift();this.applyDamage(hero,hit.amount,hit.affliction);
+    }
     if (hero.status==='stunned') {
       if (this.t>=hero.until) {hero.status='up'; hero.hp=hero.maxHp*this.value('party.stunHealth'); this.event('heal',hero.x,hero.y);}
       return;
@@ -1101,6 +1141,16 @@ class Expedition {
       if (hero.revive>=this.value('party.revive')) {hero.hp=hero.maxHp*this.value('party.reviveHealth'); hero.status='up'; hero.revive=0; this.event('heal',hero.x,hero.y);}
       return;
     }
+    for(const [key,until] of Object.entries(hero.afflictions)) if(until<=this.t) delete hero.afflictions[key];
+    if(hero.afflictions.drain&&this.t>=hero.drainAt) {
+      hero.drainAt=this.t+.8;
+      this.applyDamage(hero,Math.max(2,Math.round(hero.maxHp*.025)));
+      if(hero.status!=='up') return;
+    }
+    if(hero.afflictions.cool) {
+      for(let i=0;i<hero.cds.length;i++) if(hero.cds[i]>this.t) hero.cds[i]+=dt*.35;
+      for(const key of Object.keys(hero.itemCD)) if(hero.itemCD[key]>this.t) hero.itemCD[key]+=dt*.35;
+    }
     if (hero.renew>this.t||this.t-hero.lastHurt>this.value('party.regenDelay')) hero.hp=Math.min(hero.maxHp,hero.hp+(2.2+hero.maxHp*0.0058)*dt*this.value('party.regen')*(hero.renew>this.t?5:1));
     if (hero.owner) {
       const claim=this.dragClaim.get(hero.owner);
@@ -1114,7 +1164,7 @@ class Expedition {
       if (input && input.expire>=this.t) {
         if (Math.hypot(input.x,input.y)>0.12) {
           if ((hero.lastCast||-100)<this.t-0.8 && !hero.channel) hero.angle=Math.atan2(input.y,input.x);
-          this.move(hero,input.x*this.value('party.speed')*(1+hero.kit.speed)*dt,input.y*this.value('party.speed')*(1+hero.kit.speed)*dt);
+          this.move(hero,input.x*this.value('party.speed')*(1+hero.kit.speed)*(hero.afflictions.slow?.66:1)*dt,input.y*this.value('party.speed')*(1+hero.kit.speed)*(hero.afflictions.slow?.66:1)*dt);
           hero.walk=this.t+0.1;
         }
       }
@@ -1145,7 +1195,7 @@ class Expedition {
     let followed=false;
     if (!formationHold && distance(hero,dest)>24) {
       const point=this.course(hero,dest);
-      if (point) followed=this.advance(hero,point,this.value('party.speed')*(1+hero.kit.speed),dt);
+      if (point) followed=this.advance(hero,point,this.value('party.speed')*(1+hero.kit.speed)*(hero.afflictions.slow?.66:1),dt);
     }
     const threats=this.enemies.filter(e=>e.hp>0 && e.alerted && distance(e,hero)<375 && this.clear(hero,e));
     if (!threats.length || this.t<hero.global || hero.channel) return;
@@ -1182,7 +1232,8 @@ class Expedition {
   enemyBehavior(enemy,dt) {
     if (enemy.hp<=0) return;
     const activation=this.value('enemy.awake');
-    const visible=this.heroes.some(h=>h.owner&&distance(h,enemy)<activation);
+    const visible=this.heroes.some(h=>h.owner&&distance(h,enemy)<activation)||
+      this.map.traps.some(trap=>this.activeTraps[trap.id]!==undefined&&insideTrap(trap,enemy));
     if (!visible) {
       if (enemy.awake||enemy.alerted||enemy.wind||enemy.hearing) {
         enemy.awake=0;enemy.alerted=false;enemy.wind=null;enemy.hearing=0;enemy.lastSeen=-100;enemy.path=null;enemy.anchor=null;
@@ -1436,6 +1487,54 @@ class Expedition {
     }
   }
 
+  attackCondition(hero) {return hero.afflictions.weak?.66:1;}
+
+  applyAffliction(hero,key) {
+    const curse=AFFLICTIONS[key];
+    if(!curse) return;
+    const active=hero.afflictions[key]>this.t;
+    hero.afflictions[key]=this.t+curse.duration;
+    if(!active) {
+      if(key==='drain') hero.drainAt=this.t+.8;
+      this.effect('number',hero,{text:curse.label,color:curse.color,dy:36},.86);
+    }
+  }
+
+  updateTraps() {
+    for(const trap of this.map.traps) {
+      const trapped=this.activeTraps[trap.id];
+      if(trapped!==undefined) {
+        const captive=this.heroes[trapped];
+        const occupied=this.trapRoster[trap.id].some(id=>this.enemies[id]?.hp>0);
+        if(!occupied||captive.status==='fallen') {
+          delete this.activeTraps[trap.id];
+          delete this.trapRoster[trap.id];
+          this.trapRetry[trap.id]=this.t+5;
+          this.event('command',trap.x,trap.y,{text:occupied?'The trap releases the fallen hero.':'Trap cleared'});
+        }
+        continue;
+      }
+      const enemies=trap.enemies.map(id=>this.enemies[id]).filter(enemy=>enemy?.hp>0);
+      if(!enemies.length||(this.trapRetry[trap.id]||0)>this.t) continue;
+      const captive=this.heroes.find(h=>h.status==='up'&&insideTrap(trap,h,56));
+      if(!captive) continue;
+      this.activeTraps[trap.id]=captive.kind;
+      this.trapRoster[trap.id]=[...new Set([...enemies.map(e=>e.id),...this.enemies.filter(e=>e.hp>0&&insideTrap(trap,e,30)).map(e=>e.id)])];
+      captive.x=trap.x;captive.y=trap.y;
+      for(const h of this.heroes) if(h!==captive&&insideTrap(trap,h,-20)&&!insideTrap(trap,h,32)) {
+        const horizontal=Math.abs(h.x-trap.x)/trap.rx>Math.abs(h.y-trap.y)/trap.ry;
+        const sign=horizontal?Math.sign(h.x-trap.x):Math.sign(h.y-trap.y);
+        const safe=horizontal?{x:trap.x+sign*(trap.rx+22),y:h.y}:{x:h.x,y:trap.y+sign*(trap.ry+22)};
+        if(this.walkable(safe.x,safe.y,h.radius)) {h.x=safe.x;h.y=safe.y;}
+        else {h.x=trap.x+(h.kind-1.5)*19;h.y=trap.y+37;}
+      }
+      for(const enemy of enemies) if(!insideTrap(trap,enemy,34)) {
+        enemy.x=enemy.home.x;enemy.y=enemy.home.y;enemy.path=null;enemy.directRoute=null;
+      }
+      this.event('command',trap.x,trap.y,{text:'Ambush! Defeat the enemies inside the room to release the barrier.'});
+    }
+  }
+
   step(dt) {
     this.t+=dt;
     if (this.scene!=='play') {
@@ -1445,6 +1544,7 @@ class Expedition {
     this.data.stats.time+=dt;
     for (const [id,claim] of this.dragClaim) if (claim.expires<this.t) this.dragClaim.delete(id);
     for (const h of this.heroes) this.updateHero(h,dt);
+    this.updateTraps();
     if (this.data.difficulty!=='Easy' && this.heroes.every(h=>h.status==='fallen')) { this.rollback(); return; }
     this.threatSlots.clear();
     for(const enemy of this.enemies) if(enemy.hp>0&&enemy.rank<4&&enemy.wind) {
@@ -1501,17 +1601,17 @@ class Expedition {
     }
     return {
       t:this.t,serial:this.serial,scene:this.scene,prompt:this.prompt, dungeon:this.map.dungeon,level:this.map.level,next:this.nextDungeon??null,
-      density:this.map.density,seed:this.map.seed,gems:[...this.gems],inventoryRev:this.data.inventory.revision,tuning:this.tuning,difficulty:this.data.difficulty,furthest:this.data.furthest,complete:this.data.complete,
+      density:this.map.density,seed:this.map.seed,chart:this.chart,traps:{...this.activeTraps},doorsMoving:{...this.doorMotion},gems:[...this.gems],inventoryRev:this.data.inventory.revision,gearLocked:this.gearLocked,playerCount:this.online.size,tuning:this.tuning,difficulty:this.data.difficulty,furthest:this.data.furthest,complete:this.data.complete,
       xp:this.data.xp,coins:this.data.coins,materials:this.data.materials,stats:this.data.stats,checkpoint:this.spawn.id,
       chain:this.t-this.lastHit<this.value('loot.chainTime')?this.chain:0, remaining:Math.max(0,this.value('loot.chainTime')-(this.t-this.lastHit)),mood:this.mood(),
-      heroes:this.heroes.map(({kind,x,y,hp,maxHp,angle,status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed,kit,itemCD})=>(
-        {kind,x:r(x),y:r(y),hp:r(hp),maxHp,angle:r(angle),status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed,kit:{damage:kit.damage,range:kit.range,rate:kit.rate,armor:kit.armor,speed:kit.speed,icons:kit.icons,moves:kit.moves},itemCD})),
+      heroes:this.heroes.map(({kind,x,y,hp,maxHp,angle,status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed,kit,itemCD,afflictions})=>(
+        {kind,x:r(x),y:r(y),hp:r(hp),maxHp,angle:r(angle),status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed,afflictions,kit:{damage:kit.damage,range:kit.range,rate:kit.rate,armor:kit.armor,speed:kit.speed,icons:kit.icons,moves:kit.moves},itemCD})),
       enemies:enemies.slice(0,88).map(({id,x,y,hp,maxHp,awake,alerted,angle,walk,wind,ward,disrupted,anchor,recharges})=>(
         {id,x:r(x),y:r(y),hp:r(hp),maxHp,awake,alerted,angle:r(angle),walk,wind,ward,disrupted,anchor:anchor?.kind,recharges})),
       crowd:enemies.slice(88,308).map(e=>[e.id,Math.round(e.x),Math.round(e.y),r(e.angle),e.alerted?1:0]),
       projectiles:select(this.projectiles,48).map(({id,x,y,enemy,angle,type,tier,color})=>({id,x:r(x),y:r(y),enemy,angle:r(angle),type,tier,color})),
       effects:select(this.effects,40), fields:select(this.fields,20), barriers:select(this.barriers,12),
-      loot:[...select(this.loot.filter(drop=>drop.kind>=-1),100),...select(this.loot.filter(drop=>drop.kind===-3),24),...this.loot.filter(drop=>drop.kind===-2&&visible(drop))],
+      loot:[...select(this.loot.filter(drop=>drop.kind>=-1),100),...select(this.loot.filter(drop=>drop.kind===-3),24),...select(this.loot.filter(drop=>drop.kind===-4),24),...this.loot.filter(drop=>drop.kind===-2&&visible(drop))],
       events:this.events.slice(-34), seats:this.seats, shops:Object.fromEntries(this.shops), opened:[...this.opened],discovered:[...this.discovered],
       cartReceipts:{...this.cartReceipts},
       explored:[...this.explored], gates:this.map.gates.map(g=>g.open), keys:[...this.keys],

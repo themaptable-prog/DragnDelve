@@ -72,11 +72,39 @@ function floorPlan(seed) {
     objectives,gems:objectives.includes('gem')?3+pick(8):0};
 }
 
-function gearSlot(item,desired) {
-  const slot=GEAR[item?.type]?.[1];
+const GEAR_FILTERS={
+  weapon:['Weapons','sword'], offhand:['Off-hand gear','shield'], armor:['Armour','chain'],
+  head:['Headwear','helm'], feet:['Footwear','boots'], rune:['Runes','bloom'], broken:['Broken','dagger']
+};
+function gearGroup(item) {
+  if(item.tier<0) return 'broken';
+  const slot=GEAR[item.type]?.[1];
+  return slot==='two'?'weapon':slot||'rune';
+}
+function toggleGearFilter(enabled,group) {
+  if(!Object.hasOwn(GEAR_FILTERS,group)) return enabled;
+  return enabled.includes(group)?enabled.filter(id=>id!==group):[...enabled,group];
+}
+function gearSlot(item,desired,hero) {
+  const type=item?.type,slot=GEAR[type]?.[1];
   if (slot==='two') return desired==='weapon'?'weapon':null;
+  if (hero===3&&type==='shield'||hero===2&&['wand','book'].includes(type)) {
+    return ['weapon','offhand'].includes(desired)?desired:null;
+  }
   if (slot==='weapon') return ['weapon','offhand'].includes(desired)?desired:null;
   return slot===desired?desired:null;
+}
+function offhandFits(primary,secondary,hero) {
+  return GEAR[primary?.type]?.[1]!=='two'||hero===3&&primary.type==='hammer'&&secondary?.type==='shield';
+}
+function quickEquipSlot(item,equipped,hero) {
+  const options=Object.keys(GEAR_SLOTS).filter(slot=>gearSlot(item,slot,hero)&&
+    (slot!=='offhand'||offhandFits(equipped.weapon,item,hero)));
+  return options.find(slot=>equipped[slot]?.id===item.id)||
+    options.find(slot=>!equipped[slot])||options[0];
+}
+function wearingHero(inventory,id) {
+  return inventory.equipped.findIndex(kit=>Object.values(kit).includes(id));
 }
 function gearName(item) {
   const name=GEAR[item.type]?.[0]||RUNE_TYPES[item.type]?.[0]||'Item';
@@ -145,14 +173,10 @@ function gearIcon(type) {
 }
 function inventoryPage(inventory,query) {
   const hero=clamp(Number.isInteger(query.hero)?query.hero:0,0,3);
-  const filter=['all','weapon','offhand','armor','head','feet','rune','broken'].includes(query.filter)?query.filter:'all';
+  const filters=Array.isArray(query.filters)?query.filters.slice(0,7).filter(k=>Object.hasOwn(GEAR_FILTERS,k)):Object.keys(GEAR_FILTERS);
   const search=typeof query.search==='string'?query.search.slice(0,75).toLowerCase().trim():'';
   const sort=query.sort;
-  const items=inventory.items.filter(item=>{
-    const slot=GEAR[item.type]?.[1];
-    return item.hero===hero&&(!search||gearName(item).toLowerCase().includes(search))&&(filter==='all'||filter==='broken'&&item.tier<0||
-      filter==='rune'&&RUNE_TYPES[item.type]||filter==='weapon'&&['weapon','two'].includes(slot)||slot===filter);
-  });
+  const items=inventory.items.filter(item=>filters.includes(gearGroup(item))&&(!search||gearName(item).toLowerCase().includes(search)));
   if(sort==='tier') items.sort((a,b)=>b.tier-a.tier||b.id-a.id);
   else if(sort==='name') items.sort((a,b)=>gearName(a).localeCompare(gearName(b))||b.tier-a.tier);
   else if(sort==='affinity') items.sort((a,b)=>Number(!!GEAR[b.type]?.[3].includes(hero))-Number(!!GEAR[a.type]?.[3].includes(hero))||b.tier-a.tier);
@@ -161,5 +185,8 @@ function inventoryPage(inventory,query) {
   const page=clamp(Number.isInteger(query.page)?query.page:0,0,pages-1);
   const equipped=Object.fromEntries(Object.entries(inventory.equipped[hero]).map(([slot,id])=>[slot,inventory.items.find(item=>item.id===id)]));
   const gear=inventory.items.find(item=>item.id===query.gear), rune=inventory.items.find(item=>item.id===query.rune);
-  return {hero,items:items.slice(page*size,(page+1)*size),page,pages,total:items.length,equipped,gear,rune};
+  const shown=items.slice(page*size,(page+1)*size);
+  const worn={};
+  for(const item of [...shown,gear,rune].filter(Boolean)) worn[item.id]=wearingHero(inventory,item.id);
+  return {hero,items:shown,page,pages,total:items.length,equipped,gear,rune,worn};
 }

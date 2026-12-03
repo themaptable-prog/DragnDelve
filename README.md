@@ -1,4 +1,4 @@
-# Drag’nDelve v1.4
+# Drag’nDelve v1.5
 
 A four-hero, torchlit dungeon crawl. Play with three CPU companions or bring up to three friends. The campaign runs through five dungeons and 25 seeded levels, with three named stages per level. Defeat Veyr, the Gold-Eater, and claim the hoard to finish the expedition.
 
@@ -53,15 +53,23 @@ Turn on **Dev tools** in Settings, then open **Dev menu** from Settings or the e
 
 In co-op, the host applies world settings for the expedition. Touch layouts and gesture settings for each device stay local.
 
-## Gear and items
+## Inventory, character stats and actions
 
-Open **Inventory** from the in-game HUD or press **I**. Each hero has a searchable bag with no item-count cap, along with weapon, off hand, armour, headwear, and footwear slots. Use the hero tabs to manage the party’s gear or give an item to another hero. A two-handed weapon occupies both hands. The bag shows class affinities and the hero’s total armour soak.
+Open **Inventory** from the HUD or press **I**. Everyone shares the same item list. The **+** beside an item equips it for the selected hero. A border matching a hero’s colour identifies who is wearing it. Select an item to choose a specific hand, unequip it or manage a rune. All pixel item-group filters start enabled. Press a group once to toggle it and press the same group again to show only that group. **All** restores every group.
 
-Drops of the same material pool together, and nearby loot moves toward the party. Chests usually contain several gear items, with occasional gear drops from monsters. At the Runeforge, use **Equipment** to enhance gear or sell it. Broken gear sells for scraps. Equip or transfer items from the inventory, and select a large rune plus an item to socket it. Removing a rune returns it to the bag. Equipped gear can grant separate actions along the bottom of the screen. On a keyboard, **4** uses the first item action.
+The Warrior can use a sword in each hand. The Priest can use two shields or a great hammer with a shield. The Wizard can equip two wands or two books. To take an equipped item from another hero in multiplayer, the host must turn off **Lock equipped items in co-op** in the expedition menu. The lock starts enabled.
 
-The Runeforge **Exchange** supports a basket with several materials, +1, +10 and +50 buttons, and one **Coins** total. Select **Buy** to settle the basket.
+Double-press a hero portrait in the HUD or Inventory to open the **Character** tab. It lists worn equipment and shows current stats before the bracketed equipment-free values. Green marks gains and red marks losses. Drag actions from the list onto HUD slots, or choose a slot from an action’s selector. Slots can be empty. **Edit attack gestures** accepts primary attacks and equipment actions.
 
-New floors are seeded per campaign. Depending on the floor, find an iron key, operate a rune gate switch, collect gems for the final door, or do a combination of these. Existing visited floors retain their old geometry and saved progress. [Read the generator review and implementation plan](REVIEW-AND-PLAN.md).
+Drops of the same material pool together. Chests usually contain several gear items, with occasional gear from monsters. At the Runeforge, use **Equipment** to enhance or sell gear. Broken items sell for scraps. The **Exchange** supports several materials in one basket, +1, +10 and +50 buttons, and one **Coins** total.
+
+## Dungeon discoveries and hazards
+
+A wall map can reveal the full floor in both map views. Solid lines mark explored routes and dashed lines indicate routes revealed by the wall map. Secret chambers remain concealed on the map until you stand beside the seam and tap the wall. Some rooms pull the first hero inside behind barriers. Clear the trapped enemies to drop the barriers. If the captive falls on Medium or Hard, the barriers open briefly for recovery.
+
+Unlit dungeon geometry is black. Glowing eyes, runes, and other light sources can still be visible. Elite enemies can inflict life drain, slow movement and attacks, prolong cooldowns, or reduce damage. Healing orbs bob in place and expire. They only heal injured heroes in pickup range. Stronger enemies can drop larger orbs that heal more and last longer.
+
+New floors are seeded per campaign. Depending on the floor, find an iron key, operate a rune gate switch, collect gems for the final door, or do a combination of these. Earlier checkpoints retain their geometry and progress. The prior per-hero bags merge into the shared inventory. [Read the v1.4 generator review and implementation plan](REVIEW-AND-PLAN.md).
 
 ## Co-op with PlayLink
 
