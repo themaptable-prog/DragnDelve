@@ -98,6 +98,21 @@ h1,h2,h3,p{margin:0}
 .skill-icon.armed{border-color:var(--skill);box-shadow:0 0 12px color-mix(in srgb,var(--skill),transparent 61%)}
 .skill-icon i{transform:scaleX(var(--ready,1));transform-origin:left;position:absolute;bottom:0;left:0;width:100%;height:2px;background:var(--skill)}
 .skills-hud.shortcuts button{pointer-events:auto}
+.item-moves{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;max-width:94vw}
+.item-moves:empty{display:none}
+.item-moves button{pointer-events:auto;text-align:center;font-size:10px;padding:3px 7px;min-height:27px;color:#c9e6ee}
+.gear-icon{width:30px;height:30px;flex:none;image-rendering:pixelated}
+.item-line{display:flex;align-items:center;gap:8px}
+.gear-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(98px,1fr));gap:5px;margin:8px 0 12px}
+.gear-grid button{display:grid;justify-items:start;min-height:52px;gap:3px;padding:5px 8px}
+.gear-grid small,.gear-detail small{color:var(--muted)}
+.gear-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:7px;margin-bottom:9px}
+.gear-filters input,.gear-filters select{min-width:0;padding:6px;background:#111b24;color:var(--paper);border:1px solid var(--line);border-radius:3px}
+.gear-actions,.cart-steps{display:flex;flex-wrap:wrap;gap:4px;margin:7px 0}
+.gear-actions button,.cart-steps button{min-height:34px;padding:4px 8px;font-size:12px}
+.gear-detail{padding:9px;margin:10px 0;border:1px solid #536056;background:#152127}
+.cart-row{padding:6px 8px;border:1px solid #374445;border-radius:4px}
+.cart-row>div{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:7px;font-size:13px}
 .object-hint,.aim-hint{color:#efcf95;background:#101a23ed;border:1px solid #625b4c;border-radius:4px;font-size:12px;padding:5px 12px;min-height:32px;text-align:center}
 .object-hint{pointer-events:auto}
 .aim-hint{color:#e5edf3;border-color:#7a9f9f}
@@ -280,7 +295,7 @@ h1,h2,h3,p{margin:0}
         <button data-open="help">Controls</button>
         <button data-open="settings">Settings</button>
         <button data-action="fullscreen">Full screen</button>
-        <span class="build-number" aria-label="Version 1.3">v1.3</span>
+        <span class="build-number" aria-label="Version 1.4">v1.4</span>
       </div>
     </div>
     <p class="cover-caption">The Broken Keep</p>
@@ -295,9 +310,10 @@ h1,h2,h3,p{margin:0}
         <div class="hud-right">
           <div id="hudTools" class="hud-tools">
             <button id="mapToggle" data-action="map" aria-label="Show mini-map" title="Map (M)">◇</button>
+            <button data-open="inventory" aria-label="Inventory" title="Inventory (I)">♜</button>
             <button data-open="pause" aria-label="Game menu" title="Game menu (Esc)">☰</button>
           </div>
-          <p id="hudWallet" class="wallet"><span id="goldHud"></span> <span id="xpHud"></span></p>
+          <p id="hudWallet" class="wallet"><span id="goldHud"></span> <span id="xpHud"></span><span id="gemHud"></span></p>
         </div>
       </header>
       <div id="partyHud" class="party-hud" aria-label="Party health"></div>
@@ -328,6 +344,7 @@ h1,h2,h3,p{margin:0}
         <button id="objectHint" class="object-hint" data-action="interact" hidden></button>
         <output id="aimHint" class="aim-hint" hidden></output>
         <div id="skillsHud" class="skills-hud"></div>
+        <div id="itemMoves" class="item-moves"></div>
       </div>
     </div>
     <div id="veil" class="veil" aria-live="polite" hidden>
@@ -15672,20 +15689,29 @@ const DUNGEONS = [
     ]}
 ];
 
+const SKILL_TIERS=30;
+function tierEffects(tier) {
+  return [
+    [3,'Larger footprint'],[6,'Faster recovery'],[9,'Staggering impact'],[12,'Follow-up echo'],
+    [15,'Piercing impact and longer support'],[18,'Recovery on hit'],[21,'Protective ward'],
+    [24,'Twin echoes'],[27,'Finisher'],[30,'Masterwork shockwave']
+  ].filter(([at])=>at<=tier).map(([,label])=>label);
+}
 function skillStats(hero, slot, tuning) {
   const base = HEROES[hero.kind].skills[slot];
-  const level = hero.upgrades[slot];
-  const tier = Math.floor(level / 3);
+  const level=clamp(hero.upgrades[slot],0,SKILL_TIERS),tier=level;
   const value=key=>tuned(tuning,'skill.'+hero.kind+'.'+slot+'.'+key);
-  const growth=tuned(tuning,'cast.rankGrowth');
-  const size=tuned(tuning,'cast.range');
-  return {...base, level, tier,
-    power:value('power')*tuned(tuning,'cast.power')*(1+growth*(0.10*level+0.15*tier)),
-    range:value('range')*size*(1+growth*(0.028*level+0.09*tier)),
-    width:base.width?value('width')*size*(1+growth*(0.034*level+0.13*tier)):0,
-    cd:Math.max(0.02,value('cd')*tuned(tuning,'cast.cooldown')*(1-growth*(0.026*level+0.045*tier))),
-    duration:base.duration?(value('duration')+tier*0.46*growth)*tuned(tuning,'cast.duration'):0,
-    interval:base.interval?Math.max(0.04,value('interval')*tuned(tuning,'cast.interval')*(1-growth*(0.04*level+0.065*tier))):0
+  const g=tuned(tuning,'cast.rankGrowth'), size=tuned(tuning,'cast.range');
+  const rank=level/30, effective=rank*Math.min(g,3);
+  const kit=hero.kit||{};
+  const utility=['shield','chant','disrupt','barrier'].includes(base.mode);
+  return {...base,level,tier,stage:Math.min(3,Math.floor(level/8)),
+    power:(value('power')*(1+effective*(utility?1.50:3.65))+(utility?0:kit.damage||0))*tuned(tuning,'cast.power'),
+    range:(value('range')*size*(1+effective*.35+(tier>=3?.09:0))+(kit.range||0)*.33),
+    width:base.width?value('width')*size*(1+effective*.36+(tier>=3?.08:0)):0,
+    cd:Math.max(.045,value('cd')*tuned(tuning,'cast.cooldown')/(1+effective*.48+(tier>=6?.08:0)+clamp(kit.rate||0,-.55,1.35))),
+    duration:base.duration?(value('duration')+effective*1.8+(tier>=15?.5:0))*tuned(tuning,'cast.duration'):0,
+    interval:base.interval?Math.max(.08,value('interval')*tuned(tuning,'cast.interval')/(1+effective*.36)):0
   };
 }
 
@@ -15699,12 +15725,13 @@ function exchangePrice(quantity, dungeon, tuning) {
   return Math.ceil(quantity*(8+dungeon*2)/3*tuned(tuning,'loot.exchange'));
 }
 
-function makeDungeon(dungeon, level, density=tuned(null,'enemy.count')) {
+function makeDungeon(dungeon, level, density=tuned(null,'enemy.count'),seed=0) {
   const theme = DUNGEONS[dungeon];
   const [name, route, sideRoutes, encounters, stages, mini] = theme.levels[level];
-  const height = 387, width = 124;
+  const plan=seed?floorPlan((seed+Math.imul(dungeon*5+level+1,0x9e3779b1))>>>0):null;
+  const height=plan?plan.rows.at(-1)+14:387, width=plan?plan.columns:124;
   const tiles = new Uint8Array(width * height);
-  const rooms = [], objects = [], torches = [], enemies = [], anchors = [], gates = [], doors = [], branches = [], props = [];
+  const rooms = [], objects = [], torches = [], enemies = [], anchors = [], gates = [], doors = [], branches = [], props = [], gems=[];
   const floor = (x,y) => x >= 0 && y >= 0 && x < width && y < height ? tiles[y * width + x] : 0;
   function carve(x, y, w, h, style) {
     for (let py = y; py < y + h; py++) {
@@ -15719,7 +15746,7 @@ function makeDungeon(dungeon, level, density=tuned(null,'enemy.count')) {
     return middle;
   }
   const miniRoom = level === 4 ? 8 : 15;
-  const salt = dungeon * 113 + level * 53;
+  const salt = dungeon * 113 + level * 53+(seed%100003);
   const hash = n => ((Math.imul(n + salt, 1103515245) ^ Math.imul(n + 829, 171779)) >>> 13) >>> 0;
   const progress = dungeon * 5 + level;
   let roomIndex=0;
@@ -15735,7 +15762,7 @@ function makeDungeon(dungeon, level, density=tuned(null,'enemy.count')) {
     }
     if (rank === 4) attacks.splice(0, attacks.length, 'cleave', dungeon % 2 ? 'pool' : 'ward', 'volley', dungeon > 2 ? 'charge' : 'nova');
     if (rank === 5) attacks.splice(0, attacks.length, ...theme.bossAttacks);
-    const hp = rank === 5 ? 710 + dungeon * 220 : rank === 4 ? 325 + progress * 24 : Math.round(entry.hp * (1 + progress * 0.057) * [0,1,1.7,2.45][rank]);
+    const hp = rank === 5 ? (dungeon===4?18000:1250+dungeon*640) : rank === 4 ? 325 + progress * 24 : Math.round(entry.hp * (1 + progress * 0.057) * [0,1,1.7,2.45][rank]);
     enemies.push({...center(x,y), id:enemies.length, hp, maxHp:hp, speed:entry.speed * (rank >= 4 ? 1.05 : 1),
       name:named, shape:rank === 5 ? theme.shape : entry.shape, rank, attacks, eyes:entry.eyes,
       armor:(entry.armor || 0) + (rank >= 4 ? 0.10 : 0),
@@ -15746,8 +15773,8 @@ function makeDungeon(dungeon, level, density=tuned(null,'enemy.count')) {
   }
   for (let i = 0; i < 16; i++) {
     roomIndex=i;
-    const x = 23 + +route[i] * 12;
-    const y = 14 + i * 23 + (i % 3);
+    const x=plan?plan.route[i]:23 + +route[i] * 12;
+    const y=plan?plan.rows[i]:14 + i * 23 + (i % 3);
     const stage = i < 5 ? 1 : i < 10 ? 2 : 3;
     const final = i === 15 && level === 4;
     const bossRoom = i === miniRoom || final;
@@ -15786,7 +15813,7 @@ function makeDungeon(dungeon, level, density=tuned(null,'enemy.count')) {
         anchors.push({...center(x+rx-2,y+ry-2),kind:'haste', guardian:room.guardian});
       }
     } else if (!refuge) {
-      const mix = +encounters[i - 1];
+      const mix=plan?plan.encounters[i-1]:+encounters[i-1];
       const count = 4 + ((mix + hash(i + 7)) % 4);
       const slots = [[-3,-2],[2,-2],[-2,1],[3,2],[0,3],[0,-3],[-4,2]];
       for (let e = 0; e < count; e++) {
@@ -15798,10 +15825,10 @@ function makeDungeon(dungeon, level, density=tuned(null,'enemy.count')) {
     if (i === 15) {
       objects.push({...center(x,y+ry-2),id:'exit',type:'exit',name:progress === 24 ? 'Claim the dragon’s hoard' : 'Open the next passage',stage});
     }
-    if (i === 0 || i === 15 || bossRoom || !+sideRoutes[i-1]) continue;
-    const branch = +sideRoutes[i-1];
-    const side = (x > 73 || (x > 41 && branch % 2 === 0)) ? -1 : 1;
-    const length = 12 + branch * 2;
+    const branch=plan?plan.branches[i-1]:+sideRoutes[i-1];
+    if (i===0||i===15||bossRoom||!branch) continue;
+    const side=plan?(x>width-24?-1:x<24?1:(branch%2?1:-1)):(x>73||(x>41&&branch%2===0)?-1:1);
+    const length=plan?10+branch:12+branch*2;
     const bx = x + side * length;
     const by = y + (i % 2 ? -3 : 3);
     const branchRadius = branch >= 3 ? 6 : 4;
@@ -15883,16 +15910,22 @@ function makeDungeon(dungeon, level, density=tuned(null,'enemy.count')) {
       const type=placements[(room.i+level+2)%placements.length];
       props.push({x:branch.to.x+side*TILE,y:branch.to.y+2*TILE,id:props.length,type,angle:PI/2,hp:FIXTURE[type].hp});
     }
-    if ([3,7,12].includes(room.i) && (room.i!==7 || (level+dungeon)%2===0)) {
+    const objective=plan?(room.i===4&&plan.objectives.includes('key')?'key':room.i===11&&plan.objectives.includes('gate')?'gate':null):
+      ([3,7,12].includes(room.i)&&(room.i!==7||(level+dungeon)%2===0)?'key':null);
+    if (objective) {
       const passage=lockedPassage(rooms[room.i-1],room);
       if (passage) {
         const {left,row,guardX,guardY,width}=passage;
         const id='lock'+room.i;
         const key='iron'+room.i;
         const points=center(left+(width-1)/2,row);
-        const guard=addEnemy((room.i+1)%5,guardX,guardY,2,{key,reinforcement:true,watch:points});
+        const guard=objective==='key'?addEnemy((room.i+1)%5,guardX,guardY,2,{key,reinforcement:true,watch:points}):null;
         doors.push({id,key,guard,room:room.i,x:left*TILE,y:row*TILE,w:width*TILE,h:TILE});
-        objects.push({...points,id,type:'door',name:'Iron door',key,stage:room.stage});
+        objects.push({...points,id,type:'door',name:objective==='key'?'Iron door':'Rune gate',key,stage:room.stage});
+        if (objective==='gate') {
+          const before=rooms[room.i-1];
+          objects.push({...center(before.mx+2,before.my),id:'switch'+room.i,type:'switch',name:'Gate switch',door:id,stage:before.stage});
+        }
       }
     }
     if (room.i && room.i!==14 && room.guardian===undefined && room.i!==5 && room.i!==10 && (progress<5 || room.i%3===1)) {
@@ -15903,6 +15936,11 @@ function makeDungeon(dungeon, level, density=tuned(null,'enemy.count')) {
         if (progress<2 && (room.i<5 || room.i%3===1)) addEnemy(room.i+level+1,room.mx+Math.min(radius,1),approach+1,1,{reinforcement:true});
       }
     }
+  }
+  if (plan?.gems) {
+    const spots=[...branches.map(b=>({...b.to,room:b.room})),...rooms.filter(r=>![0,5,10,14,15].includes(r.i)).map(r=>({...center(r.mx+2,r.my-2),room:r.i}))];
+    const shuffled=spots.slice().sort((a,b)=>hash(Math.round(a.x+a.y*33))-hash(Math.round(b.x+b.y*33)));
+    for (const [i,spot] of shuffled.slice(0,plan.gems).entries()) gems.push({...spot,id:'gem'+i});
   }
   const guardians = rooms.filter(room => room.guardian !== undefined).map(room => room.guardian);
   for (const gate of gates) gate.guardian = guardians[0];
@@ -15953,7 +15991,7 @@ function makeDungeon(dungeon, level, density=tuned(null,'enemy.count')) {
     }
   }
   return {dungeon,level,progress,name,theme,stages:stages.split('|'),tiles,width,height,floor,rooms,objects,torches,enemies,anchors,gates,guardians,
-    originalEnemies,branches,doors,props,density,baseline};
+    originalEnemies,branches,doors,props,density,baseline,seed,gems,objectives:plan?.objectives||['key']};
 }
 
 function enemyStats(enemy,tuning) {
@@ -15990,9 +16028,9 @@ function interactionPoint(map,obj,hero) {
 const QUICK_TUNING = ['enemy.count','enemy.health','enemy.damage'];
 const TUNING_GROUPS = [
   ['Encounters',[
-    ['enemy.count','Monster count',1.35,0.60,2,0.05,'×'],
-    ['enemy.health','Monster health',1.25,0.40,3,0.05,'×'],
-    ['enemy.damage','Monster damage',1.20,0.40,3,0.05,'×'],
+    ['enemy.count','Monster count',10,0.60,2,0.05,'×'],
+    ['enemy.health','Monster health',2.5,0.40,3,0.05,'×'],
+    ['enemy.damage','Monster damage',2.5,0.40,3,0.05,'×'],
     ['enemy.speed','Monster movement',1,0.4,2,0.05,'×'],
     ['enemy.awake','Activation distance',555,250,1100,5,' px'],
     ['enemy.sight','Detection distance',292,120,650,1,' px'],
@@ -16043,6 +16081,8 @@ const TUNING_GROUPS = [
     ['loot.chainCap','Maximum chain bonus',0.65,0,2,0.01,'×'],
     ['loot.coins','Coin drops',1,0,4,0.05,'×'],
     ['loot.parts','Material drops',1,0,4,0.05,'×'],
+    ['loot.attract','Loot attraction distance',122,60,250,1,' px'],
+    ['loot.pool','Loot pooling distance',24,8,45,1,' px'],
     ['loot.collect','Loot pickup distance',31,15,90,1,' px'],
     ['loot.exchange','Shop coin prices',1,0.25,4,0.05,'×'],
     ['loot.upgradeXP','Upgrade XP cost',1,0.25,4,0.05,'×'],
@@ -16144,10 +16184,178 @@ function tunedAttack(tuning,key) {
 
 'use strict';
 
+const GEAR_SLOTS = {weapon:'Weapon',offhand:'Off hand',armor:'Armour',head:'Headwear',feet:'Footwear'};
+const GEAR = {
+  sword:['Short sword','weapon','Arc',[0,3],8,12,.05,0,0,'rend','#a5c9d9'],
+  dagger:['Twin knife','weapon','Line',[1,0],5,4,.12,0,.018,'dash','#b4bdcf'],
+  axe:['Battle axe','two','Arc',[0],18,25,-.09,.025,0,'quake','#bca683'],
+  greatsword:['Great sword','two','Square',[0],19,36,-.10,.035,0,'rend','#d4bb81'],
+  bow:['Longbow','two','Line',[1],12,55,.02,0,.014,'salvo','#bd9362'],
+  staff:['Ash staff','two','Area',[2,3],13,38,.035,.012,0,'nova','#8ca9ef'],
+  hammer:['Great hammer','two','Square',[3,0],20,22,-.105,.04,0,'quake','#e1bc84'],
+  shield:['Kite shield','offhand','Guard',[0,3],0,0,0,.16,-.015,'ward','#8fb9c2'],
+  book:['Spellbook','offhand','Area',[2],6,22,.035,.022,0,'nova','#9787eb'],
+  wand:['Yew wand','offhand','Line',[2,1],7,32,.06,0,0,'salvo','#b6acf0'],
+  symbol:['Sun symbol','offhand','Ward',[3],2,13,.025,.055,0,'mend','#efcd75'],
+  chain:['Chain armour','armor','Guard',[0,3],0,0,0,.20,-.018,null,'#adbebf'],
+  brigand:['Brigandine','armor','Guard',[0,1],2,0,0,.16,.01,null,'#b17b59'],
+  robe:['Runewoven robe','armor','Ward',[2,3],3,9,.025,.12,.01,'renew','#9b93dc'],
+  helm:['Iron helm','head','Guard',[0],0,0,0,.105,0,null,'#a0afc6'],
+  hood:['Wayfarer hood','head','Ward',[1,2],1,6,.025,.075,.013,null,'#7cc294'],
+  crown:['Sun circlet','head','Ward',[3,2],1,8,.018,.085,0,null,'#ecca7b'],
+  boots:['Trail boots','feet','Step',[1,2],0,0,.018,.047,.062,'dash','#be986a'],
+  greaves:['Iron greaves','feet','Guard',[0,3],0,0,0,.085,.023,null,'#a6acba']
+};
+const RUNE_TYPES={
+  crescent:['Crescent rune','arc','#f8ae74'],
+  seal:['Seal rune','square','#e6c186'],
+  needle:['Needle rune','line','#92ddf3'],
+  bloom:['Bloom rune','area','#a99bff']
+};
+const ITEM_MOVES={
+  rend:['Rending Arc',6,'A wide cut that pushes enemies back.'],
+  dash:['Slipstep',8,'Dash through open space, then briefly guard.'],
+  quake:['Ground Break',10,'A heavy square impact with a short slow.'],
+  salvo:['Piercing Volley',7,'Three piercing lines fan out in front.'],
+  nova:['Runic Burst',9,'An expanding blast around the bearer.'],
+  ward:['Bulwark',11,'Protect yourself and nearby allies.'],
+  mend:['Mend',12,'Restore health to nearby allies.'],
+  renew:['Renewal',14,'Restore health and boost regeneration for six seconds.']
+};
+
+function seedRoll(seed) {
+  let state=seed>>>0;
+  return ()=>{
+    state=(state+0x6d2b79f5)>>>0;
+    let n=Math.imul(state^(state>>>15),state|1);
+    n^=n+Math.imul(n^(n>>>7),n|61);
+    return ((n^(n>>>14))>>>0)/4294967296;
+  };
+}
+function floorPlan(seed) {
+  const roll=seedRoll(seed), pick=n=>Math.floor(roll()*n);
+  const square=roll()<0.045, columns=square?302:62+pick(12);
+  const route=[Math.round(columns/2)], rows=[13];
+  let current=route[0];
+  for(let i=1;i<16;i++) {
+    current=clamp(current+[-15,-10,-5,0,5,10,15][pick(7)]*(square?7:1),20,columns-20);
+    route.push(current);
+    rows.push(rows.at(-1)+(square?19:(roll()<.65?19+pick(4):23+pick(2))));
+  }
+  const branchSites=[1,2,3,4,6,7,9,11,12,13];
+  for(let i=branchSites.length-1;i>0;i--) {
+    const n=pick(i+1);
+    [branchSites[i],branchSites[n]]=[branchSites[n],branchSites[i]];
+  }
+  const branches=Array(15).fill(0);
+  for (const i of branchSites.slice(0,3+pick(3))) branches[i-1]=1+pick(4);
+  const chance=roll(), count=chance<0.16?1:chance<0.76?2:3;
+  const options=[['key'],['gate'],['gem'],['key','gate'],['key','gem'],['gate','gem'],['key','gate','gem']];
+  const objectives=options.filter(set=>set.length===count)[pick(count===3?1:3)];
+  return {route,rows,branches,encounters:Array.from({length:15},()=>1+pick(4)),columns,
+    objectives,gems:objectives.includes('gem')?3+pick(8):0};
+}
+
+function gearSlot(item,desired) {
+  const slot=GEAR[item?.type]?.[1];
+  if (slot==='two') return desired==='weapon'?'weapon':null;
+  if (slot==='weapon') return ['weapon','offhand'].includes(desired)?desired:null;
+  return slot===desired?desired:null;
+}
+function gearName(item) {
+  const name=GEAR[item.type]?.[0]||RUNE_TYPES[item.type]?.[0]||'Item';
+  return item.tier<0?'Broken '+name:name;
+}
+function gearMetrics(item,hero) {
+  const entry=GEAR[item?.type];
+  if (!entry||item.tier<1) return {damage:0,range:0,rate:0,armor:0,speed:0};
+  const quality=(.60+item.tier*.105+(item.enhance||0)*.10)*(entry[3].includes(hero)?1.16:1);
+  return {damage:entry[4]*quality,range:entry[5]*quality,rate:entry[6]*quality,armor:entry[7]*quality,speed:entry[8]*quality};
+}
+function kitMetrics(inventory,hero) {
+  const kit=inventory.equipped[hero], byId=new Map(inventory.items.map(item=>[item.id,item]));
+  const result={damage:0,range:0,rate:0,armor:0,speed:0,runes:[],moves:[],icons:{}};
+  for (const [slot,id] of Object.entries(kit)) {
+    const item=byId.get(id);
+    if(!item||!GEAR[item.type]) continue;
+    const metrics=gearMetrics(item,hero);
+    for(const key of Object.keys(metrics)) result[key]+=metrics[key];
+    result.icons[slot]=item.type;
+    const move=GEAR[item.type][9];
+    if(move&&!result.moves.includes(move)) result.moves.push(move);
+    if(item.rune&&RUNE_TYPES[item.rune.type]) result.runes.push(item.rune);
+  }
+  return result;
+}
+function itemCost(item) {
+  const n=(item.enhance||0)+1;
+  return {xp:Math.ceil((12+item.tier*4)*n),coins:(9+item.tier*4)*n,material:Object.keys(GEAR).indexOf(item.type)%5,parts:n+Math.ceil(item.tier/4)};
+}
+function itemSale(item) {
+  return item.tier<0?{coins:0,material:Math.abs(Object.keys(GEAR).indexOf(item.type))%5,parts:2-item.tier}:
+    {coins:6+item.tier*6+(item.enhance||0)*3,material:RUNE_TYPES[item.type]?4:Object.keys(GEAR).indexOf(item.type)%5,parts:1+Math.floor(item.tier/5)};
+}
+function armorSoak(rating) {
+  return Math.min(.86,Math.max(0,rating)/(.46+Math.max(0,rating)));
+}
+const ICON_PIXELS={
+  sword:['......11','.....111','....111.','...111..','.1.11...','..11....','.111....','11..1...'],
+  dagger:['......11','.....111','....11..','...11...','..11....','.1111...','111.....','.1......'],
+  axe:['....1111','..111111','...11111','....111.','...11...','..11....','.11.....','11......'],
+  greatsword:['.....111','....1111','...1111.','..1111..','.1111...','1111....','.11.1...','11......'],
+  bow:['..1111..','.11..11.','11....11','11.....1','11.....1','11....11','.11..11.','..1111..'],
+  staff:['.....11.','....1111','....111.','...11...','...1....','..11....','.11.....','11......'],
+  hammer:['...1111.','..111111','..111111','...1111.','...11...','..11....','.11.....','11......'],
+  shield:['.111111.','11111111','11111111','11111111','.111111.','.111111.','..1111..','...11...'],
+  book:['.111111.','11111111','11.11.11','11111111','11111111','11.11.11','11111111','.111111.'],
+  wand:['......1.','.....111','.....11.','....11..','...11...','..11....','.11.....','11......'],
+  symbol:['...11...','..1111..','.11..11.','11....11','.11..11.','..1111..','...11...','..1111..'],
+  armor:['.11..11.','11111111','11111111','.111111.','.111111.','.111111.','.111111.','.111111.'],
+  head:['..1111..','.111111.','11111111','11111111','11....11','11111111','.11..11.','........'],
+  feet:['.11..11.','.11..11.','.11..11.','.11..11.','111.111.','11111111','11111111','........'],
+  rune:['...11...','..1111..','.11..11.','11.11.11','11.11.11','.11..11.','..1111..','...11...']
+};
+function gearPixels(type,plot) {
+  const entry=GEAR[type],rune=RUNE_TYPES[type];
+  if (!entry&&!rune) return;
+  const shape=ICON_PIXELS[type]||ICON_PIXELS[entry?.[1]]||ICON_PIXELS.rune;
+  const color=entry?.[10]||rune[2];
+  shape.forEach((row,y)=>[...row].forEach((pixel,x)=>{if(pixel==='1') plot(x,y,(x+y)%5===0?'#f8eccb':color);}));
+}
+function gearIcon(type) {
+  let pixels='';
+  gearPixels(type,(x,y,color)=>{pixels+='<rect x="'+x+'" y="'+y+'" width="1" height="1" fill="'+color+'"/>';});
+  return '<svg aria-hidden="true" class="gear-icon" viewBox="-1 -1 10 10" shape-rendering="crispEdges">'+pixels+'</svg>';
+}
+function inventoryPage(inventory,query) {
+  const hero=clamp(Number.isInteger(query.hero)?query.hero:0,0,3);
+  const filter=['all','weapon','offhand','armor','head','feet','rune','broken'].includes(query.filter)?query.filter:'all';
+  const search=typeof query.search==='string'?query.search.slice(0,75).toLowerCase().trim():'';
+  const sort=query.sort;
+  const items=inventory.items.filter(item=>{
+    const slot=GEAR[item.type]?.[1];
+    return item.hero===hero&&(!search||gearName(item).toLowerCase().includes(search))&&(filter==='all'||filter==='broken'&&item.tier<0||
+      filter==='rune'&&RUNE_TYPES[item.type]||filter==='weapon'&&['weapon','two'].includes(slot)||slot===filter);
+  });
+  if(sort==='tier') items.sort((a,b)=>b.tier-a.tier||b.id-a.id);
+  else if(sort==='name') items.sort((a,b)=>gearName(a).localeCompare(gearName(b))||b.tier-a.tier);
+  else if(sort==='affinity') items.sort((a,b)=>Number(!!GEAR[b.type]?.[3].includes(hero))-Number(!!GEAR[a.type]?.[3].includes(hero))||b.tier-a.tier);
+  else items.sort((a,b)=>b.id-a.id);
+  const size=30, pages=Math.max(1,Math.ceil(items.length/size));
+  const page=clamp(Number.isInteger(query.page)?query.page:0,0,pages-1);
+  const equipped=Object.fromEntries(Object.entries(inventory.equipped[hero]).map(([slot,id])=>[slot,inventory.items.find(item=>item.id===id)]));
+  const gear=inventory.items.find(item=>item.id===query.gear), rune=inventory.items.find(item=>item.id===query.rune);
+  return {hero,items:items.slice(page*size,(page+1)*size),page,pages,total:items.length,equipped,gear,rune};
+}
+
+
+'use strict';
+
 const FORMATION = [{forward:-66,side:-63},{forward:-66,side:63},{forward:-112,side:0}];
 const SPAWN_OFFSETS = [[-33,-29],[33,-29],[-33,29],[33,29]];
-const VALID_MODES = new Set(['checkpoint','shop','chest','exit','back','door']);
-const newCampaign = difficulty => ({
+const VALID_MODES = new Set(['checkpoint','shop','chest','exit','back','door','switch']);
+const newCampaign = (difficulty,seed=1+Math.floor(Math.random()*4294967294)) => ({
+  seed,
   version:SAVE_VERSION, difficulty, dungeon:0, level:0, furthest:0, complete:false, checkpoint:'camp0',
   coins:0, xp:0, materials:[0,0,0,0,0], upgrades:HEROES.map(() => [0,0,0]), realms:{}, stats:{kills:0, time:0}
 });
@@ -16159,7 +16367,7 @@ function isCampaign(value) {
     ['camp0','camp5','camp10','camp14'].includes(value.checkpoint) &&
     [value.xp,value.coins].every(n => Number.isFinite(n) && n >= 0) &&
     value.materials?.length === 5 && value.materials.every(n => Number.isInteger(n) && n >= 0) &&
-    value.upgrades?.length === 4 && value.upgrades.every(u => u?.length === 3 && u.every(n => Number.isInteger(n) && n >= 0 && n <= 9)) &&
+    value.upgrades?.length === 4 && value.upgrades.every(u => u?.length === 3 && u.every(n => Number.isInteger(n) && n >= 0 && n <= SKILL_TIERS)) &&
     value.realms && typeof value.realms === 'object' && Number.isFinite(value.stats?.kills) && Number.isFinite(value.stats?.time);
 }
 
@@ -16187,6 +16395,20 @@ class Expedition {
   constructor(save, seats, hooks={}) {
     this.data = structuredClone(save);
     this.saved = structuredClone(save);
+    if(!this.data.inventory) this.data.inventory={next:0,revision:0,items:[],equipped:HEROES.map(()=>({}))};
+    if(!this.data.inventory.items.length&&!this.data.inventory.next) {
+      const starters=[['sword','shield'],['bow','boots'],['staff','robe'],['hammer','crown']];
+      for(const [kind,types] of starters.entries()) for(const type of types) {
+        const id=++this.data.inventory.next,slot=GEAR[type][1];
+        this.data.inventory.items.push({id,type,tier:1,enhance:0,hero:kind});
+        this.data.inventory.equipped[kind][slot==='two'?'weapon':slot]=id;
+      }
+    }
+    this.data.seed=(this.data.seed||0)>>>0;
+    if(!this.data.seed) {this.data.legacyFloor=save.dungeon*5+save.level;this.data.seed=(Math.random()*4294967295>>>0)||1;}
+    if(!this.saved.inventory) this.saved.inventory=structuredClone(this.data.inventory);
+    this.saved.seed=this.data.seed;
+    this.saved.legacyFloor=this.data.legacyFloor;
     this.hooks = hooks;
     this.setTuning(this.data.tuning);
     this.seats = {...seats};
@@ -16199,6 +16421,9 @@ class Expedition {
     this.events = [];
     this.inputs = new Map();
     this.shops = new Map();
+    this.receipts=new Map();
+    this.cartReceipts={};
+    this.threatSlots=new Map();
     this.loadRealm(save.dungeon,save.level,save.checkpoint);
   }
 
@@ -16207,13 +16432,14 @@ class Expedition {
     const realm=this.data.realms[dungeon*5+level] || {};
     const [, , ,minDensity,maxDensity]=TUNING_FIELDS.get('enemy.count');
     const density=Number.isFinite(realm.density)?clamp(realm.density,minDensity,maxDensity):this.value('enemy.count');
-    this.map = makeDungeon(dungeon,level,density);
+    const seed=realm.seed??(this.data.legacyFloor===dungeon*5+level||realm.version&&!Object.hasOwn(realm,'seed')?0:this.data.seed);
+    this.map=makeDungeon(dungeon,level,density,seed);
     this.data.dungeon=dungeon;
     this.data.level=level;
     this.data.checkpoint=checkpoint;
     this.spawn=this.map.objects.find(o=>o.id===checkpoint) || this.map.objects[0];
     this.opened=new Set(realm.opened || []);
-    this.keys=new Set(realm.keys || []);
+    this.keys=new Set(realm.keys || []);this.gems=new Set(realm.gems||[]);
     this.discovered=new Set(realm.discovered || ['camp0']);
     this.explored=new Set(realm.explored || []);
     const legacy=realm.version!==2;
@@ -16240,6 +16466,7 @@ class Expedition {
     this.barriers=[];
     this.fields=[];
     this.shops.clear();
+    this.cartReceipts={};
     this.lastHit=-100;
     this.chain=0;
     this.lastAttack=-100;
@@ -16255,8 +16482,9 @@ class Expedition {
       const hp=tunedHero(this.tuning,kind,'hp');
       return {kind,x:this.spawn.x+offset[0],y:this.spawn.y+offset[1],radius:15,hp,maxHp:hp,angle:PI/2,
         upgrades:this.data.upgrades[kind],owner:null,leader:null,offset:null,followAt:0,followLocked:false,holding:false,holdOwner:null,
-        status:'up',until:0,lastHurt:-100,guard:0,global:0,cds:[0,0,0],channel:null,pending:[],revive:0,path:null,fixtureContacts:new Set()};
+        itemCD:{},itemGuard:0,renew:0,status:'up',until:0,lastHurt:-100,guard:0,global:0,cds:[0,0,0],channel:null,pending:[],revive:0,path:null,fixtureContacts:new Set()};
     });
+    for(const hero of this.heroes) this.refreshKit(hero);
     this.syncSeats();
     this.updateGates();
   }
@@ -16273,6 +16501,7 @@ class Expedition {
       const hp=tunedHero(tuning,hero.kind,'hp');
       hero.hp=hero.hp/hero.maxHp*hp;
       hero.maxHp=hp;
+      this.refreshKit(hero);
     }
     for (const enemy of this.enemies || []) {
       const fraction=enemy.hp/enemy.maxHp;
@@ -16364,9 +16593,15 @@ class Expedition {
     const r=Math.min(unit.radius || 14, enemy ? 32 : 15);
     const direct=distance(unit,target);
     if (direct<6) return null;
-    if (direct<650 && this.clear(unit,target,enemy,r*0.8,true)) {
-      unit.path=null;
-      return target;
+    if (direct<650) {
+      const route=unit.directRoute;
+      const recent=enemy&&route&&this.t<route.until&&distance(route.from,unit)<28&&distance(route.to,target)<28;
+      const clear=recent?route.clear:this.clear(unit,target,enemy,r*0.8,true);
+      if(enemy&&!recent) unit.directRoute={clear,from:{x:unit.x,y:unit.y},to:{x:target.x,y:target.y},until:this.t+.14};
+      if(clear) {
+        unit.path=null;
+        return target;
+      }
     }
     const targetKey=Math.floor(target.x/TILE)+Math.floor(target.y/TILE)*this.map.width;
     if (!unit.path || unit.path.key!==targetKey && this.t>unit.path.until || this.t>unit.path.until+1) {
@@ -16462,7 +16697,9 @@ class Expedition {
       return;
     }
     if (msg.type==='interact') { this.interact(player,hero,msg); return; }
-    if (msg.type==='buy' || msg.type==='upgrade') { this.purchase(player,hero,msg); return; }
+    if (msg.type==='gear') {this.tradeGear(player,hero,msg);return;}
+    if (msg.type==='itemCast') {if(!this.shops.has(player)&&(msg.x===undefined||this.validPoint(msg))) this.specialGearMove(hero,msg);return;}
+    if (msg.type==='buy' || msg.type==='basket' || msg.type==='upgrade') { this.purchase(player,hero,msg); return; }
     if (msg.type==='aim' || msg.type==='end') {
       if (hero.channel && (msg.slot===hero.channel.slot || msg.type==='end' && msg.slot===undefined)) {
         if (msg.type==='end') this.stopChannel(hero);
@@ -16530,7 +16767,14 @@ class Expedition {
   interact(player,hero,msg) {
     const obj=typeof msg.id==='string' ? this.map.objects.find(o=>o.id===msg.id) : this.nearestObject(hero);
     if (!obj || !VALID_MODES.has(obj.type) || !this.canInteract(hero,obj)) return;
+    if(obj.type==='switch') {
+      this.opened.add(obj.id);this.opened.add(obj.door);
+      this.event('key',obj.x,obj.y,{player,text:'Rune gate opened'});return;
+    }
     if (obj.type==='door') {
+      if(obj.name==='Rune gate') {
+        this.event('command',obj.x,obj.y,{player,text:'Find the gate switch on this side.'});return;
+      }
       if (!this.keys.delete(obj.key)) {
         this.event('command',obj.x,obj.y,{player,text:'Locked. The nearby keykeeper has the iron key.'});
         return;
@@ -16545,6 +16789,7 @@ class Expedition {
     if (obj.type==='chest') {
       this.opened.add(obj.id);
       this.drop(obj,(obj.grade||1)*8+5, (obj.grade||1)*3+4);
+      this.lootGear(obj,2+Math.floor((obj.grade||1)/2)+Math.floor(Math.random()*2),hero);
       this.event('chest',obj.x,obj.y);
       this.effect('burst',obj,{radius:70,color:'#f6ca70'},0.54);
       return;
@@ -16552,6 +16797,9 @@ class Expedition {
     if (obj.type==='exit' && this.map.guardians.some(id=>this.enemies[id].hp>0)) {
       this.event('command',obj.x,obj.y,{player,text:'Defeat the guardians to open this passage.'});
       return;
+    }
+    if(obj.type==='exit'&&this.gems.size<this.map.gems.length) {
+      this.event('command',obj.x,obj.y,{player,text:'Gems '+this.gems.size+'/'+this.map.gems.length+' · Find the remaining gems to open the final door.'});return;
     }
     this.recordRealm();
     if (obj.type==='back') {
@@ -16583,6 +16831,23 @@ class Expedition {
   purchase(player,hero,msg) {
     const shop=this.map.objects.find(o=>o.id===this.shops.get(player) && o.type==='shop');
     if (!shop || distance(hero,shop)>this.value('party.reach')+20) return;
+    if(msg.type==='basket') {
+      const cart=msg.quantities;
+      if(!Array.isArray(cart)||cart.length!==5||!cart.every(n=>Number.isSafeInteger(n)&&n>=0&&n<=9999)||!cart.some(Boolean)) return;
+      if(typeof msg.receipt!=='string'||msg.receipt.length>100) return;
+      const tag=player+'\x1f'+msg.receipt;
+      if(this.receipts.has(tag)) {this.cartReceipts[player]=msg.receipt;return;}
+      const total=cart.reduce((cost,n)=>cost+exchangePrice(n,this.map.dungeon,this.tuning),0);
+      if(msg.price!==total||this.data.coins<total) {
+        this.event('command',hero.x,hero.y,{player,text:'Check the coin total and try again.'});return;
+      }
+      this.data.coins-=total;
+      cart.forEach((n,i)=>{this.data.materials[i]+=n;});
+      this.receipts.set(tag,true);
+      this.cartReceipts[player]=msg.receipt;
+      if(this.receipts.size>256) this.receipts.delete(this.receipts.keys().next().value);
+      this.event('shop',hero.x,hero.y,{player,receipt:msg.receipt});return;
+    }
     if (msg.type==='buy') {
       if (!Number.isInteger(msg.material) || msg.material<0 || msg.material>=5) return;
       const quantity=msg.quantity??3;
@@ -16598,7 +16863,7 @@ class Expedition {
       if (!Number.isInteger(msg.hero) || !Number.isInteger(msg.slot) || msg.slot<0 || msg.slot>2 || !this.heroes[msg.hero]) return;
       const upgrades=this.data.upgrades[msg.hero];
       const current=upgrades[msg.slot];
-      if (current>=9 || msg.expected!==current) return;
+      if (current>=SKILL_TIERS || msg.expected!==current) return;
       const price=upgradePrice(HEROES[msg.hero].skills[msg.slot],current,this.tuning);
       if (msg.price!==undefined && (msg.price?.xp!==price.xp||!price.parts.every(([kind,qty],i)=>
         msg.price?.parts?.[i]?.[0]===kind&&msg.price?.parts?.[i]?.[1]===qty))) {
@@ -16610,7 +16875,7 @@ class Expedition {
       this.data.xp-=price.xp;
       for (const [kind,qty] of price.parts) this.data.materials[kind]-=qty;
       upgrades[msg.slot]++;
-      if (upgrades[msg.slot]%3===0) this.event('command',hero.x,hero.y,{player,text:'Tier '+(upgrades[msg.slot]/3)+' unlocked'});
+      this.event('command',hero.x,hero.y,{player,text:'Tier '+upgrades[msg.slot]+' unlocked'});
     }
     this.event('shop',hero.x,hero.y,{player});
   }
@@ -16630,8 +16895,8 @@ class Expedition {
       const base=this.map.props[p.id];
       if (p.hp!==base.hp||distance(p,base)>1) props[p.id]={x:Math.round(p.x),y:Math.round(p.y),hp:p.hp,angle:p.angle};
     }
-    this.data.realms[this.map.progress]={version:2,density:this.map.density,enemies,props,keys:[...this.keys],opened:[...this.opened],discovered:[...this.discovered],
-      explored:[...this.explored],loot:this.loot.map(({x,y,kind,qty,key})=>({x:Math.round(x),y:Math.round(y),kind,qty,key}))};
+    this.data.realms[this.map.progress]={version:2,seed:this.map.seed,gems:[...this.gems],density:this.map.density,enemies,props,keys:[...this.keys],opened:[...this.opened],discovered:[...this.discovered],
+      explored:[...this.explored],loot:this.loot.map(({x,y,kind,qty,key,item,recipient})=>({x:Math.round(x),y:Math.round(y),kind,qty,key,item,recipient}))};
   }
 
   save() {
@@ -16669,6 +16934,197 @@ class Expedition {
     this.sceneUntil=this.t+2.4;
   }
 
+  refreshKit(hero) {
+    const old=hero.maxHp||1;
+    hero.kit=kitMetrics(this.data.inventory,hero.kind);
+    hero.maxHp=tunedHero(this.tuning,hero.kind,'hp')*(1+hero.kit.armor*.22);
+    hero.hp=hero.hp/old*hero.maxHp;
+  }
+
+  lootGear(origin,count,hero) {
+    const progress=this.map.progress, options=Object.keys(GEAR), runes=Object.keys(RUNE_TYPES);
+    for(let i=0;i<count;i++){
+      const rune=Math.random()<(origin.type==='chest'?.22:.10);
+      const choices=rune?runes:options;
+      const type=choices[Math.floor(Math.random()*choices.length)];
+      const tier=Math.random()<.085&&!rune?-(1+Math.floor(Math.random()*3)):
+        clamp(Math.round(1+progress*29/24+(Math.random()-.4)*(origin.type==='chest'?6:4)),1,30);
+      const spot=polar(origin,Math.random()*PI*2,10+i*13), landing=this.nextLanding(origin,spot.x,spot.y);
+      this.loot.push({...landing,id:++this.uid,kind:-3,qty:1,born:this.t,item:{type,tier,enhance:0},recipient:hero?.owner?hero.kind:null});
+    }
+  }
+
+  tradeGear(player,hero,msg) {
+    const inventory=this.data.inventory, owner=Number.isInteger(msg.hero)?this.heroes[msg.hero]:null;
+    if(!owner||owner.owner&&owner.owner!==player||!Number.isSafeInteger(msg.id)) return;
+    const item=inventory.items.find(i=>i.id===msg.id&&i.hero===owner.kind);
+    if(!item) return;
+    const gear=GEAR[item.type], kit=inventory.equipped[owner.kind];
+    const clearSlots=id=>{ for(const slot of Object.keys(kit)) if(kit[slot]===id) delete kit[slot]; };
+    const forge=this.map.objects.find(o=>o.id===this.shops.get(player));
+    const atForge=forge&&distance(hero,forge)<=this.value('party.reach')+20;
+    if(msg.op==='equip') {
+      const target=gearSlot(item,msg.slot);
+      if(!target||item.tier<1) return;
+      if(target==='offhand'&&GEAR[inventory.items.find(i=>i.id===kit.weapon)?.type]?.[1]==='two') {
+        this.event('command',hero.x,hero.y,{player,text:'Unequip your two-handed weapon first.'});return;
+      }
+      clearSlots(item.id);
+      if(gear[1]==='two') delete kit.offhand;
+      kit[target]=item.id;
+    } else if(msg.op==='unequip') clearSlots(item.id);
+    else if(msg.op==='transfer') {
+      const to=Number.isInteger(msg.to)?this.heroes[msg.to]:null;
+      if(!to||to===owner) return;
+      clearSlots(item.id);item.hero=to.kind;
+    } else if(msg.op==='socket'&&gear&&item.tier>0&&!item.rune) {
+      const rune=inventory.items.find(i=>i.id===msg.rune&&i.hero===owner.kind&&RUNE_TYPES[i.type]);
+      if(!rune) return;
+      item.rune={id:rune.id,type:rune.type,tier:rune.tier};
+      inventory.items=inventory.items.filter(i=>i.id!==rune.id);
+    } else if(msg.op==='remove'&&item.rune) {
+      inventory.items.push({...item.rune,hero:owner.kind,enhance:0});
+      delete item.rune;
+    } else if(msg.op==='sell'&&atForge) {
+      if(item.rune) return;
+      const sale=itemSale(item);this.data.coins+=sale.coins;this.data.materials[sale.material]+=sale.parts;
+      clearSlots(item.id);
+      inventory.items=inventory.items.filter(i=>i.id!==item.id);
+    } else if(msg.op==='enhance'&&atForge&&gear&&item.tier>0&&(item.enhance||0)<10&&(item.enhance||0)===msg.expected) {
+      const price=itemCost(item);
+      if(this.data.xp<price.xp||this.data.coins<price.coins||this.data.materials[price.material]<price.parts) {
+        this.event('command',hero.x,hero.y,{player,text:'You need more XP, coins or materials.'});return;
+      }
+      this.data.xp-=price.xp;this.data.coins-=price.coins;this.data.materials[price.material]-=price.parts;
+      item.enhance=(item.enhance||0)+1;
+    } else return;
+    inventory.revision++;
+    this.refreshKit(owner);
+    this.event('command',hero.x,hero.y,{player,text:'Inventory updated'});
+  }
+
+  gearAttack(hero,shape,origin,angle,reach,power,color,options={}) {
+    const end=traceLine(origin,polar(origin,angle,reach),(x,y)=>this.pointWalkable(x,y)).point;
+    const width=options.width||23;
+    const area=shape==='area';
+    const site=area&&options.target?options.target:origin;
+    for(const foe of this.enemies) {
+      if(foe.hp<=0||distance(foe,site)>reach+foe.radius||!this.clear(site,foe)) continue;
+      if(!area) {
+        const delta=angleDifference(bearing(origin,foe),angle);
+        if(shape==='arc'&&Math.abs(delta)>1.06) continue;
+        if(shape==='line'&&(Math.abs(delta)>PI/2||segmentDistance(foe,origin,end)>width+foe.radius)) continue;
+        if(shape==='square') {
+          const dx=foe.x-origin.x,dy=foe.y-origin.y;
+          const forward=dx*Math.cos(angle)+dy*Math.sin(angle),side=Math.abs(-dx*Math.sin(angle)+dy*Math.cos(angle));
+          if(forward<-foe.radius||forward>reach+foe.radius||side>reach*.47+foe.radius) continue;
+        }
+      }
+      this.hitEnemy(foe,power,hero);
+      if(options.slow&&foe.hp>0){foe.disrupted=this.t+1.6;foe.disruptPower=.2;}
+      if(options.knock&&foe.hp>0) this.knock(foe,origin,options.knock);
+    }
+    this.effect(area?'burst':shape,site,{color,angle,radius:reach,spread:1.06,x2:end.x,y2:end.y,width,tier:2},.43);
+  }
+
+  specialGearMove(hero,msg) {
+    const move=msg.move, kit=hero.kit;
+    if(!kit.moves.includes(move)||hero.channel||this.t<hero.global||(hero.itemCD[move]||0)>this.t) return;
+    const aim=msg.x===undefined?hero.angle:bearing(hero,msg);
+    hero.itemCD[move]=this.t+ITEM_MOVES[move][1];
+    hero.global=this.t+.37;
+    const power=(35+kit.damage*.70)*this.value('cast.power');
+    const color='#ccddfc';
+    if(move==='dash') {
+      const point=polar(hero,aim,138+Math.min(100,kit.speed*260));
+      const end=traceLine(hero,point,(x,y)=>this.walkable(x,y,hero.radius,false,true)).point;
+      this.move(hero,end.x-hero.x,end.y-hero.y);hero.itemGuard=this.t+.72;
+      this.effect('ripple',hero,{radius:62,color},.5);
+    } else if(move==='mend'||move==='renew'||move==='ward') {
+      for(const ally of this.heroes) if(ally.status==='up'&&distance(hero,ally)<170&&this.clear(hero,ally)) {
+        if(move==='ward') ally.itemGuard=this.t+2.35;
+        else {
+          ally.hp=Math.min(ally.maxHp,ally.hp+ally.maxHp*(move==='mend'?.23:.12));
+          if(move==='renew') ally.renew=this.t+6;
+        }
+      }
+      this.effect('bubble',hero,{radius:170,color},.7);
+    } else if(move==='rend') this.gearAttack(hero,'arc',hero,aim,118,power,color,{knock:42});
+    else if(move==='quake') this.gearAttack(hero,'square',hero,aim,122,power*1.35,color,{slow:true});
+    else if(move==='salvo') for(const angle of [aim-.25,aim,aim+.25]) this.gearAttack(hero,'line',hero,angle,250,power*.70,color);
+    else if(move==='nova') this.gearAttack(hero,'area',hero,aim,126,power*1.18,color);
+    this.event('wind',hero.x,hero.y);
+  }
+
+  skillLayer(hero,skill,aim) {
+    const tier=skill.tier, attack=!['shield','chant','disrupt','barrier'].includes(skill.mode);
+    const power=skill.power*(hero.owner?1:this.value('party.cpuDamage'));
+    const utilityPower=16+hero.kit.damage*.25+tier*1.18;
+    const end=traceLine(hero,polar(hero,aim.angle,Math.min(153,skill.range)),(x,y)=>this.pointWalkable(x,y)).point;
+    const color=HEROES[hero.kind].light;
+    if(tier>=9&&attack) this.gearAttack(hero,'arc',hero,aim.angle,74,power*.09,color,{knock:14,slow:true});
+    if(tier>=12) this.gearAttack(hero,'area',hero,aim.angle,68,attack?power*.20:utilityPower*.52,color,{target:end});
+    if(tier>=15&&attack) this.gearAttack(hero,'line',hero,aim.angle,Math.min(310,skill.range*1.13),power*.16,color);
+    if(tier>=18) hero.hp=Math.min(hero.maxHp,hero.hp+hero.maxHp*.035);
+    if(tier>=21) hero.itemGuard=this.t+.65;
+    if(tier>=24) for(const side of [-.40,.40]) this.gearAttack(hero,'line',hero,aim.angle+side,125,(attack?power:utilityPower)*.16,color);
+    if(tier>=27) for(const foe of this.enemies) if(foe.hp>0&&foe.hp<foe.maxHp*.30&&distance(foe,end)<78&&this.clear(end,foe)) {
+      this.hitEnemy(foe,(attack?power:utilityPower)*.32,hero);
+    }
+    if(tier===30) this.gearAttack(hero,'area',hero,aim.angle,120,(attack?power:utilityPower)*.30,color);
+    for(const rune of hero.kit.runes) {
+      const [,shape,runeColor]=RUNE_TYPES[rune.type];
+      this.gearAttack(hero,shape,hero,aim.angle,shape==='line'?235:101,8+rune.tier*2.35,runeColor);
+    }
+  }
+
+  collectLoot(dt) {
+    const attraction=this.value('loot.attract'),pool=Math.min(this.value('loot.pool'),attraction*.65);
+    const buckets=new Map(),cell=Math.max(8,pool);
+    for(const drop of this.loot) {
+      if(drop.kind< -1||this.t-drop.born<.35) continue;
+      const x=Math.floor(drop.x/cell),y=Math.floor(drop.y/cell);
+      let merged=false;
+      for(let dy=-1;dy<=1&&!merged;dy++) for(let dx=-1;dx<=1&&!merged;dx++) {
+        const stack=buckets.get((x+dx)+','+(y+dy)+','+drop.kind);
+        if(stack&&distance(stack,drop)<pool&&this.clear(stack,drop)) {
+          stack.qty+=drop.qty;drop.qty=0;merged=true;
+        }
+      }
+      const key=x+','+y+','+drop.kind;
+      if(!merged&&!buckets.has(key)) buckets.set(key,drop);
+    }
+    const heroes=this.heroes.filter(h=>h.status==='up');
+    this.loot=this.loot.filter(drop=>{
+      if(!drop.qty) return false;
+      if(this.t-drop.born<.35) return true;
+      const picker=heroes.filter(h=>distance(h,drop)<attraction&&this.clear(h,drop)).sort((a,b)=>distance(a,drop)-distance(b,drop))[0];
+      if(!picker) return true;
+      const d=distance(drop,picker), collect=Math.min(attraction,this.value('loot.collect'));
+      if(d>collect) {
+        const step=Math.min(d,dt*(130+(attraction-d)*3));
+        const next=polar(drop,bearing(drop,picker),step);
+        drop.x=next.x;drop.y=next.y;return true;
+      }
+      if(drop.kind===-2){this.keys.add(drop.key);this.event('key',drop.x,drop.y,{text:'Iron key collected'});}
+      else if(drop.kind===-3) {
+        const inventory=this.data.inventory;
+        const kind=drop.recipient??(picker.owner?picker.kind:picker.leader??picker.kind);
+        inventory.items.push({...drop.item,id:++inventory.next,hero:kind});
+        inventory.revision++;
+        this.event('loot',drop.x,drop.y,{text:gearName(drop.item)+' · '+HEROES[kind].name});
+      } else {
+        if(drop.kind===-1) this.data.coins+=drop.qty;
+        else this.data.materials[drop.kind]+=drop.qty;
+        this.event('loot',drop.x,drop.y,{coin:drop.kind===-1});
+      }
+      return false;
+    });
+    for(const gem of this.map.gems) if(!this.gems.has(gem.id)&&heroes.some(h=>distance(h,gem)<Math.min(55,attraction)&&this.clear(h,gem))) {
+      this.gems.add(gem.id);this.event('key',gem.x,gem.y,{text:'Gems '+this.gems.size+'/'+this.map.gems.length});
+    }
+  }
+
   aim(hero, stats, target, quick=false) {
     const aimed=target && distance(hero,target)>5;
     let angle=aimed ? bearing(hero,target) : hero.angle;
@@ -16700,6 +17156,7 @@ class Expedition {
     hero.global=this.t+this.value('cast.lock')/rate;
     this.lastAttack=this.t;
     this.noise(hero,hero.owner?330:235);
+    this.skillLayer(hero,skill,aim);
     if (skill.duration) {
       const tapTime={arrows:0.59,shield:0.65,chant:0.95,beam:0.58}[skill.mode];
       hero.channel={slot,start:this.t,until:this.t+(channel?skill.duration:tapTime*this.value('cast.duration')),tick:this.t,aim:target||aim,quick};
@@ -16726,7 +17183,7 @@ class Expedition {
   }
 
   protected(hero) {
-    return this.heroes.some(p=>p.kind===0 && p.status==='up' && p.guard>this.t && distance(p,hero)<this.skill(p,1).range);
+    return hero.itemGuard>this.t||this.heroes.some(p=>p.kind===0 && p.status==='up' && p.guard>this.t && distance(p,hero)<this.skill(p,1).range);
   }
 
   channelTick(hero) {
@@ -16751,7 +17208,7 @@ class Expedition {
   }
 
   resolve(hero,skill,aim) {
-    const {mode,range,width,power,tier}=skill;
+    const {mode,range,width,power,stage:tier}=skill;
     const color=mode==='fireball'?'#ff9e53':HEROES[hero.kind].light;
     const end={x:aim.x,y:aim.y};
     const scale=tunedHero(this.tuning,hero.kind,'damage')*(this.blessed(hero)?this.value('cast.chantDamage'):1)*(hero.owner?1:this.value('party.cpuDamage'));
@@ -16906,6 +17363,7 @@ class Expedition {
     this.data.stats.kills++;
     this.data.xp+=Math.round(([0,5,12,21,118,230][enemy.rank]+this.map.dungeon*2)*this.value('loot.xp')*(1+Math.min(this.value('loot.chainCap'),(this.chain-1)*this.value('loot.chainStep'))));
     this.drop(enemy,[0,4,10,17,39,67][enemy.rank]+this.map.dungeon, [0,1,2,4,7,12][enemy.rank]);
+    if(Math.random()<[0,.009,.035,.080,.9,1][enemy.rank]) this.lootGear(enemy,enemy.rank===5?4:enemy.rank===4?2:1,source);
     if (enemy.key && !this.opened.has('lock'+enemy.room) && !this.keys.has(enemy.key)) {
       this.loot.push({x:enemy.x,y:enemy.y,id:++this.uid,kind:-2,key:enemy.key,qty:1,born:this.t});
     }
@@ -16955,7 +17413,8 @@ class Expedition {
     const shield=this.heroes.find(h=>h.kind===2 && h.channel?.slot===1 && h.status==='up' && distance(h,enemy)<this.skill(h,1).range);
     const low=0.68+Math.pow(Math.random(),1+disruption*4)*0.32;
     const multiplier=this.value('enemy.'+this.data.difficulty)*(shield?1-Math.min(this.skill(shield,1).power,0.74):1);
-    const armor=Math.min(0.95,tunedHero(this.tuning,hero.kind,'armor'));
+    const rating=tunedHero(this.tuning,hero.kind,'armor')+(hero.kit?.armor||0);
+    const armor=armorSoak(rating);
     const amount=Math.max(1,Math.round(damage*low*(1-armor)*multiplier*(1-disruption*0.13)*(other?0.9:1)));
     hero.pending.push({at:this.t+this.value('cast.reaction'),amount});
     if (hero.pending.length>1 && hero.pending.at(-2).at>hero.pending.at(-1).at) hero.pending.sort((a,b)=>a.at-b.at);
@@ -16993,7 +17452,7 @@ class Expedition {
       if (hero.revive>=this.value('party.revive')) {hero.hp=hero.maxHp*this.value('party.reviveHealth'); hero.status='up'; hero.revive=0; this.event('heal',hero.x,hero.y);}
       return;
     }
-    if (this.t-hero.lastHurt>this.value('party.regenDelay')) hero.hp=Math.min(hero.maxHp,hero.hp+(2.2+hero.maxHp*0.0058)*dt*this.value('party.regen'));
+    if (hero.renew>this.t||this.t-hero.lastHurt>this.value('party.regenDelay')) hero.hp=Math.min(hero.maxHp,hero.hp+(2.2+hero.maxHp*0.0058)*dt*this.value('party.regen')*(hero.renew>this.t?5:1));
     if (hero.owner) {
       const claim=this.dragClaim.get(hero.owner);
       let input=this.inputs.get(hero.owner);
@@ -17006,7 +17465,7 @@ class Expedition {
       if (input && input.expire>=this.t) {
         if (Math.hypot(input.x,input.y)>0.12) {
           if ((hero.lastCast||-100)<this.t-0.8 && !hero.channel) hero.angle=Math.atan2(input.y,input.x);
-          this.move(hero,input.x*this.value('party.speed')*dt,input.y*this.value('party.speed')*dt);
+          this.move(hero,input.x*this.value('party.speed')*(1+hero.kit.speed)*dt,input.y*this.value('party.speed')*(1+hero.kit.speed)*dt);
           hero.walk=this.t+0.1;
         }
       }
@@ -17037,7 +17496,7 @@ class Expedition {
     let followed=false;
     if (!formationHold && distance(hero,dest)>24) {
       const point=this.course(hero,dest);
-      if (point) followed=this.advance(hero,point,this.value('party.speed'),dt);
+      if (point) followed=this.advance(hero,point,this.value('party.speed')*(1+hero.kit.speed),dt);
     }
     const threats=this.enemies.filter(e=>e.hp>0 && e.alerted && distance(e,hero)<375 && this.clear(hero,e));
     if (!threats.length || this.t<hero.global || hero.channel) return;
@@ -17084,7 +17543,12 @@ class Expedition {
     enemy.awake=1;
     const near=this.heroes.filter(h=>h.status==='up'&&distance(h,enemy)<activation);
     if (!near.length) {this.patrolEnemy(enemy,dt);return;}
-    const seen=near.filter(h=>distance(h,enemy)<this.value(enemy.rank>=4?'enemy.bossSight':'enemy.sight') && this.clear(enemy,h));
+    const sight=this.value(enemy.rank>=4?'enemy.bossSight':'enemy.sight');
+    if(!enemy.perception||enemy.perception.until<=this.t) {
+      enemy.perception={ids:new Set(near.filter(h=>distance(h,enemy)<sight&&this.clear(enemy,h)).map(h=>h.kind)),
+        until:this.t+.085+(enemy.id%5)*.010};
+    }
+    const seen=near.filter(h=>enemy.perception.ids.has(h.kind)&&distance(h,enemy)<sight+12);
     if (seen.length) enemy.lastSeen=this.t;
     if (!enemy.alerted && (seen.length || enemy.hearing>this.t)) {
       enemy.alerted=true; enemy.next=this.t+(enemy.rank===5?0.9:0.45)+Math.random()*0.25;
@@ -17112,12 +17576,14 @@ class Expedition {
     if (enemy.rank===5 && this.bossRecharge(enemy,dt,speed)) return;
     const barrier=this.barriers.find(b=>b.hp>0 && segmentDistance(enemy,b.a,b.b)<enemy.radius+32 &&
       segmentDistance(b,target,enemy)<83);
-    const available=enemy.attacks.filter(key=>{
+    const slots=this.threatSlots.get(target.kind)||0;
+    const ready=this.t>=enemy.next&&(enemy.rank>=4||slots<4);
+    const available=ready?enemy.attacks.filter(key=>{
       const skill=this.attackBook[key];
       return (enemy.cds[key]||0)<=this.t && d<skill.range+target.radius*0.4 &&
         (key!=='ward'||enemy.hp<enemy.maxHp*0.91) && this.clear(enemy,target);
-    });
-    if (this.t>=enemy.next && (available.length || barrier)) {
+    }):[];
+    if (ready&&(available.length||barrier)) {
       let type=available[0] || enemy.attacks[0];
       if (available.length>1) {
         if (enemy.rank===5 && available.length>2) type=available[1+Math.floor(Math.random()*(available.length-1))];
@@ -17127,7 +17593,9 @@ class Expedition {
       const angle=bearing(enemy,barrier||target);
       const pos=(skill.type==='self'||skill.type==='ward') ? enemy :
         polar(enemy,angle,Math.min(distance(enemy,barrier||target),skill.range));
-      enemy.wind={type,angle,x:pos.x,y:pos.y,until:this.t+skill.wind*this.value('cast.warn')*(enemy.disrupted>this.t?1.29:1),start:this.t,barrier:barrier?.id};
+      enemy.wind={type,angle,x:pos.x,y:pos.y,until:this.t+skill.wind*this.value('cast.warn')*(enemy.disrupted>this.t?1.29:1),start:this.t,
+        barrier:barrier?.id,target:target.kind};
+      if(enemy.rank<4) this.threatSlots.set(target.kind,slots+1);
       enemy.angle=angle;
       if (enemy.rank>=4) this.event('wind',enemy.x,enemy.y);
       return;
@@ -17329,26 +17797,18 @@ class Expedition {
     for (const [id,claim] of this.dragClaim) if (claim.expires<this.t) this.dragClaim.delete(id);
     for (const h of this.heroes) this.updateHero(h,dt);
     if (this.data.difficulty!=='Easy' && this.heroes.every(h=>h.status==='fallen')) { this.rollback(); return; }
+    this.threatSlots.clear();
+    for(const enemy of this.enemies) if(enemy.hp>0&&enemy.rank<4&&enemy.wind) {
+      const kind=enemy.wind.target;
+      this.threatSlots.set(kind,(this.threatSlots.get(kind)||0)+1);
+    }
     for (const enemy of this.enemies) this.enemyBehavior(enemy,dt);
     this.updateProjectiles(dt);
     this.updateFields();
     this.fields=this.fields.filter(f=>f.until>this.t);
     this.effects=this.effects.filter(f=>f.until>this.t);
     this.barriers=this.barriers.filter(b=>b.until>this.t && b.hp>0);
-    this.loot=this.loot.filter(drop=>{
-      if (this.t-drop.born<0.35) return true;
-      const picker=this.heroes.find(h=>h.status==='up' && distance(h,drop)<(drop.kind===-2?Math.max(50,this.value('loot.collect')):this.value('loot.collect')) && this.clear(h,drop));
-      if (!picker) return true;
-      if (drop.kind===-2) {
-        this.keys.add(drop.key);
-        this.event('key',drop.x,drop.y,{text:'Iron key collected'});
-        return false;
-      }
-      if (drop.kind===-1) this.data.coins+=drop.qty;
-      else this.data.materials[drop.kind]+=drop.qty;
-      this.event('loot',drop.x,drop.y,{coin:drop.kind===-1});
-      return false;
-    });
+    this.collectLoot(dt);
     for (const room of this.map.rooms) {
       if (!this.explored.has(room.i) && this.heroes.some(h=>h.status==='up' && h.owner && distance(h,room)<175)) this.explored.add(room.i);
     }
@@ -17387,21 +17847,24 @@ class Expedition {
       const focus=this.heroes.filter(h=>h.owner);
       const proximity=e=>Math.min(...(focus.length?focus:this.heroes).map(h=>distance(e,h)));
       const ranks=new Map(enemies.map(e=>[e.id,proximity(e)]));
-      enemies.sort((a,b)=>ranks.get(a.id)-ranks.get(b.id));
+      const priority=e=>e.rank>=4?0:e.wind?1:2;
+      enemies.sort((a,b)=>priority(a)-priority(b)||ranks.get(a.id)-ranks.get(b.id));
     }
     return {
       t:this.t,serial:this.serial,scene:this.scene,prompt:this.prompt, dungeon:this.map.dungeon,level:this.map.level,next:this.nextDungeon??null,
-      density:this.map.density,tuning:this.tuning,difficulty:this.data.difficulty,furthest:this.data.furthest,complete:this.data.complete,
+      density:this.map.density,seed:this.map.seed,gems:[...this.gems],inventoryRev:this.data.inventory.revision,tuning:this.tuning,difficulty:this.data.difficulty,furthest:this.data.furthest,complete:this.data.complete,
       xp:this.data.xp,coins:this.data.coins,materials:this.data.materials,stats:this.data.stats,checkpoint:this.spawn.id,
       chain:this.t-this.lastHit<this.value('loot.chainTime')?this.chain:0, remaining:Math.max(0,this.value('loot.chainTime')-(this.t-this.lastHit)),mood:this.mood(),
-      heroes:this.heroes.map(({kind,x,y,hp,maxHp,angle,status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed})=>(
-        {kind,x:r(x),y:r(y),hp:r(hp),maxHp,angle:r(angle),status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed})),
+      heroes:this.heroes.map(({kind,x,y,hp,maxHp,angle,status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed,kit,itemCD})=>(
+        {kind,x:r(x),y:r(y),hp:r(hp),maxHp,angle:r(angle),status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed,kit:{damage:kit.damage,range:kit.range,rate:kit.rate,armor:kit.armor,speed:kit.speed,icons:kit.icons,moves:kit.moves},itemCD})),
       enemies:enemies.slice(0,88).map(({id,x,y,hp,maxHp,awake,alerted,angle,walk,wind,ward,disrupted,anchor,recharges})=>(
         {id,x:r(x),y:r(y),hp:r(hp),maxHp,awake,alerted,angle:r(angle),walk,wind,ward,disrupted,anchor:anchor?.kind,recharges})),
+      crowd:enemies.slice(88,308).map(e=>[e.id,Math.round(e.x),Math.round(e.y),r(e.angle),e.alerted?1:0]),
       projectiles:select(this.projectiles,48).map(({id,x,y,enemy,angle,type,tier,color})=>({id,x:r(x),y:r(y),enemy,angle:r(angle),type,tier,color})),
       effects:select(this.effects,40), fields:select(this.fields,20), barriers:select(this.barriers,12),
-      loot:[...select(this.loot.filter(drop=>drop.kind!==-2),110),...this.loot.filter(drop=>drop.kind===-2&&visible(drop))],
+      loot:[...select(this.loot.filter(drop=>drop.kind>=-1),100),...select(this.loot.filter(drop=>drop.kind===-3),24),...this.loot.filter(drop=>drop.kind===-2&&visible(drop))],
       events:this.events.slice(-34), seats:this.seats, shops:Object.fromEntries(this.shops), opened:[...this.opened],discovered:[...this.discovered],
+      cartReceipts:{...this.cartReceipts},
       explored:[...this.explored], gates:this.map.gates.map(g=>g.open), keys:[...this.keys],
       props:select(this.props,62).map(({id,x,y,hp,angle,motion})=>({id,x:r(x),y:r(y),hp,angle:r(angle),motion})),
       drag:[...this.dragClaim].map(([id,c])=>[id,c.kind,c.promoted])
@@ -17601,7 +18064,8 @@ class DungeonView {
     if (newScene) { this.sceneKey=key; this.visual.clear(); this.lit.clear(); }
     const hero=state.heroes[local] || state.heroes[0];
     const smoothing=1-Math.exp(-dt*21);
-    for (const entity of [...state.heroes,...state.enemies]) {
+    const enemies=[...state.enemies,...(state.crowd||[]).map(([id,x,y,angle,alerted])=>({id,x,y,angle,alerted}))];
+    for (const entity of [...state.heroes,...enemies]) {
       const id=entity.kind!==undefined?'h'+entity.kind:'e'+entity.id;
       const prev=this.visual.get(id);
       if (!prev || distance(prev,entity)>245) this.visual.set(id,{x:entity.x,y:entity.y});
@@ -17656,9 +18120,15 @@ class DungeonView {
     for (let i=0;i<map.gates.length;i++) if (!state.gates[i]) this.gate(c,map.gates[i],time);
     for (const door of map.doors) this.ironDoor(c,door,open.has(door.id),state.keys.includes(door.key));
     for (const b of state.barriers) if (visible(b,130)) this.barrier(c,b);
+    for(const gem of map.gems) if(visible(gem)&&!state.gems.includes(gem.id)&&state.heroes.some(h=>distance(h,gem)<310&&seen(h,gem))) {
+      const bob=Math.sin(time*5+gem.x)*2;
+      c.fillStyle='#8af4f1';c.fillRect(gem.x-3,gem.y-7+bob,6,11);
+      c.fillStyle='#e2ffec';c.fillRect(gem.x-5,gem.y-4+bob,10,4);
+      sources.push({...gem,radius:60,color:'#8af4f1',strength:.53});
+    }
     for (const field of state.fields) if (visible(field,180)) this.field(c,field,time);
     for (const item of state.loot) if (visible(item)) this.drop(c,item,time);
-    const entities=[...state.enemies.filter(e=>visible(e,75)).map(e=>({entry:e,hero:false})),
+    const entities=[...enemies.filter(e=>visible(e,75)).map(e=>({entry:e,hero:false})),
       ...state.heroes.filter(e=>visible(e,75)).map(e=>({entry:e,hero:true}))].sort((a,b)=>a.entry.y-b.entry.y);
     for (const enemy of state.enemies) if (enemy.wind && visible(enemy,425)) this.telegraph(c,enemy,time);
     for (const {hero:isHero,entry} of entities) {
@@ -17794,6 +18264,7 @@ class DungeonView {
   hero(c,hero,local,t,drag) {
     const spot=this.position(hero);
     const type=HEROES[hero.kind];
+    const worn=hero.kit?.icons||{};
     const gettingDragged=drag.some(d=>d[1]===hero.kind && !d[2]);
     if (local||gettingDragged) {
       c.strokeStyle=type.color;c.lineWidth=2.3;c.globalAlpha=gettingDragged?0.85:0.46;
@@ -17801,6 +18272,18 @@ class DungeonView {
     }
     this.drawSprite(c,type.name.toLowerCase(),HERO_PALETTES[hero.kind],spot,44,Math.cos(hero.angle)<0,
       hero.walk>t?Math.round(Math.sin(t*17+hero.kind)*2.3):Math.round(Math.sin(t*2+hero.kind)),hero.status!=='up');
+    if(hero.status==='up') {
+      const hand=Math.cos(hero.angle)<0?-1:1;
+      const positions={weapon:[13*hand,-9,1.5],offhand:[-15*hand,-9,1.05],armor:[-6,-11,1.1],head:[-4,-25,1],feet:[-5,2,1.05]};
+      for(const [slot,type] of Object.entries(worn)) {
+        const [dx,dy,size]=positions[slot];
+        this.itemSprite(c,type,spot.x+dx,spot.y+dy,size);
+      }
+    }
+  }
+
+  itemSprite(c,type,x,y,size) {
+    gearPixels(type,(px,py,color)=>{c.fillStyle=color;c.fillRect(Math.round(x+px*size),Math.round(y+py*size),size+.38,size+.38);});
   }
 
   heroLabel(c,hero,local,t) {
@@ -17838,7 +18321,7 @@ class DungeonView {
     c.fillRect(p.x-size*0.12,p.y-size*0.27+flying,s,s);
     c.fillRect(p.x+size*0.09,p.y-size*0.27+flying,s,s);
     c.globalAlpha=1;
-    if (base.rank>=2 && enemy.alerted) {
+    if (base.rank>=2 && enemy.alerted && enemy.maxHp) {
       c.fillStyle='#150e1b';c.fillRect(p.x-size*0.4,p.y-size*0.78,size*0.8,4);
       c.fillStyle=base.rank>=4?'#e48654':'#d0a765';c.fillRect(p.x-size*0.4,p.y-size*0.78,size*0.8*enemy.hp/enemy.maxHp,3);
       if (base.rank>=3||base.key) {
@@ -17992,6 +18475,10 @@ class DungeonView {
 
   drop(c,item,t) {
     const y=item.y-3+Math.sin(t*4+item.id)*2;
+    if(item.kind===-3&&item.item) {
+      this.itemSprite(c,item.item.type,item.x-7,y-12,1.8);
+      return;
+    }
     if (item.kind===-2) {
       c.strokeStyle='#ffda79';c.lineWidth=3;c.beginPath();c.arc(item.x-4,y,4,0,PI*2);c.stroke();
       c.fillStyle='#fff0a5';c.fillRect(item.x,y-1,11,3);c.fillRect(item.x+7,y+1,3,4);
@@ -18861,11 +19348,12 @@ class DelveInput {
     const key=e.key.toLowerCase();
     if (key==='escape') {this.api.escape();return;}
     if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+    if (key==='i') {this.api.inventory?.();return;}
     if (key==='m') { if (this.api.map()) e.preventDefault();return; }
     if (e.target.tagName==='BUTTON') return;
     const c=this.context();
     if (!c) return;
-    const keys=['w','a','s','d','arrowup','arrowleft','arrowdown','arrowright','e','1','2','3','m','q','r','f',' '];
+    const keys=['w','a','s','d','arrowup','arrowleft','arrowdown','arrowright','e','1','2','3','4','m','q','r','f',' '];
     if (!keys.includes(key)) return;
     e.preventDefault();
     if (e.repeat) return;
@@ -18875,6 +19363,7 @@ class DelveInput {
     if (key==='q') this.send('switch');
     if (key==='r') this.send('rally');
     if (key==='f') this.api.full();
+    if (key==='4') this.api.itemMove?.(this.mouse.valid?this.view.screenPoint(this.mouse.x,this.mouse.y):{});
     if (['1','2','3',' '].includes(key)) {
       const slot=key===' '?0:+key-1;
       const point=this.mouse.valid?this.view.screenPoint(this.mouse.x,this.mouse.y):null;
@@ -18988,7 +19477,8 @@ const HUD_GROUPS = [
   ['heroPick','Hero picker',0.50,0.56,192,75],
   ['objectHint','Interaction prompt',0.50,0.86,149,31],
   ['aimHint','Aim prompt',0.50,0.77,123,31],
-  ['skillsHud','Abilities',0.50,1,237,37]
+  ['skillsHud','Abilities',0.50,1,237,37],
+  ['itemMoves','Item abilities',0.72,0.91,155,28]
 ];
 const HUD_EDGE=8;
 function cleanHudLayout(value) {
@@ -19161,7 +19651,8 @@ audio.volume(prefs.music,prefs.sound,prefs.muted);
 let game=null, current=null, map=null, modal=null, lobby=null, mode='home', networked=false;
 let saveKey='solo', session=null, localPlayer='solo', mapKey='', bannerUntil=0, toastUntil=0, partyUntil=0;
 let lastEvent=0, sceneKey='', localHero=0, resumePrepped=null, initialRequest=false, lastFrame=performance.now();
-let shopTab=0, shopQuote=null, shopKey='', worldPick=0, worldKey='', worldActive=0, worldTransition=false, armedSlot=null;
+let shopTab=0,cart=[0,0,0,0,0],pendingCart=null, shopQuote=null, shopKey='', worldPick=0, worldKey='', worldActive=0, worldTransition=false, armedSlot=null;
+const gearUI={query:{},page:null,request:0,revision:-1};
 let miniVisible=false, menuTrail=[];
 let hudDraft=null,hudOrientation='portrait',bindingDraft=null,bindingHero=0,bindingTester=null;
 const choicesByPlayer=new Map();
@@ -19177,6 +19668,8 @@ const input=new DelveInput($('dungeon'),view,{
   touchTuning:touchProfile,
   unlock:()=>audio.unlock(),
   map:()=>toggleMap(),
+  inventory:()=>{if(context()) {openGear();setModal('inventory');}},
+  itemMove:point=>{const hero=current?.heroes[localHero],move=hero?.kit.moves[0];if(move) command({type:'itemCast',move,...point});},
   party:()=>showParty(),
   full:()=>fullScreen(true),
   escape:()=>escapeGame(),
@@ -19202,7 +19695,7 @@ const zoneEditor=new ZoneEditor($('zoneEditor'),{
 });
 
 const multiplayer=PlayLink.create({
-  mount:$('playlinkMount'),gameId:'dragndelve',gameVersion:'1.3.0',maxPlayers:4,minPlayers:1,
+  mount:$('playlinkMount'),gameId:'dragndelve',gameVersion:'1.4.0',maxPlayers:4,minPlayers:1,
   initialSettings:{difficulty:prefs.difficulty,resume:false},
   validateSettings:s=>!!s&&ALLOWED_DIFFICULTIES.includes(s.difficulty)&&typeof s.resume==='boolean',
   captureState:()=>game?.transfer(),
@@ -19269,12 +19762,19 @@ multiplayer.on('message',({from,data})=>{
   }
   if (!networked || lobby.phase!=='game') return;
   if (!lobby.isHost) {
+    if (data.kind==='inventory-page'&&data.session===session&&from===lobby.hostId&&data.request===gearUI.request&&gearActive()) {
+      gearUI.page=data.page;gearUI.revision=data.revision;renderPanel();return;
+    }
     if (data.kind==='snapshot' && data.session===session && from===lobby.hostId && data.state?.heroes?.length===4) {
       if (!current || data.state.t>=current.t || data.state.serial!==current.serial) adopt(data.state);
     }
     return;
   }
   if (!game || !Object.hasOwn(game.seats,from) || !game.online.has(from)) return;
+  if (data.kind==='inventory-query'&&data.query&&Number.isSafeInteger(data.request)) {
+    multiplayer.send({kind:'inventory-page',session,request:data.request,revision:game.data.inventory.revision,page:inventoryPage(game.data.inventory,data.query)},{to:from});
+    return;
+  }
   if (data.kind==='sync') {
     sendSnapshot(from);
     return;
@@ -19420,19 +19920,25 @@ function sendSnapshot(to) {
     state.effects=state.effects.slice(-4);
     state.fields=state.fields.slice(-8);
     state.projectiles=state.projectiles.slice(-22);
+    state.crowd=state.crowd.slice(0,90);
     bytes=new TextEncoder().encode(JSON.stringify(packet)).length;
   }
   if (bytes<=47500) multiplayer.send(packet,{to,replaceable:!to});
 }
 function adopt(state) {
   const nextMap=state.dungeon*5+state.level;
-  const mapIdentity=nextMap+':'+state.density;
+  const mapIdentity=nextMap+':'+state.density+':'+state.seed;
   if (mapIdentity!==mapKey) {
-    map=makeDungeon(state.dungeon,state.level,state.density);
+    map=makeDungeon(state.dungeon,state.level,state.density,state.seed);
     mapKey=mapIdentity;
   }
   const priorKind=localHero;
   current=state;
+  if(pendingCart&&state.cartReceipts?.[localPlayer]===pendingCart.receipt) {
+    cart=cart.map((n,i)=>Math.max(0,n-pendingCart.quantities[i]));
+    pendingCart=null;
+    shopKey='';
+  }
   lastProjection=performance.now();
   localHero=state.seats[localPlayer]??prefs.hero;
   if (priorKind!==localHero) {
@@ -19442,6 +19948,7 @@ function adopt(state) {
     if (e.id<=lastEvent) continue;
     lastEvent=e.id;
     if (e.player&&e.player!==localPlayer) continue;
+    if(e.receipt&&e.receipt===pendingCart?.receipt) {cart=cart.map((n,i)=>Math.max(0,n-pendingCart.quantities[i]));pendingCart=null;}
     if (e.text) toast(e.text);
     if (e.type==='switch'&&e.player===localPlayer) toast('Now controlling '+HEROES[e.hero].name);
     audio.event(e,state.heroes[localHero]);
@@ -19463,10 +19970,14 @@ function adopt(state) {
     }
   }
   if (state.scene==='play' && state.shops[localPlayer] && modal!=='shop') {
-    shopQuote=null;shopTab=localHero;setModal('shop');
+    shopQuote=null;shopTab=localHero;cart=[0,0,0,0,0];pendingCart=null;setModal('shop');
   }
   if (modal==='shop'&&!state.shops[localPlayer]) setModal(null,false);
-  if (modal==='shop' && getShopKey()!==shopKey) renderPanel();
+  if(gearActive()&&gearUI.revision!==state.inventoryRev&&performance.now()-(gearUI.last||0)>220) {
+    gearUI.last=performance.now();gearQuery();
+    if(game) renderPanel();
+  }
+  if (modal==='shop'&&getShopKey()!==shopKey) renderPanel();
   if (modal==='map') drawLocalMap();
 }
 
@@ -19479,7 +19990,7 @@ function setModal(name,reset=true,back=null) {
   modal=name;
   if (back&&was===back) menuTrail.push(back);
   else menuTrail=[];
-  if (was==='shop'&&name!==was) command({type:'unshop'});
+  if (was==='shop'&&name!==was) {command({type:'unshop'});pendingCart=null;}
   $('overlay').hidden=!name;
   if (name) {
     renderPanel();
@@ -19652,7 +20163,7 @@ function hud(now) {
   HEROES[hero.kind].skills.forEach((info,i)=>{
     const btn=skills.children[i];
     const available=Math.max(0,hero.cds[i]-current.t,hero.global-current.t);
-    const tier=Math.floor(hero.upgrades[i]/3);
+    const tier=hero.upgrades[i];
     const active=hero.channel?.slot===i;
     btn.classList.toggle('armed',armedSlot===i||active);
     btn.classList.toggle('waiting',available>0&&!active);
@@ -19672,6 +20183,15 @@ function hud(now) {
     const s=HEROES[hero.kind].skills[armedSlot];
     $('aimHint').textContent=s.name+(s.mode==='beam'?' · Aim and hold':s.mode==='disrupt'?' · Tap to cast':' · Aim and release');
   }
+  const itemMoves=$('itemMoves'), moveKey=hero.kit.moves.map(move=>move+':'+Math.ceil(Math.max(0,(hero.itemCD[move]||0)-current.t))).join(',');
+  if(itemMoves.dataset.moves!==moveKey) {
+    itemMoves.dataset.moves=moveKey;
+    itemMoves.innerHTML=hero.kit.moves.map(move=>{
+      const wait=Math.ceil(Math.max(0,(hero.itemCD[move]||0)-current.t));
+      return '<button data-item-move="'+move+'" '+(wait?' disabled':'')+'>'+ITEM_MOVES[move][0]+(wait?' · '+wait+'s':'')+'</button>';
+    }).join('');
+  }
+  $('gemHud').textContent=map.gems.length?' ◆ '+current.gems.length+'/'+map.gems.length:'';
   paintZoneGuides();
   hudLayout.paint(prefs.hudLayout);
   if (networked&&lobby.handoffPending) {
@@ -19782,6 +20302,80 @@ function renderBindings(body) {
   refreshBindings();
 }
 
+function gearQuery() {
+  const q={...gearUI.query};
+  gearUI.request++;
+  if(game&&(!networked||lobby.isHost)) {
+    gearUI.page=inventoryPage(game.data.inventory,q);
+    gearUI.revision=game.data.inventory.revision;
+  } else if(networked&&session) multiplayer.send({kind:'inventory-query',request:gearUI.request,query:q});
+}
+function gearAction(msg) {
+  command({type:'gear',hero:gearUI.query.hero,id:gearUI.query.gear,...msg});
+  gearQuery();
+}
+function gearActive() {return modal==='inventory'||modal==='shop'&&shopTab===5;}
+function openGear(hero=localHero) {
+  gearUI.query={hero,filter:'all',sort:'recent',search:'',page:0,gear:null,rune:null};
+  gearUI.page=null;gearQuery();
+}
+function inventoryMarkup(forge=false) {
+  const q=gearUI.query,page=gearUI.page, owner=current.heroes[q.hero], item=page?.gear, rune=page?.rune;
+  const opt=(v,label,key)=>'<option value="'+v+'" '+(q[key]===v?'selected':'')+'>'+label+'</option>';
+  const part='<div class="option-grid">'+heroOptions(q.hero,'inventoryhero')+'</div>';
+  if(!page||page.hero!==q.hero) return part+'<p>Loading inventory…</p>';
+  const controls='<div class="gear-filters"><input id="gearSearch" data-gear-filter="search" type="search" maxlength="75" placeholder="Find an item" aria-label="Find an item">'+
+    '<select data-gear-filter="filter" aria-label="Item type">'+Object.entries({all:'All items',...GEAR_SLOTS,rune:'Runes',broken:'Broken'}).map(([v,n])=>opt(v,n,'filter')).join('')+'</select>'+
+    '<select data-gear-filter="sort" aria-label="Sort items">'+Object.entries({recent:'Newest',tier:'Highest tier',name:'Name',affinity:'Class affinity'}).map(([v,n])=>opt(v,n,'sort')).join('')+'</select></div>';
+  const equipped='<p>Armour soak '+Math.round(100*armorSoak(owner.kit.armor+tunedHero(current.tuning,q.hero,'armor')))+'%</p><div class="gear-grid">'+Object.entries(GEAR_SLOTS).map(([slot,label])=>{
+    const entry=page.equipped[slot], taken=slot==='offhand'&&GEAR[page.equipped.weapon?.type]?.[1]==='two';
+    return '<button '+(entry?'data-item="'+entry.id+'" ':'disabled')+'><small>'+label+'</small>'+
+      (entry?'<span class="item-line">'+gearIcon(entry.type)+gearName(entry)+'</span>':taken?'Two-handed weapon':'Empty')+'</button>';
+  }).join('')+'</div>';
+  const items=page.items.map(entry=>{
+    const label=(entry.tier<0?'Broken T'+entry.tier:'Tier '+entry.tier)+(entry.enhance?' · +'+entry.enhance:'')+
+      (GEAR[entry.type]?.[3].includes(q.hero)?' · Affinity':'')+(entry.rune?' · Socketed':'');
+    return '<button class="shop-row '+(item?.id===entry.id||rune?.id===entry.id?'selected':'')+'" data-item="'+entry.id+'">'+
+      '<span class="item-line">'+gearIcon(entry.type)+'<span><b>'+gearName(entry)+'</b><small>'+label+'</small></span></span></button>';
+  }).join('');
+  const canEdit=!owner.owner||owner.owner===localPlayer;
+  let detail=rune?'<p>Selected rune '+gearName(rune)+' · Tier '+rune.tier+'. Select equipment to socket it.</p>':'';
+  if(item||rune) {
+    const target=item||rune, def=GEAR[target.type], summary=gearMetrics(target,q.hero);
+    const sale=itemSale(target), price=def?itemCost(target):null;
+    const stats=def?' · '+def[2]+' · +'+summary.damage.toFixed(1)+' damage · +'+summary.range.toFixed(0)+' range · '+Math.round(100*summary.rate)+'% speed of attack · '+Math.round(100*summary.speed)+'% movement · '+summary.armor.toFixed(2)+' defence':' · '+RUNE_TYPES[target.type][1]+' attack layer';
+    const action=(name,op,extra='',disabled=false)=>'<button data-gear-op="'+op+'" data-gear-id="'+target.id+'" '+extra+(disabled?' disabled':'')+'>'+name+'</button>';
+    let buttons='';
+    if(canEdit){
+      if(def&&target.tier>0) {
+        buttons=Object.entries(GEAR_SLOTS).filter(([id])=>gearSlot(target,id)).map(([id,label])=>
+          action('Equip '+label,'equip','data-slot="'+id+'"',id==='offhand'&&GEAR[page.equipped.weapon?.type]?.[1]==='two')
+        ).join('');
+        if(Object.values(page.equipped).some(e=>e?.id===target.id)) buttons+=action('Unequip','unequip');
+        if(target.rune) buttons+=action('Remove '+gearName(target.rune),'remove');
+        else if(rune) buttons+=action('Socket '+gearName(rune),'socket','data-rune="'+rune.id+'"');
+        if(forge) buttons+=action('Enhance · '+price.xp+' XP + '+price.coins+' coins + '+price.parts+' '+MATERIALS[price.material],
+          'enhance','data-expected="'+(target.enhance||0)+'"',(target.enhance||0)>=10||current.coins<price.coins||current.xp<price.xp||current.materials[price.material]<price.parts);
+      }
+      if(forge) buttons+=action((target.tier<0?'Scrap':'Sell')+' · '+sale.coins+' coins + '+sale.parts+' '+MATERIALS[sale.material],'sell','',!!target.rune);
+      buttons+=HEROES.map((h,i)=>i===q.hero?'':action('Give to '+h.name,'transfer','data-to="'+i+'"')).join('');
+    }
+    detail+='<div class="gear-detail"><div class="item-line">'+gearIcon(target.type)+'<b>'+gearName(target)+'</b></div><p>Tier '+target.tier+
+      (target.rune?' · '+gearName(target.rune):'')+stats+'</p>'+
+      (def?.[9]?'<p><b>'+ITEM_MOVES[def[9]][0]+'</b> · '+ITEM_MOVES[def[9]][2]+'</p>':'')+
+      (!canEdit?'<p>This player manages their own equipment.</p>':'')+
+      (!forge?'<p>Visit a Runeforge to enhance or sell equipment.</p>':'')+
+      '<div class="gear-actions">'+buttons+'</div></div>';
+  }
+  const nav='<div class="gear-actions"><button data-inventory-page="-1" '+(page.page===0?'disabled':'')+'>Previous</button>'+
+    '<button data-inventory-page="1" '+(page.page+1===page.pages?'disabled':'')+'>Next</button><small>Page '+(page.page+1)+' / '+page.pages+' · '+page.total+' items</small></div>';
+  return part+equipped+controls+detail+'<div class="shop-list">'+(items||'<p>No items match this filter.</p>')+'</div>'+nav;
+}
+function refreshInventorySearch() {
+  const search=$('gearSearch');
+  if(search) search.value=gearUI.query.search;
+}
+
 function renderPanel() {
   const title=$('panelTitle'), body=$('panelBody');
   if (!modal) return;
@@ -19845,7 +20439,7 @@ function renderPanel() {
   } else if (modal==='pause') {
     title.textContent=networked?'Expedition menu':'Expedition paused';
     body.innerHTML='<div class="panel-actions">'+panelButton('Resume','dismiss','primary')+
-      panelButton('Controls','help')+panelButton('Settings','settings')+panelButton(document.fullscreenElement?'Exit full screen':'Full screen','fullscreen')+
+      panelButton('Controls','help')+panelButton('Settings','settings')+panelButton('Inventory','inventory')+panelButton(document.fullscreenElement?'Exit full screen':'Full screen','fullscreen')+
       (prefs.dev?panelButton('Dev menu','dev'):'')+
       (networked?panelButton('PlayLink lobby','open-playlink')+
       panelButton('Co-op preferences','coop-config'):'')+panelButton(networked?'Leave co-op':'Return to title','quit-check','danger')+'</div>';
@@ -19859,6 +20453,10 @@ function renderPanel() {
     body.innerHTML='<p>'+dungeon+' · Level '+(current.level+1)+' of 5 · '+stage+'</p>'+
       '<canvas id="insideMap" class="map-inside" aria-label="Explored rooms, branches and Waystones"></canvas>';
     drawLocalMap();
+  } else if (modal==='inventory') {
+    title.textContent='Inventory';
+    body.innerHTML=inventoryMarkup();
+    refreshInventorySearch();
   } else if (modal==='shop') {
     title.textContent='Runeforge';
     renderShop(body);
@@ -19878,32 +20476,33 @@ function getShopKey() {
 function renderShop(body) {
   shopKey=getShopKey();
   const scroll=body.scrollTop;
-  const tabs=heroOptions(shopTab,'shophero')+'<button data-shophero="4" aria-pressed="'+(shopTab===4)+'">Exchange<small>Coins for materials</small></button>';
+  const tabs=heroOptions(shopTab,'shophero')+'<button data-shophero="4" aria-pressed="'+(shopTab===4)+'">Exchange<small>Coins for materials</small></button>'+
+    '<button data-shophero="5" aria-pressed="'+(shopTab===5)+'">Equipment<small>Enhance or sell</small></button>';
   const stock='<div class="stocks"><b>◈ '+current.coins+'</b><b>'+current.xp+' XP</b>'+MATERIALS.map((name,i)=>
     '<span style="color:'+MATERIAL_COLORS[i]+'">'+name+' '+current.materials[i]+'</span>').join('')+'</div>';
-  let list='', detail='', payable=false, quantityControls='';
+  let list='', detail='', payable=false;
+  if(shopTab===5) {
+    body.innerHTML=stock+'<div class="option-grid">'+tabs+'</div>'+inventoryMarkup(true);
+    refreshInventorySearch();body.scrollTop=scroll;return;
+  }
   if (shopTab===4) {
-    const quantity=shopQuote?.quantity??3;
-    const price=exchangePrice(quantity,current.dungeon,current.tuning);
-    const chosen=shopQuote?.kind==='buy';
-    list=MATERIALS.map((m,i)=>'<button class="shop-row '+(shopQuote?.kind==='buy'&&shopQuote.id===i?'selected':'')+'" data-buy="'+i+
-      '"><div><b>'+m+'</b><small>'+current.materials[i]+' in stock</small></div><span class="price">'+price+' coins</span></button>').join('');
-    quantityControls='<div class="shop-quantity"><span>Qty</span><button data-quantity="-1" aria-label="Decrease quantity" '+
-      (!chosen||quantity<=1?'disabled':'')+'>−</button><output aria-live="polite">'+(chosen?quantity:'—')+
-      '</output><button data-quantity="1" aria-label="Increase quantity" '+(!chosen||quantity>=99?'disabled':'')+'>+</button></div>';
-    detail=chosen?price+' coins · '+current.coins+' available':'Select a material.';
-    payable=chosen&&current.coins>=price;
+    const total=cart.reduce((sum,n)=>sum+exchangePrice(n,current.dungeon,current.tuning),0);
+    list=MATERIALS.map((name,i)=>'<div class="cart-row"><div><strong>'+name+'</strong><span>'+current.materials[i]+' owned · '+cart[i]+
+      ' in basket</span></div><div class="cart-steps">'+[-1,1,10,50,0].map(step=>'<button data-material="'+i+'" data-cart-step="'+step+'" '+
+      (pendingCart||step<=0&&!cart[i]?'disabled':'')+'>'+(step===0?'Clear':step>0?'+'+step:'−1')+'</button>').join('')+'</div></div>').join('');
+    detail='Coins '+total+' · '+current.coins+' available';
+    payable=cart.some(Boolean)&&current.coins>=total&&!pendingCart;
   } else {
     const hero=current.heroes[shopTab];
     list=HEROES[shopTab].skills.map((s,i)=>{
       const level=current.heroes[shopTab].upgrades[i],price=upgradePrice(s,level,current.tuning);
-      return '<button class="shop-row '+(shopQuote?.kind==='upgrade'&&shopQuote.id===i?'selected':'')+'" data-upgrade="'+i+'" '+(level>=9?'disabled':'')+
-        '><div><b>'+s.name+'</b><small>Rank '+level+'/9 · Tier '+Math.floor(level/3)+'</small><em>'+s.text+'</em></div><span class="price">'+
-        (level>=9?'Mastered':price.xp+' XP<small>'+price.parts.map(([idx,qty])=>
+      return '<button class="shop-row '+(shopQuote?.kind==='upgrade'&&shopQuote.id===i?'selected':'')+'" data-upgrade="'+i+'" '+(level>=SKILL_TIERS?'disabled':'')+
+        '><div><b>'+s.name+'</b><small>Tier '+level+'/'+SKILL_TIERS+'</small><em>'+s.text+(tierEffects(level+1).length?' Next tier: '+tierEffects(level+1).at(-1)+'.':'')+'</em></div><span class="price">'+
+        (level>=SKILL_TIERS?'Mastered':price.xp+' XP<small>'+price.parts.map(([idx,qty])=>
           '<span class="'+(current.materials[idx]<qty?'short-stock':'')+'">'+MATERIALS[idx]+' '+current.materials[idx]+'/'+qty+'</span>').join('')+'</small>')+'</span></button>';
     }).join('');
     const chosen=shopQuote?.kind==='upgrade';
-    detail=chosen?HEROES[shopTab].skills[shopQuote.id].name+' · rank '+(shopQuote.rank+1):'Select an upgrade.';
+    detail=chosen?HEROES[shopTab].skills[shopQuote.id].name+' · Tier '+(shopQuote.rank+1):'Select an upgrade.';
     if (chosen) {
       const price=upgradePrice(HEROES[shopTab].skills[shopQuote.id],shopQuote.rank,current.tuning);
       payable=hero.upgrades[shopQuote.id]===shopQuote.rank&&current.xp>=price.xp&&
@@ -19911,7 +20510,7 @@ function renderShop(body) {
     }
   }
   body.innerHTML=stock+'<div class="option-grid">'+tabs+'</div><div class="shop-list">'+list+'</div>'+
-    '<div class="shop-confirm"><p>'+detail+'</p>'+quantityControls+'<button class="primary" data-action="purchase" '+
+    '<div class="shop-confirm"><p>'+detail+'</p><button class="primary" data-action="purchase" '+
     (payable?'':'disabled')+'>'+ (shopTab===4?'Buy':'Upgrade')+'</button></div>';
   body.scrollTop=scroll;
 }
@@ -19953,6 +20552,9 @@ function drawMap(canvas,nearby) {
   for (const door of map.doors) if (used.has(door.room)||used.has(door.room-1)) {
     const [x,y]=transform({x:door.x+door.w/2,y:door.y+door.h/2});
     c.fillStyle=current.opened.includes(door.id)?'#778e79':'#deba74';c.fillRect(x-3,y-1.5,6,3);
+  }
+  for(const gem of map.gems) if(used.has(gem.room)&&!current.gems.includes(gem.id)) {
+    const [x,y]=transform(gem);c.fillStyle='#84e5da';c.fillRect(x-2,y-2,4,4);
   }
   for (const obj of map.objects) if (current.discovered.includes(obj.id)) {
     if (obj.y<ymin||obj.y>ymax) continue;
@@ -19997,7 +20599,11 @@ document.addEventListener('click',e=>{
     if (d.action==='zones-save'||d.action==='zones-cancel') zoneEditor.finish(d.action==='zones-save');
     return;
   }
-  if (d.open) { audio.unlock();setModal(d.open);return; }
+  if (d.open) {
+    audio.unlock();
+    if(d.open==='inventory') openGear();
+    setModal(d.open);return;
+  }
   if (d.choose!==undefined || d.difficulty || d.lobbyDifficulty) {
     if (d.choose!==undefined) {
       prefs.hero=+d.choose;
@@ -20012,14 +20618,34 @@ document.addEventListener('click',e=>{
   }
   if (d.world!==undefined) {worldPick=+d.world;drawWorld();return;}
   if (d.heroSwitch!==undefined&&context()) {command({type:'switch',hero:+d.heroSwitch});return;}
-  if (d.shophero!==undefined) {shopTab=+d.shophero;shopQuote=null;renderPanel();return;}
-  if (d.quantity!==undefined&&modal==='shop'&&shopQuote?.kind==='buy') {
-    shopQuote.quantity=clamp(shopQuote.quantity + +d.quantity,1,99);
+  if (d.shophero!==undefined&&modal==='shop') {
+    shopTab=+d.shophero;shopQuote=null;if(shopTab===5) openGear();renderPanel();return;
+  }
+  if(d.cartStep!==undefined&&modal==='shop'&&shopTab===4&&!pendingCart) {
+    const i=+d.material, n=+d.cartStep;
+    if([0,1,2,3,4].includes(i)&&[-1,0,1,10,50].includes(n)) cart[i]=n?clamp(cart[i]+n,0,9999):0;
     renderPanel();return;
   }
-  if (d.buy!==undefined||d.upgrade!==undefined) {
-    shopQuote=d.buy!==undefined?{kind:'buy',id:+d.buy,quantity:shopQuote?.quantity??3}:
-      {kind:'upgrade',id:+d.upgrade,rank:current.heroes[shopTab].upgrades[+d.upgrade]};
+  if (d.upgrade!==undefined&&modal==='shop'&&shopTab<4) {
+    shopQuote={kind:'upgrade',id:+d.upgrade,rank:current.heroes[shopTab].upgrades[+d.upgrade]};
+    renderPanel();return;
+  }
+  if(d.itemMove&&context()) {command({type:'itemCast',move:d.itemMove});return;}
+  if(gearActive()&&d.inventoryhero!==undefined) {openGear(+d.inventoryhero);renderPanel();return;}
+  if(gearActive()&&d.inventoryPage!==undefined) {gearUI.query.page=gearUI.page.page+ +d.inventoryPage;gearQuery();renderPanel();return;}
+  if(gearActive()&&d.item!==undefined) {
+    const id=+d.item;
+    const item=gearUI.page.items.find(i=>i.id===id)||Object.values(gearUI.page.equipped).find(i=>i?.id===id);
+    if(item) {
+      if(RUNE_TYPES[item.type]) gearUI.query.rune=gearUI.query.rune===id?null:id;
+      else gearUI.query.gear=id;
+      gearQuery();renderPanel();
+    }
+    return;
+  }
+  if(gearActive()&&d.gearOp) {
+    const op=d.gearOp;
+    gearAction({op,id:+d.gearId,slot:d.slot,rune:+d.rune,to:+d.to,expected:+d.expected});
     renderPanel();return;
   }
   const action=d.action;
@@ -20084,6 +20710,7 @@ document.addEventListener('click',e=>{
     else dismissPanel();
   }
   if (action==='help'||action==='settings') setModal(action,true,modal==='pause'?'pause':null);
+  if(action==='inventory'&&current){openGear();setModal('inventory',true,modal);return;}
   if (action==='continue') startSolo(prefs.difficulty,prefs.hero,true);
   if (action==='start') {
     if (validSave('solo')) setModal('overwrite');
@@ -20111,6 +20738,14 @@ document.addEventListener('click',e=>{
   if (action==='quit') leaveRun();
   if (action==='map') toggleMap();
   if (action==='interact') {fullScreen();command({type:'interact'});}
+  if(action==='purchase'&&modal==='shop'&&shopTab===4&&!pendingCart&&cart.some(Boolean)) {
+    const quantities=cart.slice(),price=quantities.reduce((sum,n)=>sum+exchangePrice(n,current.dungeon,current.tuning),0);
+    const receipt=localPlayer+'@'+performance.now();
+    pendingCart={receipt,quantities};
+    command({type:'basket',quantities,price,receipt});
+    setTimeout(()=>{if(pendingCart?.receipt===receipt) {pendingCart=null;if(modal==='shop') renderPanel();}},1800);
+    renderPanel();return;
+  }
   if (action==='purchase'&&modal==='shop'&&shopQuote) {
     const quote=shopQuote;shopQuote=null;
     if (quote.kind==='buy') command({type:'buy',material:quote.id,quantity:quote.quantity,
@@ -20148,6 +20783,9 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{
   const node=e.target,d=node.dataset;
   if (!d) return;
+  if(gearActive()&&['search','filter','sort'].includes(d.gearFilter)) {
+    gearUI.query[d.gearFilter]=node.value;gearUI.query.page=0;gearQuery();renderPanel();return;
+  }
   if (modal==='hud-layout') {
     if (d.hudOrientation!==undefined&&ZONE_MODES.includes(node.value)) {hudOrientation=node.value;renderPanel();}
     if (d.hudFocus!==undefined&&node.value) hudLayout.focus(node.value);

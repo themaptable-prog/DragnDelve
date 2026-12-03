@@ -3,9 +3,9 @@
 const QUICK_TUNING = ['enemy.count','enemy.health','enemy.damage'];
 const TUNING_GROUPS = [
   ['Encounters',[
-    ['enemy.count','Monster count',1.35,0.60,2,0.05,'×'],
-    ['enemy.health','Monster health',1.25,0.40,3,0.05,'×'],
-    ['enemy.damage','Monster damage',1.20,0.40,3,0.05,'×'],
+    ['enemy.count','Monster count',10,0.60,2,0.05,'×'],
+    ['enemy.health','Monster health',2.5,0.40,3,0.05,'×'],
+    ['enemy.damage','Monster damage',2.5,0.40,3,0.05,'×'],
     ['enemy.speed','Monster movement',1,0.4,2,0.05,'×'],
     ['enemy.awake','Activation distance',555,250,1100,5,' px'],
     ['enemy.sight','Detection distance',292,120,650,1,' px'],
@@ -56,6 +56,8 @@ const TUNING_GROUPS = [
     ['loot.chainCap','Maximum chain bonus',0.65,0,2,0.01,'×'],
     ['loot.coins','Coin drops',1,0,4,0.05,'×'],
     ['loot.parts','Material drops',1,0,4,0.05,'×'],
+    ['loot.attract','Loot attraction distance',122,60,250,1,' px'],
+    ['loot.pool','Loot pooling distance',24,8,45,1,' px'],
     ['loot.collect','Loot pickup distance',31,15,90,1,' px'],
     ['loot.exchange','Shop coin prices',1,0.25,4,0.05,'×'],
     ['loot.upgradeXP','Upgrade XP cost',1,0.25,4,0.05,'×'],

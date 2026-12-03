@@ -35,7 +35,8 @@ audio.volume(prefs.music,prefs.sound,prefs.muted);
 let game=null, current=null, map=null, modal=null, lobby=null, mode='home', networked=false;
 let saveKey='solo', session=null, localPlayer='solo', mapKey='', bannerUntil=0, toastUntil=0, partyUntil=0;
 let lastEvent=0, sceneKey='', localHero=0, resumePrepped=null, initialRequest=false, lastFrame=performance.now();
-let shopTab=0, shopQuote=null, shopKey='', worldPick=0, worldKey='', worldActive=0, worldTransition=false, armedSlot=null;
+let shopTab=0,cart=[0,0,0,0,0],pendingCart=null, shopQuote=null, shopKey='', worldPick=0, worldKey='', worldActive=0, worldTransition=false, armedSlot=null;
+const gearUI={query:{},page:null,request:0,revision:-1};
 let miniVisible=false, menuTrail=[];
 let hudDraft=null,hudOrientation='portrait',bindingDraft=null,bindingHero=0,bindingTester=null;
 const choicesByPlayer=new Map();
@@ -51,6 +52,8 @@ const input=new DelveInput($('dungeon'),view,{
   touchTuning:touchProfile,
   unlock:()=>audio.unlock(),
   map:()=>toggleMap(),
+  inventory:()=>{if(context()) {openGear();setModal('inventory');}},
+  itemMove:point=>{const hero=current?.heroes[localHero],move=hero?.kit.moves[0];if(move) command({type:'itemCast',move,...point});},
   party:()=>showParty(),
   full:()=>fullScreen(true),
   escape:()=>escapeGame(),
@@ -76,7 +79,7 @@ const zoneEditor=new ZoneEditor($('zoneEditor'),{
 });
 
 const multiplayer=PlayLink.create({
-  mount:$('playlinkMount'),gameId:'dragndelve',gameVersion:'1.3.0',maxPlayers:4,minPlayers:1,
+  mount:$('playlinkMount'),gameId:'dragndelve',gameVersion:'1.4.0',maxPlayers:4,minPlayers:1,
   initialSettings:{difficulty:prefs.difficulty,resume:false},
   validateSettings:s=>!!s&&ALLOWED_DIFFICULTIES.includes(s.difficulty)&&typeof s.resume==='boolean',
   captureState:()=>game?.transfer(),
@@ -143,12 +146,19 @@ multiplayer.on('message',({from,data})=>{
   }
   if (!networked || lobby.phase!=='game') return;
   if (!lobby.isHost) {
+    if (data.kind==='inventory-page'&&data.session===session&&from===lobby.hostId&&data.request===gearUI.request&&gearActive()) {
+      gearUI.page=data.page;gearUI.revision=data.revision;renderPanel();return;
+    }
     if (data.kind==='snapshot' && data.session===session && from===lobby.hostId && data.state?.heroes?.length===4) {
       if (!current || data.state.t>=current.t || data.state.serial!==current.serial) adopt(data.state);
     }
     return;
   }
   if (!game || !Object.hasOwn(game.seats,from) || !game.online.has(from)) return;
+  if (data.kind==='inventory-query'&&data.query&&Number.isSafeInteger(data.request)) {
+    multiplayer.send({kind:'inventory-page',session,request:data.request,revision:game.data.inventory.revision,page:inventoryPage(game.data.inventory,data.query)},{to:from});
+    return;
+  }
   if (data.kind==='sync') {
     sendSnapshot(from);
     return;
@@ -294,19 +304,25 @@ function sendSnapshot(to) {
     state.effects=state.effects.slice(-4);
     state.fields=state.fields.slice(-8);
     state.projectiles=state.projectiles.slice(-22);
+    state.crowd=state.crowd.slice(0,90);
     bytes=new TextEncoder().encode(JSON.stringify(packet)).length;
   }
   if (bytes<=47500) multiplayer.send(packet,{to,replaceable:!to});
 }
 function adopt(state) {
   const nextMap=state.dungeon*5+state.level;
-  const mapIdentity=nextMap+':'+state.density;
+  const mapIdentity=nextMap+':'+state.density+':'+state.seed;
   if (mapIdentity!==mapKey) {
-    map=makeDungeon(state.dungeon,state.level,state.density);
+    map=makeDungeon(state.dungeon,state.level,state.density,state.seed);
     mapKey=mapIdentity;
   }
   const priorKind=localHero;
   current=state;
+  if(pendingCart&&state.cartReceipts?.[localPlayer]===pendingCart.receipt) {
+    cart=cart.map((n,i)=>Math.max(0,n-pendingCart.quantities[i]));
+    pendingCart=null;
+    shopKey='';
+  }
   lastProjection=performance.now();
   localHero=state.seats[localPlayer]??prefs.hero;
   if (priorKind!==localHero) {
@@ -316,6 +332,7 @@ function adopt(state) {
     if (e.id<=lastEvent) continue;
     lastEvent=e.id;
     if (e.player&&e.player!==localPlayer) continue;
+    if(e.receipt&&e.receipt===pendingCart?.receipt) {cart=cart.map((n,i)=>Math.max(0,n-pendingCart.quantities[i]));pendingCart=null;}
     if (e.text) toast(e.text);
     if (e.type==='switch'&&e.player===localPlayer) toast('Now controlling '+HEROES[e.hero].name);
     audio.event(e,state.heroes[localHero]);
@@ -337,10 +354,14 @@ function adopt(state) {
     }
   }
   if (state.scene==='play' && state.shops[localPlayer] && modal!=='shop') {
-    shopQuote=null;shopTab=localHero;setModal('shop');
+    shopQuote=null;shopTab=localHero;cart=[0,0,0,0,0];pendingCart=null;setModal('shop');
   }
   if (modal==='shop'&&!state.shops[localPlayer]) setModal(null,false);
-  if (modal==='shop' && getShopKey()!==shopKey) renderPanel();
+  if(gearActive()&&gearUI.revision!==state.inventoryRev&&performance.now()-(gearUI.last||0)>220) {
+    gearUI.last=performance.now();gearQuery();
+    if(game) renderPanel();
+  }
+  if (modal==='shop'&&getShopKey()!==shopKey) renderPanel();
   if (modal==='map') drawLocalMap();
 }
 
@@ -353,7 +374,7 @@ function setModal(name,reset=true,back=null) {
   modal=name;
   if (back&&was===back) menuTrail.push(back);
   else menuTrail=[];
-  if (was==='shop'&&name!==was) command({type:'unshop'});
+  if (was==='shop'&&name!==was) {command({type:'unshop'});pendingCart=null;}
   $('overlay').hidden=!name;
   if (name) {
     renderPanel();
@@ -526,7 +547,7 @@ function hud(now) {
   HEROES[hero.kind].skills.forEach((info,i)=>{
     const btn=skills.children[i];
     const available=Math.max(0,hero.cds[i]-current.t,hero.global-current.t);
-    const tier=Math.floor(hero.upgrades[i]/3);
+    const tier=hero.upgrades[i];
     const active=hero.channel?.slot===i;
     btn.classList.toggle('armed',armedSlot===i||active);
     btn.classList.toggle('waiting',available>0&&!active);
@@ -546,6 +567,15 @@ function hud(now) {
     const s=HEROES[hero.kind].skills[armedSlot];
     $('aimHint').textContent=s.name+(s.mode==='beam'?' · Aim and hold':s.mode==='disrupt'?' · Tap to cast':' · Aim and release');
   }
+  const itemMoves=$('itemMoves'), moveKey=hero.kit.moves.map(move=>move+':'+Math.ceil(Math.max(0,(hero.itemCD[move]||0)-current.t))).join(',');
+  if(itemMoves.dataset.moves!==moveKey) {
+    itemMoves.dataset.moves=moveKey;
+    itemMoves.innerHTML=hero.kit.moves.map(move=>{
+      const wait=Math.ceil(Math.max(0,(hero.itemCD[move]||0)-current.t));
+      return '<button data-item-move="'+move+'" '+(wait?' disabled':'')+'>'+ITEM_MOVES[move][0]+(wait?' · '+wait+'s':'')+'</button>';
+    }).join('');
+  }
+  $('gemHud').textContent=map.gems.length?' ◆ '+current.gems.length+'/'+map.gems.length:'';
   paintZoneGuides();
   hudLayout.paint(prefs.hudLayout);
   if (networked&&lobby.handoffPending) {
@@ -656,6 +686,80 @@ function renderBindings(body) {
   refreshBindings();
 }
 
+function gearQuery() {
+  const q={...gearUI.query};
+  gearUI.request++;
+  if(game&&(!networked||lobby.isHost)) {
+    gearUI.page=inventoryPage(game.data.inventory,q);
+    gearUI.revision=game.data.inventory.revision;
+  } else if(networked&&session) multiplayer.send({kind:'inventory-query',request:gearUI.request,query:q});
+}
+function gearAction(msg) {
+  command({type:'gear',hero:gearUI.query.hero,id:gearUI.query.gear,...msg});
+  gearQuery();
+}
+function gearActive() {return modal==='inventory'||modal==='shop'&&shopTab===5;}
+function openGear(hero=localHero) {
+  gearUI.query={hero,filter:'all',sort:'recent',search:'',page:0,gear:null,rune:null};
+  gearUI.page=null;gearQuery();
+}
+function inventoryMarkup(forge=false) {
+  const q=gearUI.query,page=gearUI.page, owner=current.heroes[q.hero], item=page?.gear, rune=page?.rune;
+  const opt=(v,label,key)=>'<option value="'+v+'" '+(q[key]===v?'selected':'')+'>'+label+'</option>';
+  const part='<div class="option-grid">'+heroOptions(q.hero,'inventoryhero')+'</div>';
+  if(!page||page.hero!==q.hero) return part+'<p>Loading inventory…</p>';
+  const controls='<div class="gear-filters"><input id="gearSearch" data-gear-filter="search" type="search" maxlength="75" placeholder="Find an item" aria-label="Find an item">'+
+    '<select data-gear-filter="filter" aria-label="Item type">'+Object.entries({all:'All items',...GEAR_SLOTS,rune:'Runes',broken:'Broken'}).map(([v,n])=>opt(v,n,'filter')).join('')+'</select>'+
+    '<select data-gear-filter="sort" aria-label="Sort items">'+Object.entries({recent:'Newest',tier:'Highest tier',name:'Name',affinity:'Class affinity'}).map(([v,n])=>opt(v,n,'sort')).join('')+'</select></div>';
+  const equipped='<p>Armour soak '+Math.round(100*armorSoak(owner.kit.armor+tunedHero(current.tuning,q.hero,'armor')))+'%</p><div class="gear-grid">'+Object.entries(GEAR_SLOTS).map(([slot,label])=>{
+    const entry=page.equipped[slot], taken=slot==='offhand'&&GEAR[page.equipped.weapon?.type]?.[1]==='two';
+    return '<button '+(entry?'data-item="'+entry.id+'" ':'disabled')+'><small>'+label+'</small>'+
+      (entry?'<span class="item-line">'+gearIcon(entry.type)+gearName(entry)+'</span>':taken?'Two-handed weapon':'Empty')+'</button>';
+  }).join('')+'</div>';
+  const items=page.items.map(entry=>{
+    const label=(entry.tier<0?'Broken T'+entry.tier:'Tier '+entry.tier)+(entry.enhance?' · +'+entry.enhance:'')+
+      (GEAR[entry.type]?.[3].includes(q.hero)?' · Affinity':'')+(entry.rune?' · Socketed':'');
+    return '<button class="shop-row '+(item?.id===entry.id||rune?.id===entry.id?'selected':'')+'" data-item="'+entry.id+'">'+
+      '<span class="item-line">'+gearIcon(entry.type)+'<span><b>'+gearName(entry)+'</b><small>'+label+'</small></span></span></button>';
+  }).join('');
+  const canEdit=!owner.owner||owner.owner===localPlayer;
+  let detail=rune?'<p>Selected rune '+gearName(rune)+' · Tier '+rune.tier+'. Select equipment to socket it.</p>':'';
+  if(item||rune) {
+    const target=item||rune, def=GEAR[target.type], summary=gearMetrics(target,q.hero);
+    const sale=itemSale(target), price=def?itemCost(target):null;
+    const stats=def?' · '+def[2]+' · +'+summary.damage.toFixed(1)+' damage · +'+summary.range.toFixed(0)+' range · '+Math.round(100*summary.rate)+'% speed of attack · '+Math.round(100*summary.speed)+'% movement · '+summary.armor.toFixed(2)+' defence':' · '+RUNE_TYPES[target.type][1]+' attack layer';
+    const action=(name,op,extra='',disabled=false)=>'<button data-gear-op="'+op+'" data-gear-id="'+target.id+'" '+extra+(disabled?' disabled':'')+'>'+name+'</button>';
+    let buttons='';
+    if(canEdit){
+      if(def&&target.tier>0) {
+        buttons=Object.entries(GEAR_SLOTS).filter(([id])=>gearSlot(target,id)).map(([id,label])=>
+          action('Equip '+label,'equip','data-slot="'+id+'"',id==='offhand'&&GEAR[page.equipped.weapon?.type]?.[1]==='two')
+        ).join('');
+        if(Object.values(page.equipped).some(e=>e?.id===target.id)) buttons+=action('Unequip','unequip');
+        if(target.rune) buttons+=action('Remove '+gearName(target.rune),'remove');
+        else if(rune) buttons+=action('Socket '+gearName(rune),'socket','data-rune="'+rune.id+'"');
+        if(forge) buttons+=action('Enhance · '+price.xp+' XP + '+price.coins+' coins + '+price.parts+' '+MATERIALS[price.material],
+          'enhance','data-expected="'+(target.enhance||0)+'"',(target.enhance||0)>=10||current.coins<price.coins||current.xp<price.xp||current.materials[price.material]<price.parts);
+      }
+      if(forge) buttons+=action((target.tier<0?'Scrap':'Sell')+' · '+sale.coins+' coins + '+sale.parts+' '+MATERIALS[sale.material],'sell','',!!target.rune);
+      buttons+=HEROES.map((h,i)=>i===q.hero?'':action('Give to '+h.name,'transfer','data-to="'+i+'"')).join('');
+    }
+    detail+='<div class="gear-detail"><div class="item-line">'+gearIcon(target.type)+'<b>'+gearName(target)+'</b></div><p>Tier '+target.tier+
+      (target.rune?' · '+gearName(target.rune):'')+stats+'</p>'+
+      (def?.[9]?'<p><b>'+ITEM_MOVES[def[9]][0]+'</b> · '+ITEM_MOVES[def[9]][2]+'</p>':'')+
+      (!canEdit?'<p>This player manages their own equipment.</p>':'')+
+      (!forge?'<p>Visit a Runeforge to enhance or sell equipment.</p>':'')+
+      '<div class="gear-actions">'+buttons+'</div></div>';
+  }
+  const nav='<div class="gear-actions"><button data-inventory-page="-1" '+(page.page===0?'disabled':'')+'>Previous</button>'+
+    '<button data-inventory-page="1" '+(page.page+1===page.pages?'disabled':'')+'>Next</button><small>Page '+(page.page+1)+' / '+page.pages+' · '+page.total+' items</small></div>';
+  return part+equipped+controls+detail+'<div class="shop-list">'+(items||'<p>No items match this filter.</p>')+'</div>'+nav;
+}
+function refreshInventorySearch() {
+  const search=$('gearSearch');
+  if(search) search.value=gearUI.query.search;
+}
+
 function renderPanel() {
   const title=$('panelTitle'), body=$('panelBody');
   if (!modal) return;
@@ -719,7 +823,7 @@ function renderPanel() {
   } else if (modal==='pause') {
     title.textContent=networked?'Expedition menu':'Expedition paused';
     body.innerHTML='<div class="panel-actions">'+panelButton('Resume','dismiss','primary')+
-      panelButton('Controls','help')+panelButton('Settings','settings')+panelButton(document.fullscreenElement?'Exit full screen':'Full screen','fullscreen')+
+      panelButton('Controls','help')+panelButton('Settings','settings')+panelButton('Inventory','inventory')+panelButton(document.fullscreenElement?'Exit full screen':'Full screen','fullscreen')+
       (prefs.dev?panelButton('Dev menu','dev'):'')+
       (networked?panelButton('PlayLink lobby','open-playlink')+
       panelButton('Co-op preferences','coop-config'):'')+panelButton(networked?'Leave co-op':'Return to title','quit-check','danger')+'</div>';
@@ -733,6 +837,10 @@ function renderPanel() {
     body.innerHTML='<p>'+dungeon+' · Level '+(current.level+1)+' of 5 · '+stage+'</p>'+
       '<canvas id="insideMap" class="map-inside" aria-label="Explored rooms, branches and Waystones"></canvas>';
     drawLocalMap();
+  } else if (modal==='inventory') {
+    title.textContent='Inventory';
+    body.innerHTML=inventoryMarkup();
+    refreshInventorySearch();
   } else if (modal==='shop') {
     title.textContent='Runeforge';
     renderShop(body);
@@ -752,32 +860,33 @@ function getShopKey() {
 function renderShop(body) {
   shopKey=getShopKey();
   const scroll=body.scrollTop;
-  const tabs=heroOptions(shopTab,'shophero')+'<button data-shophero="4" aria-pressed="'+(shopTab===4)+'">Exchange<small>Coins for materials</small></button>';
+  const tabs=heroOptions(shopTab,'shophero')+'<button data-shophero="4" aria-pressed="'+(shopTab===4)+'">Exchange<small>Coins for materials</small></button>'+
+    '<button data-shophero="5" aria-pressed="'+(shopTab===5)+'">Equipment<small>Enhance or sell</small></button>';
   const stock='<div class="stocks"><b>◈ '+current.coins+'</b><b>'+current.xp+' XP</b>'+MATERIALS.map((name,i)=>
     '<span style="color:'+MATERIAL_COLORS[i]+'">'+name+' '+current.materials[i]+'</span>').join('')+'</div>';
-  let list='', detail='', payable=false, quantityControls='';
+  let list='', detail='', payable=false;
+  if(shopTab===5) {
+    body.innerHTML=stock+'<div class="option-grid">'+tabs+'</div>'+inventoryMarkup(true);
+    refreshInventorySearch();body.scrollTop=scroll;return;
+  }
   if (shopTab===4) {
-    const quantity=shopQuote?.quantity??3;
-    const price=exchangePrice(quantity,current.dungeon,current.tuning);
-    const chosen=shopQuote?.kind==='buy';
-    list=MATERIALS.map((m,i)=>'<button class="shop-row '+(shopQuote?.kind==='buy'&&shopQuote.id===i?'selected':'')+'" data-buy="'+i+
-      '"><div><b>'+m+'</b><small>'+current.materials[i]+' in stock</small></div><span class="price">'+price+' coins</span></button>').join('');
-    quantityControls='<div class="shop-quantity"><span>Qty</span><button data-quantity="-1" aria-label="Decrease quantity" '+
-      (!chosen||quantity<=1?'disabled':'')+'>−</button><output aria-live="polite">'+(chosen?quantity:'—')+
-      '</output><button data-quantity="1" aria-label="Increase quantity" '+(!chosen||quantity>=99?'disabled':'')+'>+</button></div>';
-    detail=chosen?price+' coins · '+current.coins+' available':'Select a material.';
-    payable=chosen&&current.coins>=price;
+    const total=cart.reduce((sum,n)=>sum+exchangePrice(n,current.dungeon,current.tuning),0);
+    list=MATERIALS.map((name,i)=>'<div class="cart-row"><div><strong>'+name+'</strong><span>'+current.materials[i]+' owned · '+cart[i]+
+      ' in basket</span></div><div class="cart-steps">'+[-1,1,10,50,0].map(step=>'<button data-material="'+i+'" data-cart-step="'+step+'" '+
+      (pendingCart||step<=0&&!cart[i]?'disabled':'')+'>'+(step===0?'Clear':step>0?'+'+step:'−1')+'</button>').join('')+'</div></div>').join('');
+    detail='Coins '+total+' · '+current.coins+' available';
+    payable=cart.some(Boolean)&&current.coins>=total&&!pendingCart;
   } else {
     const hero=current.heroes[shopTab];
     list=HEROES[shopTab].skills.map((s,i)=>{
       const level=current.heroes[shopTab].upgrades[i],price=upgradePrice(s,level,current.tuning);
-      return '<button class="shop-row '+(shopQuote?.kind==='upgrade'&&shopQuote.id===i?'selected':'')+'" data-upgrade="'+i+'" '+(level>=9?'disabled':'')+
-        '><div><b>'+s.name+'</b><small>Rank '+level+'/9 · Tier '+Math.floor(level/3)+'</small><em>'+s.text+'</em></div><span class="price">'+
-        (level>=9?'Mastered':price.xp+' XP<small>'+price.parts.map(([idx,qty])=>
+      return '<button class="shop-row '+(shopQuote?.kind==='upgrade'&&shopQuote.id===i?'selected':'')+'" data-upgrade="'+i+'" '+(level>=SKILL_TIERS?'disabled':'')+
+        '><div><b>'+s.name+'</b><small>Tier '+level+'/'+SKILL_TIERS+'</small><em>'+s.text+(tierEffects(level+1).length?' Next tier: '+tierEffects(level+1).at(-1)+'.':'')+'</em></div><span class="price">'+
+        (level>=SKILL_TIERS?'Mastered':price.xp+' XP<small>'+price.parts.map(([idx,qty])=>
           '<span class="'+(current.materials[idx]<qty?'short-stock':'')+'">'+MATERIALS[idx]+' '+current.materials[idx]+'/'+qty+'</span>').join('')+'</small>')+'</span></button>';
     }).join('');
     const chosen=shopQuote?.kind==='upgrade';
-    detail=chosen?HEROES[shopTab].skills[shopQuote.id].name+' · rank '+(shopQuote.rank+1):'Select an upgrade.';
+    detail=chosen?HEROES[shopTab].skills[shopQuote.id].name+' · Tier '+(shopQuote.rank+1):'Select an upgrade.';
     if (chosen) {
       const price=upgradePrice(HEROES[shopTab].skills[shopQuote.id],shopQuote.rank,current.tuning);
       payable=hero.upgrades[shopQuote.id]===shopQuote.rank&&current.xp>=price.xp&&
@@ -785,7 +894,7 @@ function renderShop(body) {
     }
   }
   body.innerHTML=stock+'<div class="option-grid">'+tabs+'</div><div class="shop-list">'+list+'</div>'+
-    '<div class="shop-confirm"><p>'+detail+'</p>'+quantityControls+'<button class="primary" data-action="purchase" '+
+    '<div class="shop-confirm"><p>'+detail+'</p><button class="primary" data-action="purchase" '+
     (payable?'':'disabled')+'>'+ (shopTab===4?'Buy':'Upgrade')+'</button></div>';
   body.scrollTop=scroll;
 }
@@ -827,6 +936,9 @@ function drawMap(canvas,nearby) {
   for (const door of map.doors) if (used.has(door.room)||used.has(door.room-1)) {
     const [x,y]=transform({x:door.x+door.w/2,y:door.y+door.h/2});
     c.fillStyle=current.opened.includes(door.id)?'#778e79':'#deba74';c.fillRect(x-3,y-1.5,6,3);
+  }
+  for(const gem of map.gems) if(used.has(gem.room)&&!current.gems.includes(gem.id)) {
+    const [x,y]=transform(gem);c.fillStyle='#84e5da';c.fillRect(x-2,y-2,4,4);
   }
   for (const obj of map.objects) if (current.discovered.includes(obj.id)) {
     if (obj.y<ymin||obj.y>ymax) continue;
@@ -871,7 +983,11 @@ document.addEventListener('click',e=>{
     if (d.action==='zones-save'||d.action==='zones-cancel') zoneEditor.finish(d.action==='zones-save');
     return;
   }
-  if (d.open) { audio.unlock();setModal(d.open);return; }
+  if (d.open) {
+    audio.unlock();
+    if(d.open==='inventory') openGear();
+    setModal(d.open);return;
+  }
   if (d.choose!==undefined || d.difficulty || d.lobbyDifficulty) {
     if (d.choose!==undefined) {
       prefs.hero=+d.choose;
@@ -886,14 +1002,34 @@ document.addEventListener('click',e=>{
   }
   if (d.world!==undefined) {worldPick=+d.world;drawWorld();return;}
   if (d.heroSwitch!==undefined&&context()) {command({type:'switch',hero:+d.heroSwitch});return;}
-  if (d.shophero!==undefined) {shopTab=+d.shophero;shopQuote=null;renderPanel();return;}
-  if (d.quantity!==undefined&&modal==='shop'&&shopQuote?.kind==='buy') {
-    shopQuote.quantity=clamp(shopQuote.quantity + +d.quantity,1,99);
+  if (d.shophero!==undefined&&modal==='shop') {
+    shopTab=+d.shophero;shopQuote=null;if(shopTab===5) openGear();renderPanel();return;
+  }
+  if(d.cartStep!==undefined&&modal==='shop'&&shopTab===4&&!pendingCart) {
+    const i=+d.material, n=+d.cartStep;
+    if([0,1,2,3,4].includes(i)&&[-1,0,1,10,50].includes(n)) cart[i]=n?clamp(cart[i]+n,0,9999):0;
     renderPanel();return;
   }
-  if (d.buy!==undefined||d.upgrade!==undefined) {
-    shopQuote=d.buy!==undefined?{kind:'buy',id:+d.buy,quantity:shopQuote?.quantity??3}:
-      {kind:'upgrade',id:+d.upgrade,rank:current.heroes[shopTab].upgrades[+d.upgrade]};
+  if (d.upgrade!==undefined&&modal==='shop'&&shopTab<4) {
+    shopQuote={kind:'upgrade',id:+d.upgrade,rank:current.heroes[shopTab].upgrades[+d.upgrade]};
+    renderPanel();return;
+  }
+  if(d.itemMove&&context()) {command({type:'itemCast',move:d.itemMove});return;}
+  if(gearActive()&&d.inventoryhero!==undefined) {openGear(+d.inventoryhero);renderPanel();return;}
+  if(gearActive()&&d.inventoryPage!==undefined) {gearUI.query.page=gearUI.page.page+ +d.inventoryPage;gearQuery();renderPanel();return;}
+  if(gearActive()&&d.item!==undefined) {
+    const id=+d.item;
+    const item=gearUI.page.items.find(i=>i.id===id)||Object.values(gearUI.page.equipped).find(i=>i?.id===id);
+    if(item) {
+      if(RUNE_TYPES[item.type]) gearUI.query.rune=gearUI.query.rune===id?null:id;
+      else gearUI.query.gear=id;
+      gearQuery();renderPanel();
+    }
+    return;
+  }
+  if(gearActive()&&d.gearOp) {
+    const op=d.gearOp;
+    gearAction({op,id:+d.gearId,slot:d.slot,rune:+d.rune,to:+d.to,expected:+d.expected});
     renderPanel();return;
   }
   const action=d.action;
@@ -958,6 +1094,7 @@ document.addEventListener('click',e=>{
     else dismissPanel();
   }
   if (action==='help'||action==='settings') setModal(action,true,modal==='pause'?'pause':null);
+  if(action==='inventory'&&current){openGear();setModal('inventory',true,modal);return;}
   if (action==='continue') startSolo(prefs.difficulty,prefs.hero,true);
   if (action==='start') {
     if (validSave('solo')) setModal('overwrite');
@@ -985,6 +1122,14 @@ document.addEventListener('click',e=>{
   if (action==='quit') leaveRun();
   if (action==='map') toggleMap();
   if (action==='interact') {fullScreen();command({type:'interact'});}
+  if(action==='purchase'&&modal==='shop'&&shopTab===4&&!pendingCart&&cart.some(Boolean)) {
+    const quantities=cart.slice(),price=quantities.reduce((sum,n)=>sum+exchangePrice(n,current.dungeon,current.tuning),0);
+    const receipt=localPlayer+'@'+performance.now();
+    pendingCart={receipt,quantities};
+    command({type:'basket',quantities,price,receipt});
+    setTimeout(()=>{if(pendingCart?.receipt===receipt) {pendingCart=null;if(modal==='shop') renderPanel();}},1800);
+    renderPanel();return;
+  }
   if (action==='purchase'&&modal==='shop'&&shopQuote) {
     const quote=shopQuote;shopQuote=null;
     if (quote.kind==='buy') command({type:'buy',material:quote.id,quantity:quote.quantity,
@@ -1022,6 +1167,9 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{
   const node=e.target,d=node.dataset;
   if (!d) return;
+  if(gearActive()&&['search','filter','sort'].includes(d.gearFilter)) {
+    gearUI.query[d.gearFilter]=node.value;gearUI.query.page=0;gearQuery();renderPanel();return;
+  }
   if (modal==='hud-layout') {
     if (d.hudOrientation!==undefined&&ZONE_MODES.includes(node.value)) {hudOrientation=node.value;renderPanel();}
     if (d.hudFocus!==undefined&&node.value) hudLayout.focus(node.value);

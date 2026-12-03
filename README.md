@@ -1,6 +1,6 @@
-# Drag’nDelve v1.3
+# Drag’nDelve v1.4
 
-A four-hero, torchlit dungeon crawl. Play with three CPU companions or bring up to three friends. The campaign runs through five dungeons and 25 fixed levels, with three named stages per level. Defeat Veyr, the Gold-Eater, and claim the hoard to finish the expedition.
+A four-hero, torchlit dungeon crawl. Play with three CPU companions or bring up to three friends. The campaign runs through five dungeons and 25 seeded levels, with three named stages per level. Defeat Veyr, the Gold-Eater, and claim the hoard to finish the expedition.
 
 ## Play
 
@@ -39,7 +39,7 @@ To try Warrior Smash with a quicker sequence, choose **Warrior → Use tap, then
 
 Visit a **Waystone** to save the party’s XP, loot, upgrades, and changes in the dungeon. Defeated monsters stay gone as you backtrack. If you reload or wipe, the game restores the last saved Waystone and places the party there. On Easy a downed hero recovers in ten seconds. On Medium, another hero can revive them by standing on them for ten seconds without attacking. On Hard, a fallen hero returns at the next Waystone.
 
-Monsters and treasure drop coins and materials. Walk over the drops to collect them for the party. The **Runeforge** exchanges coins for materials in adjustable quantities and shows the party’s stock beside each upgrade requirement. Every third rank unlocks an ability tier. A damaging hit restarts the 30-second XP chain timer. Defeats during the chain raise its XP multiplier.
+Monsters and treasure drop coins and materials. Walk over the drops to collect them for the party. The **Runeforge** exchanges coins for materials in adjustable quantities and shows the party’s stock beside each upgrade requirement. Each ability has 30 tiers, with additional effects at milestone tiers. A damaging hit restarts the 30-second XP chain timer. Defeats during the chain raise its XP multiplier.
 
 Follow the main route and explore the side branches for caches and larger packs. Patrols move while they’re within view of a player. Iron doors open with keys dropped by nearby keykeepers. Bump or hit furniture to move it. Strong hits can smash chairs, tables, and urns. Complete the guardians to unlock the next passage. The fifth level in each dungeon has a mid-level mini-boss and a dungeon boss at the end. After you clear a dungeon, the overworld helmet travels to the newly unlocked one.
 
@@ -47,11 +47,21 @@ The game reads earlier checkpoints from the same browser save location. It retai
 
 ## Dev menu
 
-Turn on **Dev tools** in Settings, then open **Dev menu** from Settings or the expedition menu. The three quick sliders control monster count, health, and damage. Their maxima are **10×**, **15×**, and **15×** respectively. Their defaults are **1.35×**, **1.25×**, and **1.20×** relative to v1.1. Hit **Apply** to use your settings. Health changes preserve the remaining health fraction. Count is fixed when a floor is first entered, so returning to a floor preserves its population and defeated enemies.
+Turn on **Dev tools** in Settings, then open **Dev menu** from Settings or the expedition menu. The three quick sliders control monster count, health, and damage. Their maxima are **10×**, **15×**, and **15×** respectively. Their defaults are **10×**, **2.5×**, and **2.5×** relative to v1.1. Hit **Apply** to use your settings. Health changes preserve the remaining health fraction. Count is fixed when a floor is first entered, so returning to a floor preserves its population and defeated enemies.
 
 **Advanced Dev menu** includes encounter behavior, party and recovery, combat, loot and prices, boss anchors, lighting, furniture, touch gestures, and stats for each hero, ability, monster type, and enemy attack. All Dev slider maxima are five times their v1.2 values. **Reset to defaults** prepares a reset. Select **Apply** to confirm it. Turning off Dev tools restores the default values and keeps your custom settings for later.
 
 In co-op, the host applies world settings for the expedition. Touch layouts and gesture settings for each device stay local.
+
+## Gear and items
+
+Open **Inventory** from the in-game HUD or press **I**. Each hero has a searchable bag with no item-count cap, along with weapon, off hand, armour, headwear, and footwear slots. Use the hero tabs to manage the party’s gear or give an item to another hero. A two-handed weapon occupies both hands. The bag shows class affinities and the hero’s total armour soak.
+
+Drops of the same material pool together, and nearby loot moves toward the party. Chests usually contain several gear items, with occasional gear drops from monsters. At the Runeforge, use **Equipment** to enhance gear or sell it. Broken gear sells for scraps. Equip or transfer items from the inventory, and select a large rune plus an item to socket it. Removing a rune returns it to the bag. Equipped gear can grant separate actions along the bottom of the screen. On a keyboard, **4** uses the first item action.
+
+The Runeforge **Exchange** supports a basket with several materials, +1, +10 and +50 buttons, and one **Coins** total. Select **Buy** to settle the basket.
+
+New floors are seeded per campaign. Depending on the floor, find an iron key, operate a rune gate switch, collect gems for the final door, or do a combination of these. Existing visited floors retain their old geometry and saved progress. [Read the generator review and implementation plan](REVIEW-AND-PLAN.md).
 
 ## Co-op with PlayLink
 

@@ -131,20 +131,29 @@ const DUNGEONS = [
     ]}
 ];
 
+const SKILL_TIERS=30;
+function tierEffects(tier) {
+  return [
+    [3,'Larger footprint'],[6,'Faster recovery'],[9,'Staggering impact'],[12,'Follow-up echo'],
+    [15,'Piercing impact and longer support'],[18,'Recovery on hit'],[21,'Protective ward'],
+    [24,'Twin echoes'],[27,'Finisher'],[30,'Masterwork shockwave']
+  ].filter(([at])=>at<=tier).map(([,label])=>label);
+}
 function skillStats(hero, slot, tuning) {
   const base = HEROES[hero.kind].skills[slot];
-  const level = hero.upgrades[slot];
-  const tier = Math.floor(level / 3);
+  const level=clamp(hero.upgrades[slot],0,SKILL_TIERS),tier=level;
   const value=key=>tuned(tuning,'skill.'+hero.kind+'.'+slot+'.'+key);
-  const growth=tuned(tuning,'cast.rankGrowth');
-  const size=tuned(tuning,'cast.range');
-  return {...base, level, tier,
-    power:value('power')*tuned(tuning,'cast.power')*(1+growth*(0.10*level+0.15*tier)),
-    range:value('range')*size*(1+growth*(0.028*level+0.09*tier)),
-    width:base.width?value('width')*size*(1+growth*(0.034*level+0.13*tier)):0,
-    cd:Math.max(0.02,value('cd')*tuned(tuning,'cast.cooldown')*(1-growth*(0.026*level+0.045*tier))),
-    duration:base.duration?(value('duration')+tier*0.46*growth)*tuned(tuning,'cast.duration'):0,
-    interval:base.interval?Math.max(0.04,value('interval')*tuned(tuning,'cast.interval')*(1-growth*(0.04*level+0.065*tier))):0
+  const g=tuned(tuning,'cast.rankGrowth'), size=tuned(tuning,'cast.range');
+  const rank=level/30, effective=rank*Math.min(g,3);
+  const kit=hero.kit||{};
+  const utility=['shield','chant','disrupt','barrier'].includes(base.mode);
+  return {...base,level,tier,stage:Math.min(3,Math.floor(level/8)),
+    power:(value('power')*(1+effective*(utility?1.50:3.65))+(utility?0:kit.damage||0))*tuned(tuning,'cast.power'),
+    range:(value('range')*size*(1+effective*.35+(tier>=3?.09:0))+(kit.range||0)*.33),
+    width:base.width?value('width')*size*(1+effective*.36+(tier>=3?.08:0)):0,
+    cd:Math.max(.045,value('cd')*tuned(tuning,'cast.cooldown')/(1+effective*.48+(tier>=6?.08:0)+clamp(kit.rate||0,-.55,1.35))),
+    duration:base.duration?(value('duration')+effective*1.8+(tier>=15?.5:0))*tuned(tuning,'cast.duration'):0,
+    interval:base.interval?Math.max(.08,value('interval')*tuned(tuning,'cast.interval')/(1+effective*.36)):0
   };
 }
 
@@ -158,12 +167,13 @@ function exchangePrice(quantity, dungeon, tuning) {
   return Math.ceil(quantity*(8+dungeon*2)/3*tuned(tuning,'loot.exchange'));
 }
 
-function makeDungeon(dungeon, level, density=tuned(null,'enemy.count')) {
+function makeDungeon(dungeon, level, density=tuned(null,'enemy.count'),seed=0) {
   const theme = DUNGEONS[dungeon];
   const [name, route, sideRoutes, encounters, stages, mini] = theme.levels[level];
-  const height = 387, width = 124;
+  const plan=seed?floorPlan((seed+Math.imul(dungeon*5+level+1,0x9e3779b1))>>>0):null;
+  const height=plan?plan.rows.at(-1)+14:387, width=plan?plan.columns:124;
   const tiles = new Uint8Array(width * height);
-  const rooms = [], objects = [], torches = [], enemies = [], anchors = [], gates = [], doors = [], branches = [], props = [];
+  const rooms = [], objects = [], torches = [], enemies = [], anchors = [], gates = [], doors = [], branches = [], props = [], gems=[];
   const floor = (x,y) => x >= 0 && y >= 0 && x < width && y < height ? tiles[y * width + x] : 0;
   function carve(x, y, w, h, style) {
     for (let py = y; py < y + h; py++) {
@@ -178,7 +188,7 @@ function makeDungeon(dungeon, level, density=tuned(null,'enemy.count')) {
     return middle;
   }
   const miniRoom = level === 4 ? 8 : 15;
-  const salt = dungeon * 113 + level * 53;
+  const salt = dungeon * 113 + level * 53+(seed%100003);
   const hash = n => ((Math.imul(n + salt, 1103515245) ^ Math.imul(n + 829, 171779)) >>> 13) >>> 0;
   const progress = dungeon * 5 + level;
   let roomIndex=0;
@@ -194,7 +204,7 @@ function makeDungeon(dungeon, level, density=tuned(null,'enemy.count')) {
     }
     if (rank === 4) attacks.splice(0, attacks.length, 'cleave', dungeon % 2 ? 'pool' : 'ward', 'volley', dungeon > 2 ? 'charge' : 'nova');
     if (rank === 5) attacks.splice(0, attacks.length, ...theme.bossAttacks);
-    const hp = rank === 5 ? 710 + dungeon * 220 : rank === 4 ? 325 + progress * 24 : Math.round(entry.hp * (1 + progress * 0.057) * [0,1,1.7,2.45][rank]);
+    const hp = rank === 5 ? (dungeon===4?18000:1250+dungeon*640) : rank === 4 ? 325 + progress * 24 : Math.round(entry.hp * (1 + progress * 0.057) * [0,1,1.7,2.45][rank]);
     enemies.push({...center(x,y), id:enemies.length, hp, maxHp:hp, speed:entry.speed * (rank >= 4 ? 1.05 : 1),
       name:named, shape:rank === 5 ? theme.shape : entry.shape, rank, attacks, eyes:entry.eyes,
       armor:(entry.armor || 0) + (rank >= 4 ? 0.10 : 0),
@@ -205,8 +215,8 @@ function makeDungeon(dungeon, level, density=tuned(null,'enemy.count')) {
   }
   for (let i = 0; i < 16; i++) {
     roomIndex=i;
-    const x = 23 + +route[i] * 12;
-    const y = 14 + i * 23 + (i % 3);
+    const x=plan?plan.route[i]:23 + +route[i] * 12;
+    const y=plan?plan.rows[i]:14 + i * 23 + (i % 3);
     const stage = i < 5 ? 1 : i < 10 ? 2 : 3;
     const final = i === 15 && level === 4;
     const bossRoom = i === miniRoom || final;
@@ -245,7 +255,7 @@ function makeDungeon(dungeon, level, density=tuned(null,'enemy.count')) {
         anchors.push({...center(x+rx-2,y+ry-2),kind:'haste', guardian:room.guardian});
       }
     } else if (!refuge) {
-      const mix = +encounters[i - 1];
+      const mix=plan?plan.encounters[i-1]:+encounters[i-1];
       const count = 4 + ((mix + hash(i + 7)) % 4);
       const slots = [[-3,-2],[2,-2],[-2,1],[3,2],[0,3],[0,-3],[-4,2]];
       for (let e = 0; e < count; e++) {
@@ -257,10 +267,10 @@ function makeDungeon(dungeon, level, density=tuned(null,'enemy.count')) {
     if (i === 15) {
       objects.push({...center(x,y+ry-2),id:'exit',type:'exit',name:progress === 24 ? 'Claim the dragon’s hoard' : 'Open the next passage',stage});
     }
-    if (i === 0 || i === 15 || bossRoom || !+sideRoutes[i-1]) continue;
-    const branch = +sideRoutes[i-1];
-    const side = (x > 73 || (x > 41 && branch % 2 === 0)) ? -1 : 1;
-    const length = 12 + branch * 2;
+    const branch=plan?plan.branches[i-1]:+sideRoutes[i-1];
+    if (i===0||i===15||bossRoom||!branch) continue;
+    const side=plan?(x>width-24?-1:x<24?1:(branch%2?1:-1)):(x>73||(x>41&&branch%2===0)?-1:1);
+    const length=plan?10+branch:12+branch*2;
     const bx = x + side * length;
     const by = y + (i % 2 ? -3 : 3);
     const branchRadius = branch >= 3 ? 6 : 4;
@@ -342,16 +352,22 @@ function makeDungeon(dungeon, level, density=tuned(null,'enemy.count')) {
       const type=placements[(room.i+level+2)%placements.length];
       props.push({x:branch.to.x+side*TILE,y:branch.to.y+2*TILE,id:props.length,type,angle:PI/2,hp:FIXTURE[type].hp});
     }
-    if ([3,7,12].includes(room.i) && (room.i!==7 || (level+dungeon)%2===0)) {
+    const objective=plan?(room.i===4&&plan.objectives.includes('key')?'key':room.i===11&&plan.objectives.includes('gate')?'gate':null):
+      ([3,7,12].includes(room.i)&&(room.i!==7||(level+dungeon)%2===0)?'key':null);
+    if (objective) {
       const passage=lockedPassage(rooms[room.i-1],room);
       if (passage) {
         const {left,row,guardX,guardY,width}=passage;
         const id='lock'+room.i;
         const key='iron'+room.i;
         const points=center(left+(width-1)/2,row);
-        const guard=addEnemy((room.i+1)%5,guardX,guardY,2,{key,reinforcement:true,watch:points});
+        const guard=objective==='key'?addEnemy((room.i+1)%5,guardX,guardY,2,{key,reinforcement:true,watch:points}):null;
         doors.push({id,key,guard,room:room.i,x:left*TILE,y:row*TILE,w:width*TILE,h:TILE});
-        objects.push({...points,id,type:'door',name:'Iron door',key,stage:room.stage});
+        objects.push({...points,id,type:'door',name:objective==='key'?'Iron door':'Rune gate',key,stage:room.stage});
+        if (objective==='gate') {
+          const before=rooms[room.i-1];
+          objects.push({...center(before.mx+2,before.my),id:'switch'+room.i,type:'switch',name:'Gate switch',door:id,stage:before.stage});
+        }
       }
     }
     if (room.i && room.i!==14 && room.guardian===undefined && room.i!==5 && room.i!==10 && (progress<5 || room.i%3===1)) {
@@ -362,6 +378,11 @@ function makeDungeon(dungeon, level, density=tuned(null,'enemy.count')) {
         if (progress<2 && (room.i<5 || room.i%3===1)) addEnemy(room.i+level+1,room.mx+Math.min(radius,1),approach+1,1,{reinforcement:true});
       }
     }
+  }
+  if (plan?.gems) {
+    const spots=[...branches.map(b=>({...b.to,room:b.room})),...rooms.filter(r=>![0,5,10,14,15].includes(r.i)).map(r=>({...center(r.mx+2,r.my-2),room:r.i}))];
+    const shuffled=spots.slice().sort((a,b)=>hash(Math.round(a.x+a.y*33))-hash(Math.round(b.x+b.y*33)));
+    for (const [i,spot] of shuffled.slice(0,plan.gems).entries()) gems.push({...spot,id:'gem'+i});
   }
   const guardians = rooms.filter(room => room.guardian !== undefined).map(room => room.guardian);
   for (const gate of gates) gate.guardian = guardians[0];
@@ -412,7 +433,7 @@ function makeDungeon(dungeon, level, density=tuned(null,'enemy.count')) {
     }
   }
   return {dungeon,level,progress,name,theme,stages:stages.split('|'),tiles,width,height,floor,rooms,objects,torches,enemies,anchors,gates,guardians,
-    originalEnemies,branches,doors,props,density,baseline};
+    originalEnemies,branches,doors,props,density,baseline,seed,gems,objectives:plan?.objectives||['key']};
 }
 
 function enemyStats(enemy,tuning) {

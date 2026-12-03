@@ -29,7 +29,7 @@
         <button data-open="help">Controls</button>
         <button data-open="settings">Settings</button>
         <button data-action="fullscreen">Full screen</button>
-        <span class="build-number" aria-label="Version 1.3">v1.3</span>
+        <span class="build-number" aria-label="Version 1.4">v1.4</span>
       </div>
     </div>
     <p class="cover-caption">The Broken Keep</p>
@@ -44,9 +44,10 @@
         <div class="hud-right">
           <div id="hudTools" class="hud-tools">
             <button id="mapToggle" data-action="map" aria-label="Show mini-map" title="Map (M)">◇</button>
+            <button data-open="inventory" aria-label="Inventory" title="Inventory (I)">♜</button>
             <button data-open="pause" aria-label="Game menu" title="Game menu (Esc)">☰</button>
           </div>
-          <p id="hudWallet" class="wallet"><span id="goldHud"></span> <span id="xpHud"></span></p>
+          <p id="hudWallet" class="wallet"><span id="goldHud"></span> <span id="xpHud"></span><span id="gemHud"></span></p>
         </div>
       </header>
       <div id="partyHud" class="party-hud" aria-label="Party health"></div>
@@ -77,6 +78,7 @@
         <button id="objectHint" class="object-hint" data-action="interact" hidden></button>
         <output id="aimHint" class="aim-hint" hidden></output>
         <div id="skillsHud" class="skills-hud"></div>
+        <div id="itemMoves" class="item-moves"></div>
       </div>
     </div>
     <div id="veil" class="veil" aria-live="polite" hidden>

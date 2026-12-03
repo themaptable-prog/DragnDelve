@@ -11,7 +11,8 @@ const HUD_GROUPS = [
   ['heroPick','Hero picker',0.50,0.56,192,75],
   ['objectHint','Interaction prompt',0.50,0.86,149,31],
   ['aimHint','Aim prompt',0.50,0.77,123,31],
-  ['skillsHud','Abilities',0.50,1,237,37]
+  ['skillsHud','Abilities',0.50,1,237,37],
+  ['itemMoves','Item abilities',0.72,0.91,155,28]
 ];
 const HUD_EDGE=8;
 function cleanHudLayout(value) {

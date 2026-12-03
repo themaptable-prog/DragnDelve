@@ -361,11 +361,12 @@ class DelveInput {
     const key=e.key.toLowerCase();
     if (key==='escape') {this.api.escape();return;}
     if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+    if (key==='i') {this.api.inventory?.();return;}
     if (key==='m') { if (this.api.map()) e.preventDefault();return; }
     if (e.target.tagName==='BUTTON') return;
     const c=this.context();
     if (!c) return;
-    const keys=['w','a','s','d','arrowup','arrowleft','arrowdown','arrowright','e','1','2','3','m','q','r','f',' '];
+    const keys=['w','a','s','d','arrowup','arrowleft','arrowdown','arrowright','e','1','2','3','4','m','q','r','f',' '];
     if (!keys.includes(key)) return;
     e.preventDefault();
     if (e.repeat) return;
@@ -375,6 +376,7 @@ class DelveInput {
     if (key==='q') this.send('switch');
     if (key==='r') this.send('rally');
     if (key==='f') this.api.full();
+    if (key==='4') this.api.itemMove?.(this.mouse.valid?this.view.screenPoint(this.mouse.x,this.mouse.y):{});
     if (['1','2','3',' '].includes(key)) {
       const slot=key===' '?0:+key-1;
       const point=this.mouse.valid?this.view.screenPoint(this.mouse.x,this.mouse.y):null;

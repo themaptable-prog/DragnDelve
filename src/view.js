@@ -111,7 +111,8 @@ class DungeonView {
     if (newScene) { this.sceneKey=key; this.visual.clear(); this.lit.clear(); }
     const hero=state.heroes[local] || state.heroes[0];
     const smoothing=1-Math.exp(-dt*21);
-    for (const entity of [...state.heroes,...state.enemies]) {
+    const enemies=[...state.enemies,...(state.crowd||[]).map(([id,x,y,angle,alerted])=>({id,x,y,angle,alerted}))];
+    for (const entity of [...state.heroes,...enemies]) {
       const id=entity.kind!==undefined?'h'+entity.kind:'e'+entity.id;
       const prev=this.visual.get(id);
       if (!prev || distance(prev,entity)>245) this.visual.set(id,{x:entity.x,y:entity.y});
@@ -166,9 +167,15 @@ class DungeonView {
     for (let i=0;i<map.gates.length;i++) if (!state.gates[i]) this.gate(c,map.gates[i],time);
     for (const door of map.doors) this.ironDoor(c,door,open.has(door.id),state.keys.includes(door.key));
     for (const b of state.barriers) if (visible(b,130)) this.barrier(c,b);
+    for(const gem of map.gems) if(visible(gem)&&!state.gems.includes(gem.id)&&state.heroes.some(h=>distance(h,gem)<310&&seen(h,gem))) {
+      const bob=Math.sin(time*5+gem.x)*2;
+      c.fillStyle='#8af4f1';c.fillRect(gem.x-3,gem.y-7+bob,6,11);
+      c.fillStyle='#e2ffec';c.fillRect(gem.x-5,gem.y-4+bob,10,4);
+      sources.push({...gem,radius:60,color:'#8af4f1',strength:.53});
+    }
     for (const field of state.fields) if (visible(field,180)) this.field(c,field,time);
     for (const item of state.loot) if (visible(item)) this.drop(c,item,time);
-    const entities=[...state.enemies.filter(e=>visible(e,75)).map(e=>({entry:e,hero:false})),
+    const entities=[...enemies.filter(e=>visible(e,75)).map(e=>({entry:e,hero:false})),
       ...state.heroes.filter(e=>visible(e,75)).map(e=>({entry:e,hero:true}))].sort((a,b)=>a.entry.y-b.entry.y);
     for (const enemy of state.enemies) if (enemy.wind && visible(enemy,425)) this.telegraph(c,enemy,time);
     for (const {hero:isHero,entry} of entities) {
@@ -304,6 +311,7 @@ class DungeonView {
   hero(c,hero,local,t,drag) {
     const spot=this.position(hero);
     const type=HEROES[hero.kind];
+    const worn=hero.kit?.icons||{};
     const gettingDragged=drag.some(d=>d[1]===hero.kind && !d[2]);
     if (local||gettingDragged) {
       c.strokeStyle=type.color;c.lineWidth=2.3;c.globalAlpha=gettingDragged?0.85:0.46;
@@ -311,6 +319,18 @@ class DungeonView {
     }
     this.drawSprite(c,type.name.toLowerCase(),HERO_PALETTES[hero.kind],spot,44,Math.cos(hero.angle)<0,
       hero.walk>t?Math.round(Math.sin(t*17+hero.kind)*2.3):Math.round(Math.sin(t*2+hero.kind)),hero.status!=='up');
+    if(hero.status==='up') {
+      const hand=Math.cos(hero.angle)<0?-1:1;
+      const positions={weapon:[13*hand,-9,1.5],offhand:[-15*hand,-9,1.05],armor:[-6,-11,1.1],head:[-4,-25,1],feet:[-5,2,1.05]};
+      for(const [slot,type] of Object.entries(worn)) {
+        const [dx,dy,size]=positions[slot];
+        this.itemSprite(c,type,spot.x+dx,spot.y+dy,size);
+      }
+    }
+  }
+
+  itemSprite(c,type,x,y,size) {
+    gearPixels(type,(px,py,color)=>{c.fillStyle=color;c.fillRect(Math.round(x+px*size),Math.round(y+py*size),size+.38,size+.38);});
   }
 
   heroLabel(c,hero,local,t) {
@@ -348,7 +368,7 @@ class DungeonView {
     c.fillRect(p.x-size*0.12,p.y-size*0.27+flying,s,s);
     c.fillRect(p.x+size*0.09,p.y-size*0.27+flying,s,s);
     c.globalAlpha=1;
-    if (base.rank>=2 && enemy.alerted) {
+    if (base.rank>=2 && enemy.alerted && enemy.maxHp) {
       c.fillStyle='#150e1b';c.fillRect(p.x-size*0.4,p.y-size*0.78,size*0.8,4);
       c.fillStyle=base.rank>=4?'#e48654':'#d0a765';c.fillRect(p.x-size*0.4,p.y-size*0.78,size*0.8*enemy.hp/enemy.maxHp,3);
       if (base.rank>=3||base.key) {
@@ -502,6 +522,10 @@ class DungeonView {
 
   drop(c,item,t) {
     const y=item.y-3+Math.sin(t*4+item.id)*2;
+    if(item.kind===-3&&item.item) {
+      this.itemSprite(c,item.item.type,item.x-7,y-12,1.8);
+      return;
+    }
     if (item.kind===-2) {
       c.strokeStyle='#ffda79';c.lineWidth=3;c.beginPath();c.arc(item.x-4,y,4,0,PI*2);c.stroke();
       c.fillStyle='#fff0a5';c.fillRect(item.x,y-1,11,3);c.fillRect(item.x+7,y+1,3,4);
