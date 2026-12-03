@@ -13,7 +13,7 @@
       <span class="logo" aria-hidden="true"><i></i></span>
       <div><p>DRAG’NDELVE</p><h1>Level Lab</h1></div>
     </div>
-    <span class="version">Lab v0.1.7</span>
+    <span class="version">Lab v0.1.8</span>
   </header>
   <main class="workspace">
     <aside class="controls" aria-label="Generation controls">
@@ -29,6 +29,24 @@
           <option value="original">Original</option>
         </select>
         <div id="styledSettings" class="styled-settings">
+          <div class="full-setting">
+            <label for="routeProfile">Length allocation</label>
+            <select id="routeProfile">
+              <option value="varied">Varied by seed</option>
+              <option value="direct">Main route</option>
+              <option value="balanced">Balanced</option>
+              <option value="deep">Long dead ends</option>
+              <option value="network">Branch network</option>
+            </select>
+          </div>
+          <div>
+            <label for="heading">Start → exit</label>
+            <select id="heading"></select>
+          </div>
+          <div>
+            <label for="turns">Major turns</label>
+            <select id="turns"></select>
+          </div>
           <div>
             <label for="loops">Reconnecting branches</label>
             <select id="loops">
@@ -78,9 +96,10 @@
       </div>
       <div id="overlays" class="overlay-options" aria-label="Route overlays">
         <label class="main-route"><input type="checkbox" data-route="main" checked> Required route</label>
-        <label class="long-route"><input type="checkbox" data-route="long" checked> Long dead ends</label>
+        <label class="long-route"><input type="checkbox" data-route="long" checked> Dead-end routes</label>
         <label class="loop-route"><input type="checkbox" data-route="loop" checked> Returns</label>
         <label class="checkpoint-route"><input type="checkbox" data-route="checkpoint" checked> Boss approaches</label>
+        <label class="fork-route"><input type="checkbox" data-route="fork" checked> Turns &amp; forks</label>
       </div>
       <div class="map-wrap" id="mapWrap">
         <canvas id="map" aria-label="Generated floor map. Drag to pan or tap a feature to inspect it." tabindex="0"></canvas>
@@ -99,7 +118,7 @@
     </section>
     <section class="comparison" aria-labelledby="comparisonHeading">
       <div class="review-head">
-        <div><h2 id="comparisonHeading">Dungeon comparison</h2><p>Review all five floors with the same seed and settings.</p></div>
+        <div><h2 id="comparisonHeading">Dungeon comparison</h2><p>Compare total corridor length and the route to the exit.</p></div>
         <button id="showComparison" aria-expanded="false" aria-controls="floorComparison">Compare five floors</button>
       </div>
       <div id="floorComparison" hidden></div>

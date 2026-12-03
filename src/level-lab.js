@@ -2,19 +2,19 @@
 
 // Experimental layouts used only by the Level Lab.
 const LAB_STYLES=[
-  {signature:'Guardrooms flanking rectangular courtyards',returns:'Guardroom return',shift:[0,0,-4,-4,4,4],
+  {signature:'Guardrooms flanking rectangular courtyards',returns:'Guardroom return',
     floors:['Split gatehouse','Paired watch galleries','Deep cell wings','Broad banquet hall','Staggered throne approach'],
     sizes:[[8,5],[9,4],[7,6],[11,5],[8,7]]},
-  {signature:'Narrow causeways between isolated chambers',returns:'Outer causeway',shift:[0,5,5,-5,-5,0],
+  {signature:'Narrow causeways between isolated chambers',returns:'Outer causeway',
     floors:['Stepped landings','Offset crypt islands','Long burial pier','Central crossing','Basin-edge approach'],
     sizes:[[6,5],[8,4],[5,7],[9,5],[7,7]]},
-  {signature:'Cloister passages around open courts',returns:'Cloister walk',shift:[0,0,4,4,-4,-4],
+  {signature:'Cloister passages around open courts',returns:'Cloister walk',
     floors:['Broken cloister','Twin courts','Long bell aisle','Split chapel aisles','Branching root chambers'],
     sizes:[[8,5],[9,6],[7,7],[10,5],[10,6]]},
-  {signature:'Parallel service galleries with cross-passages',returns:'Service gallery',shift:[-5,-5,-5,5,5,5],
+  {signature:'Parallel service galleries with cross-passages',returns:'Service gallery',
     floors:['Offset coal chutes','Paired mould halls','Vent cross-passages','Central crucible','Narrow kiln approach'],
     sizes:[[6,5],[9,4],[7,6],[11,6],[6,7]]},
-  {signature:'Irregular caverns connected by narrow rock throats',returns:'Outer cavern passage',shift:[0,-5,-3,3,5,1],
+  {signature:'Irregular caverns connected by narrow rock throats',returns:'Outer cavern passage',
     floors:['Staggered shelves','Split cavern','Long echo chamber','Deep hoard spur','Expanding final cavern'],
     sizes:[[8,6],[10,5],[7,8],[10,7],[11,8]]}
 ];
@@ -32,7 +32,7 @@ function floorBudgets(dungeon,seed,pin) {
   const order=[...standard,runner,4],targets=[20,22,24,26,30];
   return Array.from({length:5},(_,floor)=>{
     const rank=order.indexOf(floor),rooms=targets[rank]+5*dungeon;
-    return {rank,rooms,route:32*(rooms-8)+16};
+    return {rank,rooms};
   });
 }
 
@@ -42,8 +42,11 @@ function shortestTiles(map,from,blocked=[],goal=null,trace=false) {
   const steps=new Int32Array(area),queue=new Int32Array(area);
   const prev=trace?new Int32Array(area):null;
   const barriers=new Uint8Array(area);
-  for(const shape of blocked) for(let y=shape.y/TILE;y<(shape.y+shape.h)/TILE;y++) {
-    barriers.fill(1,y*width+shape.x/TILE,y*width+(shape.x+shape.w)/TILE);
+  for(const shape of blocked) {
+    if(shape.cells) {for(const index of shape.cells) barriers[index]=1;continue;}
+    for(let y=shape.y/TILE;y<(shape.y+shape.h)/TILE;y++) {
+      barriers.fill(1,y*width+shape.x/TILE,y*width+(shape.x+shape.w)/TILE);
+    }
   }
   if(!tiles[start]||barriers[start]) return {steps,length:-1,path:[],count:0};
   let tail=1;
@@ -82,15 +85,23 @@ function validateLabLayout(map) {
   check('Room and corridor targets',rooms.length===budget.rooms&&links.length===budget.corridors,
     rooms.length+'/'+budget.rooms+' rooms · '+links.length+'/'+budget.corridors+' corridors');
   check('Connected floor',open.count===count,open.count.toLocaleString()+'/'+count.toLocaleString()+' walkable tiles reachable');
-  check('Required route length',main.length===budget.route,main.length+' / '+budget.route+' walkable tiles');
-  const long=branches.filter(branch=>branch.kind==='long'),returns=branches.filter(branch=>branch.kind==='loop');
-  for(const branch of branches) {
-    const origin=rooms[branch.room];
-    const end=rooms[branch.destination];
-    if(branch.kind!=='loop') branch.length=shortestTiles(map,{x:origin.mx,y:origin.my},[],{x:end.mx,y:end.my}).length;
-  }
-  check('Branch budgets',long.length===2&&long.every(branch=>branch.length>=25&&branch.length<=45)&&returns.length===budget.loops,
-    long.map(branch=>branch.length+' tiles').join(' and ')+' long dead ends · '+returns.length+'/'+budget.loops+' returns');
+  const networkLength=links.reduce((sum,link)=>sum+link.length,0);
+  const extra=networkLength-links.filter(link=>link.kind==='main').reduce((sum,link)=>sum+link.length,0);
+  const percent=Math.round(extra/networkLength*100);
+  const terminal=links.filter(link=>link.from===mainCount-1||link.to===mainCount-1);
+  check('One exit approach',main.length>=0&&terminal.length===1&&terminal[0].kind==='main'&&objects.filter(o=>o.type==='exit').length===1,
+    main.length+' walkable tiles entrance to exit');
+  check('Route length allocation',networkLength===budget.network,networkLength+' corridor tiles · '+percent+'% on side routes');
+  const deadEnds=branches.filter(branch=>branch.kind!=='loop'&&!links.some(link=>link.from===branch.destination));
+  const returns=branches.filter(branch=>branch.kind==='loop');
+  const lengths=deadEnds.map(branch=>branch.depth);
+  check('Dead ends and returns',lengths.length>0&&returns.length===budget.loops,
+    lengths.length+' dead ends'+(lengths.length?' · '+Math.min(...lengths)+'–'+Math.max(...lengths)+' tiles':'')+
+      ' · '+returns.length+'/'+budget.loops+' returns');
+  const vector={x:exit.x-start.x,y:exit.y-start.y};
+  const bearing=(Math.round(Math.atan2(vector.y,vector.x)*4/Math.PI)+8)%8;
+  check('Heading and turns',bearing===lab.heading&&lab.corners.length===budget.turns,
+    LAB_HEADINGS[bearing]+' · '+lab.corners.length+' turns · '+lab.forks.length+' forks');
   let bypasses=0,unreachable=0;
   for(let i=0;i<locks.length;i++) {
     const lock=locks[i],room=rooms[lock.after];
@@ -114,231 +125,362 @@ function validateLabLayout(map) {
   });
   check('Boss checkpoints',approaches.every(entry=>entry.sections<=3&&entry.length>=0),
     approaches.map(entry=>(entry.boss?'Boss':'Mini-boss')+' · '+entry.sections+' sections / '+entry.length+' tiles').join(' · '));
-  return {checks,approaches,path:main.path,routeLength:main.length};
+  return {checks,approaches,path:main.path,routeLength:main.length,networkLength,sidePercent:percent};
+}
+
+const LAB_HEADINGS=['East','South-east','South','South-west','West','North-west','North','North-east'];
+const LAB_PROFILES={
+  varied:{label:'Varied'},
+  direct:{label:'Main route',main:.77},
+  balanced:{label:'Balanced',main:.59},
+  deep:{label:'Long dead ends',main:.37},
+  network:{label:'Branch network',main:.29}
+};
+const GRID_DIRECTIONS=[[1,0],[0,1],[-1,0],[0,-1]];
+const gridKey=({x,y})=>x+','+y;
+const tileDistance=(a,b)=>Math.abs(b.x-a.x)+Math.abs(b.y-a.y);
+const addPoint=(point,delta)=>({x:point.x+delta[0],y:point.y+delta[1]});
+const pathDistance=path=>path.slice(1).reduce((sum,point,i)=>sum+tileDistance(path[i],point),0);
+
+function shuffled(list,rng) {
+  const result=list.slice();
+  for(let i=result.length-1;i>0;i--) {
+    const j=Math.floor(rng()*(i+1));
+    [result[i],result[j]]=[result[j],result[i]];
+  }
+  return result;
+}
+
+function buildMainRoute(count,turns,rng) {
+  const steps=count-1;
+  // The coordinates are initially east-facing. Rotation is chosen independently.
+  for(let attempt=0;attempt<135;attempt++) {
+    const fallback=attempt===134;
+    const cuts=fallback?Array.from({length:turns},(_,i)=>steps-turns+i):
+      shuffled(Array.from({length:steps-1},(_,i)=>i+1),rng).slice(0,turns).sort((a,b)=>a-b);
+    const points=[{x:0,y:0}],visited=new Set(['0,0']),corners=[];
+    let dir=0,segment=0,valid=true;
+    for(let i=0;i<steps;i++) {
+      if(i===cuts[segment]) {
+        corners.push(i);segment++;
+        dir=fallback?(segment%2===0?0:segment%4===1?1:3):(dir+(rng()<.5?1:3))%4;
+      }
+      const next=addPoint(points.at(-1),GRID_DIRECTIONS[dir]),key=gridKey(next);
+      if(visited.has(key)) {valid=false;break;}
+      visited.add(key);points.push(next);
+    }
+    const end=points.at(-1);
+    if(valid&&end.x>0&&Math.abs(end.y)<end.x*.40) return {points,corners};
+  }
+  throw Error('Could not plan the main route');
 }
 
 function generateStyledLayout(base,variant) {
   const {dungeon,level,seed,pin,loops}=base,style=LAB_STYLES[dungeon];
-  const {rank,rooms:roomTarget,route}=floorBudgets(dungeon,seed,pin)[level];
-  const loopCount=LAB_LOOP_COUNTS[loops],mainCount=roomTarget-7;
-  const budget={rooms:roomTarget,corridors:roomTarget-1+loopCount,route,loops:loopCount};
+  const {rank,rooms:roomTarget}=floorBudgets(dungeon,seed,pin)[level];
+  const loopTarget=LAB_LOOP_COUNTS[loops];
   const effective=variantSeed(seed,variant,0x561a22d1);
   const rng=seedRoll((effective^Math.imul(dungeon*5+level+1,0x9e3779b1))>>>0);
-  const width=128,midX=width/2,side=()=>rng()<.5?-1:1;
-  const mirror=side(),radius=[2,1,2,2,1][dungeon],last=mainCount-1;
-  const mini=level===4?Math.floor(last/2):last;
-  const bosses=level===4?[mini,last]:[mini];
-  const marks=[Math.floor(last*[.30,.38,.45,.53,.66][level]),Math.floor(last*.66)];
-  const theme=DUNGEONS[dungeon], [name,,,,stageNames]=theme.levels[level];
-  const dimensions=style.sizes[level];
-  const checkpointRooms=new Set([0]);
-  const locks=[
-    {after:Math.floor(last*.24),kind:'key'},
-    {after:Math.floor(last*.75),kind:'switch'}
-  ];
-  if(level===4) locks.push({after:mini+1,kind:'guardian'});
-  locks.sort((a,b)=>a.after-b.after);
-  for(let i=6;i<last-1;i+=6) if(!bosses.includes(i)) checkpointRooms.add(i);
+  const heading=Number.isInteger(base.heading)&&base.heading>=0?base.heading:Math.floor(rng()*8);
+  const profile=Object.hasOwn(LAB_PROFILES,base.profile)&&base.profile!=='varied'?base.profile:
+    ['direct','balanced','deep','network'][Math.floor(rng()*4)];
+  const explicitTurns=Number.isInteger(base.turns)&&base.turns>=0?base.turns:null;
+  const fraction=LAB_PROFILES[profile].main+(rng()-.5)*.14;
+  const minimum=level===4?8+loopTarget:loopTarget===3?9:7;
+  const mainCount=clamp(Math.round(roomTarget*fraction),Math.max(minimum,explicitTurns!==null?explicitTurns+2:0),roomTarget-2*loopTarget-2);
+  const turns=explicitTurns??Math.floor(rng()*(Math.min(10,mainCount-2)+1));
+  const last=mainCount-1,mini=level===4?Math.floor(last/2):last,bosses=level===4?[mini,last]:[mini];
+  const lockSpecs=[{after:Math.max(1,Math.floor(last*.24)),kind:'key'},{after:Math.max(2,Math.floor(last*.75)),kind:'switch'}];
+  if(level===4) {
+    lockSpecs.push({after:mini+1,kind:'guardian'});
+    if(lockSpecs[1].after===mini+1) lockSpecs[1].after++;
+  }
+  lockSpecs.sort((a,b)=>a.after-b.after);
+  const checkpoints=new Set([0]);
+  for(let i=5;i<last-1;i+=5) if(!bosses.includes(i)) checkpoints.add(i);
   for(const boss of bosses) {
-    const lastLock=locks.findLast(lock=>lock.after<boss)?.after||0;
-    checkpointRooms.add(Math.max(lastLock,boss-2));
+    const safe=lockSpecs.findLast(lock=>lock.after<boss)?.after||0;
+    checkpoints.add(Math.max(safe,boss-2));
   }
 
-  const rooms=Array.from({length:mainCount},(_,i)=>{
-    const special=marks.indexOf(i), landmark=special===0||special===1&&level===1;
-    const offset=style.shift[(i+level)%style.shift.length];
-    const approach=i>last-3&&level===4?(i%2?4:-4):0;
-    const mx=midX+mirror*(offset+approach+(i%3===0?0:Math.round(rng()*4)-2));
-    const stage=Math.min(3,Math.floor(i*3/mainCount)+1);
-    const rx=bosses.includes(i)?10:landmark?dimensions[0]:dungeon===1?5:6+Math.floor(rng()*2);
-    const ry=bosses.includes(i)?7:landmark?dimensions[1]:dungeon===4?5:4+Math.floor(rng()*2);
-    return {i,mx,my:18+24*i,rx,ry,stage,landmark,landmarkName:landmark?style.floors[level]:null};
-  });
-  // Leave the scheduled checkpoints and landmark courts as ordinary physical rooms.
-  const roomPoint=room=>({x:room.mx,y:room.my});
-  const xy=(x,y)=>({x,y});
-  const manhattan=(a,b)=>Math.abs(a.x-b.x)+Math.abs(a.y-b.y);
-  const roomIndex=n=>rooms[n];
-  function stroke(points,thickness,add) {
-    for(let i=1;i<points.length;i++) {
-      const a=points[i-1],b=points[i];
-      for(let y=Math.min(a.y,b.y)-thickness;y<=Math.max(a.y,b.y)+thickness;y++) {
-        for(let x=Math.min(a.x,b.x)-thickness;x<=Math.max(a.x,b.x)+thickness;x++) add(x,y);
-      }
+  function topology() {
+    const {points,corners}=buildMainRoute(mainCount,turns,rng);
+    const nodes=points.slice(),used=new Set(points.map(gridKey)),edges=[],branches=[];
+    const pointOf=i=>nodes[i];
+    const closedBetween=(a,b)=>lockSpecs.some(lock=>lock.after>a&&lock.after<=b);
+    function addNode(point) {
+      used.add(gridKey(point));nodes.push(point);return nodes.length-1;
     }
-  }
-  function chamber(room,add) {
-    const {mx,my,rx,ry,landmark}=room;
-    for(let dy=-ry;dy<=ry;dy++) for(let dx=-rx;dx<=rx;dx++) {
-      // The open court faces the outside wall. A clear aisle follows the main route.
-      if(dungeon===2&&landmark&&dx*mirror>=3&&Math.abs(dy)<ry-2) continue;
-      if(dungeon===4&&Math.abs(dx)>3&&Math.abs(dy)>2) {
-        const skew=.014*(dx*mirror+dy*(level%2===0?1:-1));
-        const outline=Math.abs(dx)/rx+Math.abs(dy)/ry+skew;
-        if(outline>1.68) continue;
-      }
-      add(mx+dx,my+dy);
+    function connect(from,to,kind,extra={}) {
+      const id=edges.length;edges.push({id,from,to,kind,...extra});return id;
     }
-    if(dungeon===0&&landmark) for(const wing of [-1,1]) {
-      const start=level===1?1:-ry+1;
-      for(let dy=start;dy<=start+(level===3?5:3);dy++) {
-        for(let dx=rx;dx<=rx+(level===0?4:3);dx++) add(mx+wing*dx,my+dy);
-      }
+    function attach(root,added,kind,edgeIds,rejoin=null) {
+      branches.push({room:root,destination:added.at(-1),kind,edgeIds,rejoin,
+        grade:kind==='loop'?2:kind==='long'?4:1+Math.floor(rng()*2)});
     }
-  }
-  let map,links;
-  function carveSpine() {
-    const height=rooms[last].my+19,tiles=new Uint8Array(width*height);
-    map={dungeon,level,progress:dungeon*5+level,theme,name,stages:stageNames.split('|'),width,height,tiles,
-      floor:(x,y)=>x>=0&&x<width&&y>=0&&y<height?tiles[y*width+x]:0,seed:effective,
-      rooms,objects:[],gates:[],doors:[],gems:[],anchors:[],branches:[],objectives:['key','gate','gem']};
-    links=[];
-    for(let i=0;i<mainCount;i++) {
-      const room=rooms[i];
-      Object.assign(room,center(room.mx,room.my));
-      chamber(room,(x,y)=>{tiles[y*width+x]=room.stage;});
-      if(!i) continue;
-      const prev=rooms[i-1],middle=Math.floor((room.my+prev.my)/2);
-      const path=[roomPoint(prev),xy(prev.mx,middle),xy(room.mx,middle),roomPoint(room)];
-      room.approach={middle,radius};
-      stroke(path,radius,(x,y)=>{tiles[y*width+x]=room.stage;});
-      links.push({from:i-1,to:i,kind:'main',path});
-    }
-  }
-  function ends() {
-    return {start:roomPoint(rooms[0]),exit:xy(rooms[last].mx,rooms[last].my+rooms[last].ry-2)};
-  }
-  carveSpine();
-  const original=ends();
-  const extra=route-shortestTiles(map,original.start,[],original.exit).length;
-  // Spread the required-route distance across the floor, then measure the carved tiles.
-  for(let i=1;i<mainCount;i++) rooms[i].my+=Math.round(i*extra/last);
-  carveSpine();
-  const {start,exit}=ends();
-  const keykeepers={};
-  for(const entry of locks) {
-    const room=rooms[entry.after],prev=rooms[entry.after-1];
-    const bounds={x:(room.mx-radius)*TILE,y:(room.my-room.ry-2)*TILE,w:(2*radius+1)*TILE,h:TILE};
-    const at=center(room.mx,room.my-room.ry-2),id='lock'+room.i,key='iron'+room.i;
-    entry.bounds=bounds;
-    if(entry.kind==='guardian') {
-      map.gates.push({...bounds});
-      entry.requirement=center(rooms[mini].mx,rooms[mini].my+2);
-    } else {
-      map.doors.push({...bounds,id,key,guard:null,room:room.i});
-      map.objects.push({...at,id,key,type:'door',name:entry.kind==='key'?'Iron door':'Rune gate',stage:room.stage});
-      if(entry.kind==='key') {
-        const x=prev.mx-2,y=prev.my+1;
-        keykeepers[room.i]={x,y,key,watch:at};entry.requirement=center(x,y);
-      } else {
-        entry.requirement=center(prev.mx+2,prev.my);
-        map.objects.push({...entry.requirement,id:'switch'+room.i,type:'switch',name:'Gate switch',door:id,stage:prev.stage});
-      }
-    }
-  }
-  for(const i of [...checkpointRooms].sort((a,b)=>a-b)) {
-    map.objects.push({...rooms[i],id:'camp'+i,type:'checkpoint',name:'Waystone'});
-  }
-  if(map.progress) map.objects.push({...center(start.x-4,start.y-2),id:'back',type:'back',name:'Return to previous level',stage:1});
-  map.objects.push({...center(exit.x,exit.y),id:'exit',type:'exit',name:'Open the next passage',stage:3});
-  if(level===4) for(const [kind,sign] of [['heal',-1],['haste',1]]) {
-    map.anchors.push({...center(rooms[last].mx+sign*6,rooms[last].my+sign*3),kind});
-  }
-  for(let i=1;i<=3;i++) {
-    const at=rooms[Math.floor(last*i/4)];
-    map.gems.push({...center(at.mx+2,at.my+1),id:'gem'+i,room:at.i});
-  }
+    for(let i=1;i<mainCount;i++) connect(i-1,i,'main');
 
-  const branchTiles={},used=new Set(),preferred=side();
-  function tryBranch(kind,from,direction,rejoin=null) {
-    const a=roomIndex(from),b=rejoin===null?null:roomIndex(rejoin),origin=roomPoint(a);
-    const endX=kind==='loop'?midX+direction*(dungeon===2?35:40):kind==='long'?a.mx+direction*(26+level%3):a.mx+direction*18;
-    const bend=kind==='long'?(dungeon===3?15:8+(dungeon+level)%3)*(a.i%2?1:-1):0;
-    const endY=b?Math.round((a.my+b.my)/2):a.my+bend;
-    const end=xy(endX,endY), newRooms=[];
-    const first=rooms.length;
-    const laneX=kind==='long'?a.mx+direction*15:endX;
-    const entryRoom=kind==='long'?xy(laneX,a.my):end;
-    function sideRoom(point,rx,ry) {
-      const room={i:first+newRooms.length,mx:point.x,my:point.y,rx,ry,stage:a.stage,
-        approach:{middle:point.y,radius:1},...center(point.x,point.y)};
-      newRooms.push(room);return room;
+    const candidates=[];
+    for(let i=0;i<last-1;i++) {
+      const a=pointOf(i),b=pointOf(i+1),dx=b.x-a.x,dy=b.y-a.y;
+      if(corners.includes(i+1)&&!closedBetween(i,i+2)&&!bosses.includes(i)&&!bosses.includes(i+1)&&!bosses.includes(i+2)) {
+        const c=pointOf(i+2),cross={x:a.x+c.x-b.x,y:a.y+c.y-b.y};
+        candidates.push({i,end:i+2,via:[cross],order:rng()-.38});
+      }
+      if(!closedBetween(i,i+1)&&!bosses.includes(i)&&!bosses.includes(i+1)) for(const sign of [-1,1]) {
+        const offset=[dy*sign,-dx*sign];
+        candidates.push({i,end:i+1,via:[addPoint(a,offset),addPoint(b,offset)],order:rng()});
+      }
     }
-    if(kind==='long') sideRoom(entryRoom,4,3);
-    const galleryWidth=[6,4,5,7,6][dungeon];
-    const destination=sideRoom(end,kind==='long'?6:kind==='loop'?galleryWidth:5,kind==='long'?4:3);
-    const path1=kind==='long'?[origin,entryRoom]:b?
-      [origin,xy(endX,a.my),end]:[origin,end];
-    const paths=[{from,to:kind==='long'?first:destination.i,kind,path:path1}];
-    if(kind==='long') paths.push({from:first,to:destination.i,kind,path:[entryRoom,xy(laneX,endY),end]});
-    if(b) {
-      let path=[end,xy(endX,b.my),roomPoint(b)];
-      if(dungeon===2) path=[end,xy(endX,b.my-5),xy(endX+direction*7,b.my-5),xy(endX+direction*7,b.my),roomPoint(b)];
-      if(dungeon===4) path=[end,xy(endX,endY+5),xy(endX+direction*4,endY+5),xy(endX+direction*4,b.my),roomPoint(b)];
-      paths.push({from:destination.i,to:b.i,kind,path});
+    candidates.sort((a,b)=>a.order-b.order);
+    const returns=[],taken=new Set(used);
+    function chooseReturns(index) {
+      if(returns.length===loopTarget) return true;
+      for(let i=index;i<candidates.length;i++) {
+        const candidate=candidates[i],keys=candidate.via.map(gridKey);
+        if(keys.some(key=>taken.has(key))) continue;
+        returns.push(candidate);keys.forEach(key=>taken.add(key));
+        if(chooseReturns(i+1)) return true;
+        returns.pop();keys.forEach(key=>taken.delete(key));
+      }
+      return false;
     }
-    const cells=new Set();
-    const include=(x,y)=>cells.add(y*width+x);
-    for(const room of newRooms) {
-      if(room.mx-room.rx<2||room.mx+room.rx>=width-2||room.my-room.ry<2||room.my+room.ry>=map.height-2) return false;
-      chamber(room,include);
+    if(!chooseReturns(0)) return null;
+    for(const {i,end,via} of returns) {
+      const ids=via.map(addNode),line=[i,...ids,end];
+      const edgeIds=line.slice(1).map((id,n)=>connect(line[n],id,'loop'));
+      attach(i,ids,'loop',edgeIds,end);
     }
-    for(const link of paths) stroke(link.path,1,include);
-    const endpoints=b?[a,b]:[a];
-    for(const index of cells) {
-      const x=index%width,y=Math.floor(index/width);
-      if(x<2||x>=width-2||y<2||y>=map.height-2) return false;
-      if(endpoints.some(room=>Math.abs(x-room.mx)<=room.rx+4&&Math.abs(y-room.my)<=4)) continue;
-      if(map.floor(x,y)||map.floor(x-1,y)||map.floor(x+1,y)||map.floor(x,y-1)||map.floor(x,y+1)) return false;
-    }
-    const carved=[];
-    for(const index of cells) if(!map.tiles[index]) {map.tiles[index]=a.stage;carved.push(index);}
-    if(b&&shortestTiles(map,start,[],exit).length!==route) {
-      carved.forEach(index=>{map.tiles[index]=0;});return false;
-    }
-    const grade=kind==='long'?4:kind==='loop'?2:1+Math.floor(rng()*2);
-    const distance=paths.reduce((sum,link)=>sum+link.path.slice(1).reduce((n,p,i)=>n+manhattan(p,link.path[i]),0),0);
-    rooms.push(...newRooms);links.push(...paths);used.add(from);
-    map.branches.push({room:from,from:center(origin.x,origin.y),to:center(endX,endY),grade,kind,destination:destination.i,rejoin,length:distance});
-    branchTiles[from]={x:endX,y:endY,side:direction};
-    return true;
-  }
-  function pickBranches(kind,count) {
-    const choices=[];
+
+    const parallel=[];
     for(let i=1;i<last;i++) {
-      if(bosses.includes(i)) continue;
-      if(kind!=='loop') choices.push({from:i,rejoin:null,order:rng()});
-      else for(const span of [2,3,1]) {
-        const end=i+span;
-        if(end>=last||bosses.some(boss=>boss>=i&&boss<=end)||locks.some(lock=>lock.after>i&&lock.after<=end)) continue;
-        choices.push({from:i,rejoin:end,order:rng()+(span===1?2:span===3?.12:0)});
+      if(bosses.includes(i)||closedBetween(i,i+1)) continue;
+      const a=pointOf(i),b=pointOf(i+1),dx=b.x-a.x,dy=b.y-a.y;
+      for(const sign of [-1,1]) {
+        const side=[dy*sign,-dx*sign],point=addPoint(b,side);
+        // Reserve this square for a pair of separate openings on the same side.
+        if(!used.has(gridKey(point))&&!used.has(gridKey(addPoint(a,side)))) {
+          parallel.push({i,point,direction:[dx,dy],side,order:rng()-(corners.includes(i)?.24:0)});
+        }
       }
     }
-    if(kind==='long') {
-      const focus=level===2?marks[0]:marks[1];
-      choices.forEach(choice=>{if(Math.abs(choice.from-focus)<=1) choice.order-=.8;});
+    parallel.sort((a,b)=>a.order-b.order);
+    const reserve=parallel[0];
+    const remaining=roomTarget-nodes.length;
+    const largest=profile==='network'?Math.ceil(remaining*.60):profile==='deep'?Math.ceil(remaining*(.76+rng()*.20)):
+      Math.max(2,Math.round(remaining*(.27+rng()*.22)));
+    const usedRoots=new Set();
+    function grow(root,wanted,aligned=null) {
+      const ids=[],edgeIds=[];
+      const available=Math.min(wanted,roomTarget-nodes.length);
+      let current=root;
+      let direction=null;
+      if(aligned&&available>0) {
+        const id=addNode(aligned.point);
+        edgeIds.push(connect(root,id,'long',{parallel:{direction:aligned.direction,side:aligned.side}}));
+        direction=aligned.direction;
+        ids.push(id);current=id;
+      }
+      for(let n=ids.length;n<available;n++) {
+        const cells=shuffled(GRID_DIRECTIONS,rng);
+        const options=cells.map(delta=>({delta,next:addPoint(pointOf(current),delta),
+          weight:rng()+(direction&&delta[0]===direction[0]&&delta[1]===direction[1]?.30:0)}))
+          .filter(({next})=>!used.has(gridKey(next))).sort((a,b)=>b.weight-a.weight);
+        if(!options.length) break;
+        direction=options[0].delta;
+        const id=addNode(options[0].next);
+        edgeIds.push(connect(current,id,'short'));
+        ids.push(id);current=id;
+      }
+      if(!ids.length) return false;
+      const kind=ids.length>=2||aligned?'long':'short';
+      for(const edgeId of edgeIds) edges[edgeId].kind=kind;
+      attach(root,ids,kind,edgeIds);usedRoots.add(root);
+      return true;
     }
-    choices.sort((a,b)=>a.order-b.order);
-    let placed=0;
-    for(const {from,rejoin} of choices) {
-      if(placed===count) break;
-      if(used.has(from)) continue;
-      const direction=preferred*(placed%2===0?1:-1);
-      if(tryBranch(kind,from,direction,rejoin)||tryBranch(kind,from,-direction,rejoin)) placed++;
+    if(reserve&&remaining>0) grow(reserve.i,largest,reserve);
+    else {
+      const roots=shuffled(corners.concat(Array.from({length:last},(_,i)=>i)),rng);
+      for(const root of roots) if(!bosses.includes(root)&&grow(root,largest)) break;
     }
+    while(nodes.length<roomTarget) {
+      const left=roomTarget-nodes.length;
+      const subtree=profile==='network'||profile==='deep'&&rng()<.66;
+      const roots=shuffled(nodes.map((_,i)=>i).filter(i=>!bosses.includes(i)),rng);
+      roots.sort((a,b)=>{
+        const score=i=>((subtree&&i>=mainCount)||(profile==='direct'&&corners.includes(i))?-2:0)+(usedRoots.has(i)?1:0);
+        return score(a)-score(b);
+      });
+      const wanted=Math.min(left,profile==='direct'?1+Math.floor(rng()*3):2+Math.floor(rng()*Math.max(2,left*.57)));
+      if(!roots.some(root=>grow(root,wanted))) return null;
+    }
+    return {nodes,edges,branches,corners};
   }
-  pickBranches('loop',loopCount);
-  pickBranches('long',2);
-  pickBranches('short',roomTarget-rooms.length);
-  const roomMix={};
-  for(const room of rooms.slice(0,mainCount)) if(!checkpointRooms.has(room.i)&&!bosses.includes(room.i)) roomMix[room.i]=1+Math.floor(rng()*4);
-  map.layout={branchTiles,guardianRooms:bosses,keykeepers,roomMix,salt:effective%100003+dungeon*113+level*53};
-  map.lab={style:style.signature,motif:style.floors[level],returnName:style.returns,rank,budget,mainCount,bosses,
-    branches:map.branches,links,locks,start,exit};
-  map.lab.report=validateLabLayout(map);
-  return map;
+
+  let lastCandidate=null;
+  for(let attempt=0;attempt<32;attempt++) {
+    const layout=topology();
+    if(!layout) continue;
+    const {nodes,edges,branches,corners}=layout;
+    const map=carveLabNetwork({dungeon,level,effective,heading,profile,mainCount,rank,roomTarget,loopTarget,turns,
+      nodes,edges,branches,corners,bosses,mini,last,checkpoints,lockSpecs:lockSpecs.map(lock=>({...lock})),rng});
+    map.lab.report=validateLabLayout(map);
+    if(map.lab.report.checks.every(check=>check.ok)) return map;
+    lastCandidate=map;
+  }
+  if(lastCandidate) return lastCandidate;
+  throw Error('Could not place the requested branches for this seed');
 }
 
+function carveLabNetwork(plan) {
+  const {dungeon,level,effective,heading,profile,mainCount,rank,roomTarget,loopTarget,turns,nodes,edges,branches,
+    corners,bosses,mini,last,checkpoints,lockSpecs,rng}=plan;
+  const style=LAB_STYLES[dungeon],theme=DUNGEONS[dungeon], [name,,,,stages]=theme.levels[level];
+  // Diagonal axes take two tile steps per logical tile. Halve the spacing on these grids.
+  const axes=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]];
+  const diagonal=Boolean(heading%2),step=diagonal?16:32, [ax,ay]=axes[heading];
+  const convert=(x,y)=>({x:ax*x-ay*y,y:ay*x+ax*y});
+  const positions=nodes.map(({x,y})=>convert(x*step,y*step));
+  const margin=29,loX=Math.min(...positions.map(p=>p.x))-margin,loY=Math.min(...positions.map(p=>p.y))-margin;
+  const width=Math.max(...positions.map(p=>p.x))-loX+margin+1,height=Math.max(...positions.map(p=>p.y))-loY+margin+1;
+  const tiles=new Uint8Array(width*height);
+  const floor=(x,y)=>x>=0&&x<width&&y>=0&&y<height?tiles[y*width+x]:0;
+  const project=(x,y)=>{
+    const world=convert(x,y);return {x:world.x-loX,y:world.y-loY};
+  };
+  const pointOf=i=>({x:nodes[i].x*step,y:nodes[i].y*step});
+  function projectedCells(x,y,add) {
+    const point=project(x,y);
+    add(point.x,point.y);
+    if(diagonal) for(const [dx,dy] of GRID_DIRECTIONS) add(point.x+dx,point.y+dy);
+  }
+  function write(x,y,stage) {
+    projectedCells(x,y,(px,py)=>{tiles[py*width+px]=stage;});
+  }
+  const firstLandmark=Math.round(last*[.24,.34,.46,.52,.63][level]);
+  const sizes=style.sizes[level];
+  const sourceFor=new Map(edges.filter(edge=>edge.kind!=='main'&&edge.to>=mainCount).map(edge=>[edge.to,edge.from]));
+  function mainOrigin(i) {
+    while(i>=mainCount) i=sourceFor.get(i);
+    return i;
+  }
+  const dimensions=[];
+  const rooms=nodes.map((_,i)=>{
+    const root=mainOrigin(i),stage=Math.min(3,Math.floor(root*3/mainCount)+1);
+    const anchor=bosses.includes(i),landmark=i===firstLandmark||level===1&&i===Math.min(last-1,firstLandmark+2);
+    const space=pointOf(i),p=project(space.x,space.y);
+    const baseX=anchor?10:landmark?sizes[0]:i>=mainCount?5:dungeon===1?5:6+Math.floor(rng()*2);
+    const baseY=anchor?8:landmark?sizes[1]:i>=mainCount?4:4+Math.floor(rng()*2);
+    const xRadius=diagonal?Math.round(baseX*.68):baseX,yRadius=diagonal?Math.round(baseY*.72):baseY;
+    dimensions.push([xRadius,yRadius]);
+    for(let dy=-yRadius;dy<=yRadius;dy++) for(let dx=-xRadius;dx<=xRadius;dx++) {
+      if(landmark&&dungeon===2&&dx>=3&&Math.abs(dy)<yRadius-1&&Math.abs(dy)>1) continue;
+      if(dungeon===4&&Math.abs(dx)>2&&Math.abs(dy)>2&&
+          Math.abs(dx)/xRadius+Math.abs(dy)/yRadius+.021*(dx+dy*(level%2?1:-1))>1.66) continue;
+      const wing=dungeon===0&&landmark&&Math.abs(dy+1)<=1?Math.min(3,Math.floor(step/2)-xRadius-1):0;
+      write(space.x+dx,space.y+dy,stage);
+      if(wing>0&&Math.abs(dx)===xRadius) for(let n=1;n<=wing;n++) write(space.x+dx+Math.sign(dx)*n,space.y+dy,stage);
+    }
+    const safe=diagonal?Math.max(3,Math.min(xRadius,yRadius)):0;
+    const rx=diagonal?safe:heading%4===2?yRadius:xRadius,ry=diagonal?safe:heading%4===2?xRadius:yRadius;
+    return {i,mx:p.x,my:p.y,rx,ry,stage,...center(p.x,p.y),landmarkName:landmark?style.floors[level]:null,
+      approach:{middle:p.y-ry-2,radius:1}};
+  });
+  const spineRadius=dungeon===1||dungeon===4?1:2;
+  const corridorRadius=edge=>edge.kind==='main'?spineRadius:edge.kind==='loop'&&dungeon===3?2:1;
+  const links=edges.map(edge=>{
+    const a=pointOf(edge.from),b=pointOf(edge.to),radius=corridorRadius(edge),stage=rooms[edge.from].stage;
+    let points=[a,b];
+    if(edge.parallel) {
+      const {direction,side}=edge.parallel, [dx,dy]=direction,[sx,sy]=side;
+      const along=Math.floor(step*.61),offset=6;
+      const lane=(n,m)=>({x:a.x+dx*n+sx*m,y:a.y+dy*n+sy*m});
+      const wall=dimensions[edge.from][dx===0?1:0];
+      // Both exits leave the widened room through the same wall.
+      for(let n=0;n<=wall;n++) for(let m=0;m<=offset+radius;m++) {
+        const spot=lane(n,m);write(spot.x,spot.y,stage);
+      }
+      points=[a,lane(0,offset),lane(along,offset),lane(along,step),b];
+    }
+    for(let i=1;i<points.length;i++) {
+      const u=points[i-1],v=points[i];
+      for(let y=Math.min(u.y,v.y)-radius;y<=Math.max(u.y,v.y)+radius;y++) {
+        for(let x=Math.min(u.x,v.x)-radius;x<=Math.max(u.x,v.x)+radius;x++) write(x,y,stage);
+      }
+    }
+    return {...edge,path:points.map(({x,y})=>project(x,y)),length:(diagonal?2:1)*pathDistance(points)};
+  });
+
+  const objects=[],doors=[],gates=[],gems=[],anchors=[],keykeepers={},branchTiles={},roomMix={};
+  const start=positions[0],end=positions[last],origin={x:start.x-loX,y:start.y-loY},exit={x:end.x-loX,y:end.y-loY};
+  for(const i of [...checkpoints].sort((a,b)=>a-b)) objects.push({...rooms[i],id:'camp'+i,type:'checkpoint',name:'Waystone'});
+  if(dungeon||level) objects.push({...center(origin.x-2,origin.y-1),id:'back',type:'back',name:'Return to previous level',stage:1});
+  objects.push({...center(exit.x,exit.y),id:'exit',type:'exit',name:'Open the next passage',stage:3});
+  for(const entry of lockSpecs) {
+    const {after,kind}=entry,room=rooms[after],prev=rooms[after-1],a=pointOf(after-1),b=pointOf(after);
+    const dx=Math.sign(b.x-a.x),dy=Math.sign(b.y-a.y),mx=(a.x+b.x)/2,my=(a.y+b.y)/2;
+    const cells=new Set(),stroke=[];
+    for(let offset=-spineRadius-1;offset<=spineRadius+1;offset++) {
+      const x=mx+offset*dy,y=my-offset*dx;
+      stroke.push(project(x,y));
+      projectedCells(x,y,(px,py)=>cells.add(py*width+px));
+    }
+    const xs=stroke.map(p=>p.x),ys=stroke.map(p=>p.y),x=Math.min(...xs),y=Math.min(...ys);
+    const bounds={x:x*TILE,y:y*TILE,w:(Math.max(...xs)-x+1)*TILE,h:(Math.max(...ys)-y+1)*TILE};
+    const world=project(mx,my),at=center(world.x,world.y),id='lock'+after,key='iron'+after;
+    const barrier={...bounds,cells:[...cells],stroke};
+    entry.bounds=barrier;
+    if(kind==='guardian') {
+      gates.push(barrier);
+      entry.requirement=center(rooms[mini].mx,rooms[mini].my+2);
+    } else {
+      doors.push({...barrier,id,key,guard:null,room:after});
+      objects.push({...at,id,key,type:'door',name:kind==='key'?'Iron door':'Rune gate',stage:room.stage,stroke});
+      entry.requirement=center(prev.mx+(kind==='key'?-2:2),prev.my+1);
+      if(kind==='key') keykeepers[room.i]={x:prev.mx-2,y:prev.my+1,key,watch:at};
+      else objects.push({...entry.requirement,id:'switch'+after,type:'switch',name:'Gate switch',door:id,stage:prev.stage});
+    }
+  }
+  for(let i=1;i<=3;i++) {
+    const room=rooms[Math.floor(last*i/4)];
+    gems.push({...center(room.mx+2,room.my),id:'gem'+i,room:room.i});
+  }
+  if(level===4) for(const [kind,sign] of [['heal',-1],['haste',1]]) {
+    anchors.push({...center(exit.x+sign*3,exit.y+sign*2),kind});
+  }
+  for(const room of rooms) if(!checkpoints.has(room.i)&&!bosses.includes(room.i)) roomMix[room.i]=1+Math.floor(rng()*4);
+
+  const parents=new Map(links.filter(link=>link.to>=mainCount).map(link=>[link.to,link]));
+  const stamped=branches.map(branch=>{
+    const a=rooms[branch.room],b=rooms[branch.destination];
+    const length=branch.edgeIds.reduce((n,id)=>n+links[id].length,0);
+    let root=branch.room,depth=length;
+    while(root>=mainCount) {
+      const parent=parents.get(root);depth+=parent.length;root=parent.from;
+    }
+    return {...branch,from:{x:a.x,y:a.y},to:{x:b.x,y:b.y},length,depth,mainJunction:root};
+  });
+  const compatible=stamped.filter((branch,i)=>stamped.findIndex(other=>other.room===branch.room)===i);
+  for(const branch of compatible) {
+    const endRoom=rooms[branch.destination];
+    branchTiles[branch.room]={x:endRoom.mx,y:endRoom.my,side:branch.to.x>=branch.from.x?1:-1};
+  }
+  const exits=new Map();
+  for(const link of links) {
+    const group=exits.get(link.from)||[];
+    group.push(link);exits.set(link.from,group);
+  }
+  const forks=[...exits].filter(([,items])=>items.length>1).map(([room,items])=>
+    ({room,paths:items.length,parallel:items.some(item=>item.parallel),turn:corners.includes(room)}));
+  const turnJoins=corners.filter(room=>links.some(edge=>edge.kind==='loop'&&(edge.to===room||edge.from===room)));
+  const budget={rooms:roomTarget,corridors:roomTarget-1+loopTarget,loops:loopTarget,turns,
+    network:32*(roomTarget-1+loopTarget)+32*links.filter(link=>link.parallel).length};
+  const lab={style:style.signature,motif:style.floors[level],returnName:style.returns,rank,budget,mainCount,bosses,
+    branches:stamped,links,locks:lockSpecs,start:origin,exit,heading,profile,corners,turnJoins,forks};
+  return {dungeon,level,progress:dungeon*5+level,theme,name,stages:stages.split('|'),width,height,tiles,floor,seed:effective,
+    rooms,objects,doors,gates,gems,anchors,branches:compatible,objectives:['key','gate','gem'],lab,
+    layout:{branchTiles,guardianRooms:bosses,keykeepers,roomMix,salt:effective%100003+dungeon*113+level*53}};
+}
 
 const $=id=>document.getElementById(id);
 const stageNames=['Layout','Furnishings','Monsters','Discoveries'];
@@ -357,15 +499,15 @@ const stageSummaries=[
 const palettes={
   route:'#667a80',start:'#99e2b7',end:'#f5cc80',checkpoint:'#87d6e0',door:'#dbaa78',gate:'#dba9f2',switch:'#f0a6e0',
   gem:'#76dbff',guardian:'#ff947e',key:'#ffe2a0',shop:'#c8b0ef',chest:'#f2c581',torch:'#d3a76f',prop:'#86a3a8',
-  mainRoute:'#b5c6e8',longRoute:'#f6cb83',loopRoute:'#c0a6e6',bossRoute:'#89dfd4',shortRoute:'#91a5a6',
+  fork:'#f7e6b3',mainRoute:'#b5c6e8',longRoute:'#f6cb83',loopRoute:'#c0a6e6',bossRoute:'#89dfd4',shortRoute:'#91a5a6',
   enemy:'#e68176',elite:'#ffaf9b',chart:'#e4cfaf',secret:'#8fd3a7',trap:'#e296cc',trial:'#c6acff'
 };
 const snapshots=[];
 const canvas=$('map'),ctx=canvas.getContext('2d');
-const camera={scale:1,x:0,y:0,width:0,height:0,rotated:matchMedia("(min-width: 691px)").matches,fit:true};
+const camera={scale:1,x:0,y:0,width:0,height:0,rotated:false,fit:true};
 let active=0,marked=null,markers=[],pointer=null;
 let staticMap=null,comparisonKey='',comparisonMaps=[];
-const overlays={main:true,long:true,loop:true,checkpoint:true};
+const overlays={main:true,long:true,loop:true,checkpoint:true,fork:true};
 const bossTemplates=new Map();
 
 function layoutFor(base,variant) {
@@ -381,15 +523,16 @@ function finishLabStage(map,index) {
   } else if(index===2) {
     for(const enemy of map.enemies) if(!inside(enemy)) enemy.disabled=true;
     if(map.level===4) {
-      const bossRoom=map.lab.mainCount-1,id=map.rooms[bossRoom].guardian;
       if(!bossTemplates.has(map.dungeon)) {
         const layout=DungeonGenerator.layout({dungeon:map.dungeon,level:4,seed:0});
-        const template=DungeonGenerator.population(DungeonGenerator.furnishings(layout),1).enemies.find(enemy=>enemy.rank===5);
-        bossTemplates.set(map.dungeon,template);
+        const enemies=DungeonGenerator.population(DungeonGenerator.furnishings(layout),1).enemies;
+        bossTemplates.set(map.dungeon,enemies.filter(enemy=>enemy.rank>=4).sort((a,b)=>a.rank-b.rank));
       }
-      const boss=map.enemies[id],{x,y}=boss;
-      Object.assign(boss,bossTemplates.get(map.dungeon),{id,x,y,room:bossRoom});
-      for(const anchor of map.anchors) anchor.guardian=id;
+      for(const [index,room] of map.lab.bosses.entries()) {
+        const id=map.rooms[room].guardian,guardian=map.enemies[id],{x,y}=guardian;
+        Object.assign(guardian,bossTemplates.get(map.dungeon)[index],{id,x,y,room});
+        if(guardian.rank===5) for(const anchor of map.anchors) anchor.guardian=id;
+      }
     }
   } else if(index===3) map.lab.report=validateLabLayout(map);
 }
@@ -409,14 +552,21 @@ function rebuildLayout(variant=0,base=null) {
   const requested=$('seed').valueAsNumber;
   const seed=Number.isFinite(requested)?clamp(Math.trunc(requested),0,4294967295):0;
   base ||= variant?snapshots[0].base:{dungeon:+$('dungeon').value,level:+$('level').value,seed,
-    mode:$('layoutMode').value,loops:$('loops').value,pin:+$('runner').value};
+    mode:$('layoutMode').value,loops:$('loops').value,pin:+$('runner').value,
+    heading:+$('heading').value,turns:+$('turns').value,profile:$('routeProfile').value};
   $('dungeon').value=base.dungeon;
   refreshFloorOptions();
   $('level').value=base.level;
   $('seed').value=base.seed;
   $('layoutMode').value=base.mode;$('loops').value=base.loops;$('runner').value=base.pin;
+  $('heading').value=base.heading;$('turns').value=base.turns;$('routeProfile').value=base.profile;
   updateLayoutSettings();
-  const map=layoutFor(base,variant);
+  let map;
+  try {map=layoutFor(base,variant);}
+  catch(error) {
+    $('floorMeta').textContent=error.message;
+    $('notice').textContent=error.message;return;
+  }
   snapshots.splice(0,snapshots.length,{map,variant,base});
   showStage(0,true);
   renderComparison();
@@ -459,7 +609,8 @@ function renderDiagnostics(map) {
   $('overlays').hidden=$('layoutReview').hidden=!map.lab;
   if(!map.lab) return;
   const {style,motif,report}=map.lab,passed=report.checks.filter(check=>check.ok).length;
-  $('layoutSignature').textContent=motif+' · '+style;
+  const {heading,profile}=map.lab;
+  $('layoutSignature').textContent=motif+' · '+style+' · '+LAB_HEADINGS[heading]+' · '+LAB_PROFILES[profile].label;
   $('diagnosticStatus').textContent=passed===report.checks.length?'All checks passed':(report.checks.length-passed)+' checks failed';
   $('diagnosticStatus').dataset.error=passed!==report.checks.length;
   $('diagList').replaceChildren(...report.checks.map(({label,ok,detail})=>{
@@ -485,7 +636,7 @@ function renderComparison() {
   for(const floor of maps) {
     const card=document.createElement('button'),label=document.createElement('b'),role=document.createElement('em');
     const mini=document.createElement('canvas'),rooms=document.createElement('small'),corridors=document.createElement('small');
-    const length=document.createElement('small');
+    const length=document.createElement('small'),network=document.createElement('small');
     card.type='button';card.className='floor-card';
     card.setAttribute('aria-current',floor.level===base.level);
     label.textContent=(floor.level+1)+' · '+floor.name;
@@ -493,7 +644,8 @@ function renderComparison() {
     const {lab}=floor;
     rooms.textContent='Rooms '+(lab?floor.rooms.length+' / '+lab.budget.rooms:floor.rooms.length+floor.branches.length);
     corridors.textContent='Corridors '+(lab?lab.links.length+' / '+lab.budget.corridors:floor.rooms.length-1+floor.branches.length);
-    length.title='Walkable entrance-to-exit distance with mandatory gates open. Optional detours are excluded.';
+    length.title='Walkable entrance-to-exit distance with mandatory gates open.';
+    if(lab) network.textContent='All corridors '+lab.report.networkLength+' tiles · '+lab.report.sidePercent+'% on side routes';
     length.textContent='Required route '+(lab?lab.report.routeLength:
       shortestTiles(floor,{x:floor.rooms[0].mx,y:floor.rooms[0].my},[],{
         x:floor.rooms.at(-1).mx,y:floor.rooms.at(-1).my+floor.rooms.at(-1).ry-2}).length)+' tiles';
@@ -502,6 +654,7 @@ function renderComparison() {
     const scale=Math.min(140/floor.width,224/floor.height),w=floor.width*scale,h=floor.height*scale;
     miniature.imageSmoothingEnabled=false;miniature.drawImage(bitmap,(148-w)/2,4,w,h);
     card.append(label,role,mini,rooms,corridors,length);
+    if(lab) card.append(network);
     card.onclick=()=>{
       if(floor.level===base.level) return;
       rebuildLayout(0,{...base,level:floor.level});
@@ -510,9 +663,9 @@ function renderComparison() {
     grid.append(card);
   }
   if(map.lab) {
-    const sorted=maps.slice().sort((a,b)=>b.lab.report.routeLength-a.lab.report.routeLength);
+    const sorted=maps.slice().sort((a,b)=>b.lab.report.networkLength-a.lab.report.networkLength);
     const correct=sorted[0].level===4&&sorted[1].lab.rank===3&&sorted.every(item=>item.lab.report.checks.every(check=>check.ok));
-    status.textContent=correct?'Final and second-longest floors verified by walkable distance.':
+    status.textContent=correct?'Final and second-longest floors verified by total corridor length.':
       'One or more floors missed a target. Open a floor to see its diagnostics.';
   } else status.textContent='Choose Dungeon style to compare against room, corridor, and pacing targets.';
   host.replaceChildren(grid,status);
@@ -533,6 +686,7 @@ function drawLabRoutes(lab) {
   if(overlays.main) drawRoute(lab.report.path,palettes.mainRoute,[],2);
   for(const link of lab.links) {
     if(link.kind==='long'&&overlays.long) drawRoute(link.path,palettes.longRoute,[5,4],2);
+    if(link.kind==='short'&&overlays.long) drawRoute(link.path,palettes.shortRoute,[3,4],1.4);
     if(link.kind==='loop'&&overlays.loop) drawRoute(link.path,palettes.loopRoute,[3,3],2);
   }
   if(overlays.checkpoint) for(const approach of lab.report.approaches) drawRoute(approach.path,palettes.bossRoute,[4,3],2,3);
@@ -563,18 +717,27 @@ function mapMarkers(map) {
     const label='Room '+(room.i+1),size=(2*room.rx+1)+' × '+(2*room.ry+1)+' tiles';
     add(room,'route',label,(room.landmarkName?room.landmarkName+' · ':'')+map.stages[room.stage-1]+' · '+size,'room',2);
   }
-  for(const branch of map.branches) {
+  for(const branch of map.lab?.branches||map.branches) {
     if(!map.lab) {
       add(branch.to,'route','Branch off room '+(branch.room+1),'Branch grade '+branch.grade,'diamond',3);
       continue;
     }
     const group=branch.kind==='long'?'longRoute':branch.kind==='loop'?'loopRoute':'shortRoute';
-    const type=branch.kind==='long'?'Long dead end':branch.kind==='loop'?map.lab.returnName:'Short dead end';
+    const deadEnd=!map.lab.links.some(link=>link.from===branch.destination);
+    const type=branch.kind==='loop'?map.lab.returnName:branch.kind==='long'?(deadEnd?'Long dead end':'Long side route'):
+      deadEnd?'Short dead end':'Side route';
     const detail='Room '+(branch.room+1)+' → '+(branch.destination+1)+
-      (branch.rejoin===null?'':' → '+(branch.rejoin+1)+' (rejoins main route)')+' · '+branch.length+' walkable tiles';
+      (branch.rejoin===null?'':' → '+(branch.rejoin+1)+' (rejoins main route)')+' · '+branch.length+' corridor tiles'+
+      (branch.room===branch.mainJunction?'':' · '+branch.depth+' tiles from main junction '+(branch.mainJunction+1));
     add(branch.to,group,type,detail,'diamond',5);
-    items.at(-1).paths=map.lab.links.filter(link=>link.kind===branch.kind&&
-      (link.from===branch.room||link.to===branch.destination||link.from===branch.destination));
+    items.at(-1).paths=branch.edgeIds.map(id=>map.lab.links[id]);
+  }
+  if(map.lab) for(const roomId of new Set([...map.lab.corners,...map.lab.forks.map(fork=>fork.room)])) {
+    const room=map.rooms[roomId],fork=map.lab.forks.find(entry=>entry.room===roomId);
+    const turn=map.lab.corners.includes(roomId),joins=map.lab.turnJoins.includes(roomId);
+    const label=fork?(turn?'Turn and fork':'Fork'):'Major turn';
+    add(room,'fork',label,'Room '+(roomId+1)+(fork?' · '+fork.paths+' onward paths':'')+
+      (fork?.parallel?' · Two paths share a heading':'')+(joins?' · Side route meets main path':''),'ring',5);
   }
   if(map.lab) for(const approach of map.lab.report.approaches) {
     const room=map.rooms[approach.room];
@@ -582,7 +745,10 @@ function mapMarkers(map) {
       'Checkpoint in room '+(approach.checkpoint+1)+' · '+approach.sections+' sections · '+approach.length+' walkable tiles','diamond');
   }
   for(const gem of map.gems) add(gem,'gem','Exit gem','Required for the level exit','diamond');
-  for(const gate of map.gates) add({x:gate.x+gate.w/2,y:gate.y+gate.h/2},'gate','Guardian gate','Opens when the earlier guardian is defeated','gate');
+  for(const gate of map.gates) {
+    add({x:gate.x+gate.w/2,y:gate.y+gate.h/2},'gate','Guardian gate','Opens when the earlier guardian is defeated','gate');
+    items.at(-1).stroke=gate.stroke;
+  }
   for(const [room,keeper] of Object.entries(map.layout.keykeepers)) {
     if(!map.enemies) add(center(keeper.x,keeper.y),'key','Keykeeper position','Required for the door to room '+(+room+1),'diamond',3);
   }
@@ -595,7 +761,9 @@ function mapMarkers(map) {
       case 'checkpoint': add(obj,obj.id==='camp0'?'start':'checkpoint',obj.id==='camp0'?'Start · Waystone':obj.name,obj.id==='camp0'?'Party entrance':'Checkpoint in room '+(obj.i+1),'square',5);break;
       case 'exit': add(obj,'end','Exit',obj.name,'square',5);break;
       case 'back': add(obj,'start',obj.name,'Return passage','diamond',3);break;
-      case 'door': add(obj,obj.name==='Rune gate'?'gate':'door',obj.name,obj.name==='Rune gate'?'Find the matching switch':obj.key,'gate');break;
+      case 'door':
+        add(obj,obj.name==='Rune gate'?'gate':'door',obj.name,obj.name==='Rune gate'?'Find the matching switch':obj.key,'gate');
+        items.at(-1).stroke=obj.stroke;break;
       case 'switch': add(obj,'switch',obj.name,'Opens '+obj.door,'diamond');break;
       case 'shop': add(obj,'shop',obj.name,'Shop','square');break;
       case 'chest': add(obj,'chest',obj.name,'Treasure grade '+obj.grade,'square');break;
@@ -622,7 +790,7 @@ function renderLegend(map) {
     ['start','Entrance'],['end','Exit'],['checkpoint','Checkpoint'],['route','Rooms & branches'],['door','Iron door'],['gate','Gate'],
     ['switch','Switch'],['gem','Gem'],['guardian',map.enemies?'Guardian':'Guardian site'],['key',map.enemies?'Keykeeper':'Keykeeper site'],
     ['chest','Chest'],['shop','Shop'],['torch','Light'],['prop','Prop'],['enemy','Monster'],['elite','Elite'],['chart','Wall map'],
-    ['secret','Hidden room'],['trap','Trap room'],['trial','Side encounter'],['shortRoute','Short dead end']
+    ['secret','Hidden room'],['trap','Trap room'],['trial','Side encounter'],['shortRoute','Short dead end'],['fork','Turn or fork']
   ];
   $('legend').replaceChildren(...groups.filter(([id])=>markers.some(mark=>mark.group===id)).map(([id,label])=>{
     const span=document.createElement('span'),swatch=document.createElement('i');
@@ -665,8 +833,9 @@ function paint() {
       ctx.fillRect(Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(1,Math.abs(a[0]-b[0])),Math.max(1,Math.abs(a[1]-b[1])));
     }
   }
-  for(const item of markers) drawMarker(item);
+  for(const item of markers) if(markerVisible(item)) drawMarker(item);
 }
+function markerVisible(item) {return item.group!=='fork'||overlays.fork;}
 function drawMarker(item) {
   const [x,y]=point(item.x,item.y),size=item.size;
   if(x<-20||x>camera.width+20||y<-20||y>camera.height+20) return;
@@ -677,6 +846,10 @@ function drawMarker(item) {
     if(item.shape==='room'&&camera.scale>2.1) {
       ctx.font='10px ui-monospace,monospace';ctx.fillStyle='#f0e4d0';ctx.fillText(item.label.slice(5),x+5,y-4);
     }
+  } else if(item.shape==='ring') {
+    ctx.beginPath();ctx.arc(x,y,size,0,2*Math.PI);ctx.stroke();
+  } else if(item.shape==='gate'&&item.stroke) {
+    drawRoute(item.stroke,palettes[item.group],[],3);
   } else if(item.shape==='gate') {
     const length=widthForGate(item),w=camera.rotated?3:length,h=camera.rotated?length:3;
     ctx.fillRect(x-w/2,y-h/2,w,h);
@@ -714,7 +887,7 @@ function inspect(item) {
   $('featureDetail').textContent=item?item.detail+' · Tile '+Math.floor(item.x)+', '+Math.floor(item.y):'Tap a room or marker to see its details.';
 }
 function zoom(factor,x=camera.width/2,y=camera.height/2) {
-  const next=clamp(camera.scale*factor,.25,26),change=next/camera.scale;
+  const next=clamp(camera.scale*factor,.06,26),change=next/camera.scale;
   camera.x=x-(x-camera.x)*change;camera.y=y-(y-camera.y)*change;camera.scale=next;camera.fit=false;
   paint();
 }
@@ -745,7 +918,7 @@ canvas.addEventListener('pointerup',event=>{
     let match=null,distance=14;
     for(const item of markers) {
       const [px,py]=point(item.x,item.y),d=Math.hypot(px-x,py-y);
-      if(d<=distance) {match=item;distance=d;}
+      if(markerVisible(item)&&d<=distance) {match=item;distance=d;}
     }
     inspect(match||findBranchAt(x,y));paint();
   }
@@ -787,6 +960,7 @@ function updateLayoutSettings() {
 $('layoutMode').onchange=()=>rebuildLayout();
 $('loops').onchange=()=>rebuildLayout();
 $('runner').onchange=()=>rebuildLayout();
+for(const id of ['routeProfile','heading','turns']) $(id).onchange=()=>rebuildLayout();
 $('overlays').onchange=event=>{
   const route=event.target.dataset.route;
   if(route) {overlays[route]=event.target.checked;paint();}
@@ -813,6 +987,8 @@ for(const [index,name] of stageNames.entries()) {
 }
 $('density').value=DEFAULT_MONSTER_DENSITY;
 $('densityValue').textContent=DEFAULT_MONSTER_DENSITY+'×';
+$('heading').append(new Option('Random compass direction',-1),...LAB_HEADINGS.map((heading,i)=>new Option(heading,i)));
+$('turns').append(new Option('Varied by seed',-1),...Array.from({length:11},(_,i)=>new Option(i,i)));
 options($('dungeon'),DUNGEONS.map(theme=>theme.name));
 refreshFloorOptions();
 rebuildLayout();

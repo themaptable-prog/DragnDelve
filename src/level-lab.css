@@ -132,3 +132,6 @@ canvas.dragging {cursor:grabbing}
   .comparison {grid-row:4}
   .review-head {align-items:flex-start}
 }
+
+.full-setting {grid-column:1/-1}
+.fork-route {--route-color:#f7e6b3;color:var(--route-color)}
