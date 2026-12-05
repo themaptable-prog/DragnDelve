@@ -78,6 +78,7 @@ class DungeonView {
     this.visual=new Map();
     this.sceneKey='';
     this.lit=new Map();
+    this.indicators=new Map();
   }
 
   resize() {
@@ -119,6 +120,7 @@ class DungeonView {
       else {prev.x+=(entity.x-prev.x)*smoothing;prev.y+=(entity.y-prev.y)*smoothing;}
     }
     const focus=this.position(hero);
+    if(newScene) this.indicators.clear();
     if (newScene || distance(this.camera,focus)>360) {this.camera.x=focus.x;this.camera.y=focus.y;}
     else {const move=1-Math.exp(-dt*14);this.camera.x+=(focus.x-this.camera.x)*move;this.camera.y+=(focus.y-this.camera.y)*move;}
     const c=this.ctx;
@@ -245,9 +247,13 @@ class DungeonView {
     for (const member of state.heroes) if (visible(member,255)) {
       if (member.status==='up') {
         const spot=this.position(member);
-        sources.push({...spot,radius:(member.kind===2?225:208)*tuned(this.tuning,'env.heroLight'),
+        sources.push({...spot,radius:((member.kind===2?225:208)+(member.kit.light||0))*tuned(this.tuning,'env.heroLight')*(this.lightSettings?.hero||1),
           color:HEROES[member.kind].light,strength:member.kind===local?0.97:0.74});
         this.aura(c,member,time);
+        if(member.channel?.slot===1&&(member.kind===2||member.kind===3)) {
+          const skill=skillStats(member,1,this.tuning),boost=this.lightSettings?.attack||1;
+          sources.push({...spot,radius:Math.min(330,skill.range)*Math.sqrt(boost),color:HEROES[member.kind].light,strength:.56*boost});
+        }
         if(member.ultimateStart!==undefined) {
           const source={...spot,color:ULTIMATE_DATA[member.kind].color,radius:90,hero:member.kind,stage:1,phase:'charge',start:time-.36,until:time+.45};
           this.ultimateEffect(c,source,time);
@@ -257,15 +263,21 @@ class DungeonView {
     }
     for (const p of state.projectiles) if (visible(p,95)) {
       this.projectile(c,p);
-      if (p.type!=='arrow'||p.tier>=1) sources.push({...p,radius:p.type==='fireball'?119:68,color:p.color,strength:0.54});
+      const magical=p.type==='fireball';
+      const boost=this.lightSettings?.attack||1;
+      sources.push({...p,radius:(magical?160:52+(p.tier||0)*13)*Math.sqrt(boost),color:p.color,
+        strength:(magical?.78:p.enemy?.18:.34)*boost});
     }
     for (const e of state.effects) if (e.kind!=='number' && visible(e,e.kind==='ultimate'?e.radius:245)) {
       this.effect(c,e,time);
-      if (e.kind!=='target'&&e.kind!=='ripple') {
-        const strength=clamp((e.until-time)/(e.until-e.start),0,1)*0.83;
-        sources.push({x:e.x2?(e.x+e.x2)*0.5:e.x,y:e.y2?(e.y+e.y2)*0.5:e.y,
-          radius:clamp((e.radius||e.width*4||75)+50,72,239),color:e.color,strength});
-      }
+      if(e.kind==='target') continue;
+      const boost=this.lightSettings?.attack||1;
+      const magical=['beam','bubble','disrupt','fire','burst','ultimate','rune'].includes(e.kind);
+      const decay=clamp((e.until-time)/(e.until-e.start),0,1);
+      const radius=clamp((e.radius||e.width*4||75)*(magical?.63:.44)+36,52,magical?265:150)*Math.sqrt(boost);
+      const strength=decay*(magical?.83:.42)*boost;
+      const points=e.x2?[.18,.5,.82]:[0];
+      for(const f of points) sources.push({x:e.x+(e.x2?(e.x2-e.x)*f:0),y:e.y+(e.y2?(e.y2-e.y)*f:0),radius,color:e.color,strength});
     }
     for(const {hero:isHero,entry} of entities) {
       if(isHero) this.heroLabel(c,entry,local===entry.kind,time);
@@ -305,6 +317,51 @@ class DungeonView {
       c.moveTo(x,y-12);c.lineTo(x+12,y);c.lineTo(x,y+12);c.lineTo(x-12,y);c.closePath();c.stroke();c.restore();
     }
     if (preview && hero.status==='up') this.preview(c,hero,preview,(x,y)=>!!clear(x,y));
+    this.partyIndicators(c,state.heroes,local,time);
+  }
+
+  partyIndicators(c,heroes,local,time) {
+    const w=this.w,h=this.h, scale=this.camera.scale, inset=19;
+    const cx=w/2,cy=h*.46, placed=[];
+    for(const hero of heroes) if(hero.kind!==local) {
+      const pos=this.position(hero), dx=(pos.x-this.camera.x)*scale,dy=(pos.y-this.camera.y)*scale;
+      const x=cx+dx,y=cy+dy;
+      const overshoot=Math.max(-x,x-w,-y,y-h);
+      const old=this.indicators.get(hero.kind);
+      if(overshoot<-8) {
+        if(old) {old.onscreen=true;if(overshoot<-70&&time-old.start>3) old.rearm=true;}
+        continue;
+      }
+      if(overshoot<4) continue;
+      const range=Math.hypot(dx,dy)/scale;
+      const prior=old||{start:-10,notified:0,onscreen:true,rearm:true};
+      if(!old||prior.onscreen&&(prior.rearm||range>prior.notified+175)) {
+        prior.start=time;prior.notified=range;prior.rearm=false;
+      } else if(range>prior.notified+310&&time-prior.start>2) {
+        prior.start=time;prior.notified=range;
+      }
+      prior.onscreen=false;
+      this.indicators.set(hero.kind,prior);
+      const factor=Math.min(dx>0?(w-inset-cx)/dx:dx<0?(inset-cx)/dx:Infinity,
+        dy>0?(h-inset-cy)/dy:dy<0?(inset-cy)/dy:Infinity);
+      let px=cx+dx*factor,py=cy+dy*factor;
+      const horizontal=px<inset+1||px>w-inset-1;
+      for(const point of placed) if(Math.hypot(px-point.x,py-point.y)<28) {
+        if(horizontal) py=clamp(py+(py<h/2?28:-28),inset,h-inset);
+        else px=clamp(px+(px<w/2?28:-28),inset,w-inset);
+      }
+      placed.push({x:px,y:py});
+      const angle=Math.atan2(dy,dx), age=time-prior.start;
+      const pulse=age>=0&&age<.96&&!matchMedia('(prefers-reduced-motion: reduce)').matches?
+        Math.max(0,Math.sin(age/.48*Math.PI*2))*8:0;
+      const size=clamp(10-range/410,5.5,9.5);
+      c.save();c.setTransform(this.pixel,0,0,this.pixel,0,0);
+      c.translate(px+Math.cos(angle)*pulse,py+Math.sin(angle)*pulse);c.rotate(angle);
+      c.beginPath();c.moveTo(-size*.45,-size);c.lineTo(size*.45,0);c.lineTo(-size*.45,size);
+      c.lineJoin='round';c.lineCap='round';c.strokeStyle='#080c10';c.lineWidth=6;c.stroke();
+      c.strokeStyle=HEROES[hero.kind].color;c.lineWidth=3;c.stroke();c.restore();
+    }
+
   }
 
   transform(c) {

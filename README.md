@@ -1,4 +1,4 @@
-# Drag’nDelve v0.1.7
+# Drag’nDelve v0.1.8
 
 A four-hero, torchlit dungeon crawl. Play with three CPU companions or bring up to three friends. The campaign runs through five dungeons and 25 seeded levels, with three named stages per level. Defeat Veyr, the Gold-Eater, and claim the hoard to finish the expedition.
 
@@ -25,7 +25,7 @@ Double-tap a CPU character and hold the second tap to drag them. Release inside 
 
 Plant both thumbs briefly, then swipe up to rally followers or down to have them hold their ground. Followers can hold while you go elsewhere or switch to a different hero. Tap both to see party status. Double-tap both to cycle the mini-map and full map. The map shows branches off explored rooms and carries the dungeon, level, and stage names. Optional skill shortcuts and corner hints are in Settings.
 
-On a keyboard, move with **WASD** or the **arrow keys**, aim with the pointer, and use **1–3** for skills. Hold the key to sustain a channel. A mouse click aims the frequent attack. **E** interacts, **Q** cycles available CPU heroes, **R** rallies, **M** cycles map views, **P** sends a rally ping in co-op, **F** requests full screen, and **Esc** opens or closes the menu.
+On a keyboard, move with **WASD** or the **arrow keys** and aim with the pointer. The number keys follow each hero’s loadout order, followed by unslotted powers. Number hints appear on the HUD with a mouse. Left, right, and middle click initially cast the hero’s first, second, and third character powers. In **Settings → Keyboard and mouse**, reassign any number, mouse button, or available letter key per hero. Hold a bound key or mouse button to channel or charge, and release to stop the channel or cast the charged ultimate. **E** interacts, **Q** cycles available CPU heroes, **R** rallies, **M** cycles map views, **P** sends a rally ping in co-op, **F** requests full screen, and **Esc** opens or closes the menu.
 
 ## Combat controls
 
@@ -53,9 +53,11 @@ At 2,400 lifetime party XP, every hero unlocks a different ultimate. Use **tap, 
 | 1.8 s | Strong charge | 1.28× base |
 | 4.8 s | Full charge | 1.65× base |
 
-A local aura pulses while you hold, with a total effect up to half the first release. The full charge stays ready while you hold. The release uses the distance to the furthest viewport corner, with gameplay range limits and dungeon walls respected. At the Runeforge, save up XP, coins, and runes to buy whole tiers, up to tier 5. **5** readies the ultimate with a keyboard.
+A local aura pulses while you hold, with a total effect up to half the first release. The full charge stays ready while you hold. The release uses the distance to the furthest viewport corner, with gameplay range limits and dungeon walls respected. At the Runeforge, save up XP, coins, and runes to buy whole tiers, up to tier 5. Hold the ultimate’s assigned number, key, or mouse button to charge it on desktop.
 
-## Progress
+## Saves and progress
+
+Give each new expedition a name. **Continue** opens the save list with the expedition’s name, level, difficulty, and build version. Choose any slot to resume it. Co-op hosts can use the same list after everyone readies up. Checkpoints update their own expedition slot. Older solo and co-op checkpoints can appear alongside new slots. Missing or invalid fields in readable records use game defaults.
 
 Visit a **Waystone** to save the party’s XP, loot, upgrades, and changes in the dungeon. Defeated monsters stay gone as you backtrack. If you reload or wipe, the game restores the last saved Waystone and places the party there. On Easy a downed hero recovers in ten seconds. On Medium, another hero can revive them by standing on them for ten seconds without attacking. On Hard, a fallen hero returns at the next Waystone.
 
@@ -87,9 +89,9 @@ Drops of the same material pool together. Chests usually contain several gear it
 
 ## Dungeon discoveries and hazards
 
-A wall map can reveal the full floor in both map views. Solid lines mark explored routes and dashed lines indicate routes revealed by the wall map. Tap a room or branch on the full map to set a personal waypoint. It stays visible on both maps and gives you a bearing and distance in the HUD. Co-op players can select a rally, danger, loot, or help ping and tap the map to share it. Secret chambers remain concealed on the map until you stand beside the seam and tap the wall. Watch for floor seams at trapped rooms. These rooms pull the first hero inside behind barriers. Clear the trapped enemies to drop the barriers. If the captive falls on Medium or Hard, the barriers open briefly for recovery.
+The mini-map follows the controlled hero. Both maps reveal short stretches of corridor and branches as any hero ventures into them. The selected hero’s trail uses their colour and the rest of the party’s explored trail is pale. The full map can show any hero’s trail. Dashed lines mark routes shown by wall maps, and Runeforges and Waystones use their actual dungeon positions. Tap a route on the full map to set a personal waypoint. It stays visible on both maps and gives you a bearing and distance in the HUD. Co-op players can select a rally, danger, loot, or help ping and tap the map to share it. Secret chambers remain concealed on the map until you stand beside the seam and tap the wall. Watch for floor seams at trapped rooms. These rooms pull the first hero inside behind barriers. Clear the trapped enemies to drop the barriers. If the captive falls on Medium or Hard, the barriers open briefly for recovery.
 
-Unlit dungeon geometry is black. Glowing eyes, runes, and other light sources can still be visible. Elite enemies can inflict life drain, slow movement and attacks, prolong cooldowns, or reduce damage. Their attack warnings take the colour of the curse. Curse-resistant equipment reduces its duration. The Sun symbol’s **Cleansing Light** removes active curses from nearby allies. Healing orbs bob in place and expire. They only heal injured heroes in pickup range. Stronger enemies can drop larger orbs that heal more and last longer.
+Each companion has a colour-matched edge chevron while off-screen. It nudges twice when the companion first drops out of view. Farther companions have smaller chevrons. Hero light reach and attack light intensity can be raised in Settings. Socketed runes extend the wearer’s torchlight, and spells cast more light than physical attacks. Unlit dungeon geometry is black. Glowing eyes, runes, and other light sources can still be visible. Elite enemies can inflict life drain, slow movement and attacks, prolong cooldowns, or reduce damage. Their attack warnings take the colour of the curse. Curse-resistant equipment reduces its duration. The Sun symbol’s **Cleansing Light** removes active curses from nearby allies. Healing orbs bob in place and expire. They only heal injured heroes in pickup range. Stronger enemies can drop larger orbs that heal more and last longer.
 
 Optional branch encounters include escorting a lantern, deactivating ward pillars, racing a resealing cache, and hunting a marked elite. They reward equipment and supplies.
 
@@ -97,11 +99,11 @@ New floors are seeded per campaign. Depending on the floor, find an iron key, op
 
 ## Co-op with PlayLink
 
-1. Open the same game version on each device. Choose **Co-op**, set a preferred hero, and select **Open PlayLink**.
-2. On the host, choose **Create lobby** and **Direct QR**, then select **Invite by QR**. Put the devices on the same local network for this method.
-3. On the guest, choose **Join lobby** and scan the host’s invite. The guest shows a reply for the host to scan. The pairing panel also accepts saved QR photos or pasted codes.
-4. Repeat for the other guests. Everyone selects **Ready**, then the host selects **Start game**. The host resolves overlapping hero preferences and CPU companions fill open character slots.
-5. The host’s **Co-op → Host settings** can continue a saved co-op expedition or start a fresh one. Close the PlayLink panel to reach the game’s Co-op menu and reopen it without breaking the lobby.
+1. Open the same game version on each device. Choose **Co-op → Open lobby**. The host chooses **Host by QR**. A guest chooses **Join by QR**.
+2. The guest scans the invite, then the host scans the guest’s reply. Both can paste a pairing code or use a QR photo. Use the same local network for direct pairing.
+3. Everyone selects **Ready**. The host selects **Start game**, then chooses a new expedition or a named Waystone save.
+4. To bring friends into an ongoing solo game, open **Invite players into this expedition** from the expedition menu. Connect in the lobby and choose **Continue current expedition together** after pressing Start game.
+5. In a live co-op expedition, the host opens **Lobby and invites** from the game menu. Send a fresh invite. Once connected, the new player takes an available companion and joins the live expedition. The party can have up to four players.
 
 Solo menus pause the dungeon. In co-op the dungeon stays active under menus, with a red flash at the screen edge when your hero takes damage. The HUD and map point to fallen, stunned, or trapped allies. On Medium they also show revive progress.
 
@@ -128,4 +130,4 @@ Generate each stage in order. Rerolling a stage keeps its upstream snapshots and
 
 The shared generator loads in the order declared in **build.py**. **src/dungeon-data.js** holds the generation tables and tile helpers. **src/dungeon-generator.js** exposes the separate stage functions and the game’s complete build. Update the relevant stage file, run **python3 build.py --lab** to rebuild the standalone tester, then run **python3 build.py** to rebuild the game. The lab runs the same generator source without loading the game, PlayLink, sound, or combat.
 
-The v0.1.7 update ZIP is a patch for the v0.1.6 game source folder and includes the rebuilt standalone game. The prior Level Lab update can be applied independently. Extract it over that folder, preserving the **src/** paths. GitHub Pages needs the rebuilt **index.html** at the same path as your previous game so browser saves remain available. Upload **level-lab.html** separately if you want to host the tester on the same site.
+The v0.1.8 update ZIP is a patch for the v0.1.7 game source folder and includes the rebuilt standalone game. The prior Level Lab update can be applied independently. Extract it over that folder, preserving the **src/** paths. GitHub Pages needs the rebuilt **index.html** at the same path as your previous game so browser saves remain available. Upload **level-lab.html** separately if you want to host the tester on the same site.

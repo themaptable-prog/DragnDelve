@@ -12679,7 +12679,7 @@ dialog::backdrop{background:#060a13b8}
   <ul id="net-saved-list" aria-label="Saved lobbies"></ul>
   <div class="net-buttons"><button id="net-create-saved" class="primary">Create lobby</button><button id="net-join-saved">Join lobby</button></div>
   <details id="net-known"><summary>Known devices</summary><label id="net-presence-row" class="net-peer-toggle" hidden><input type="checkbox" id="net-presence"> Share online status with paired devices</label><p id="net-known-empty">Devices appear here after pairing with a saved lobby.</p><ul id="net-known-list"></ul></details>
-  <details><summary>Quick QR play</summary><div class="net-buttons"><button id="net-host-direct">Host multiplayer</button><button id="net-join-direct">Join multiplayer</button></div></details>
+  <details id="net-quick-play"><summary>Quick QR play</summary><div class="net-buttons"><button id="net-host-direct">Host multiplayer</button><button id="net-join-direct">Join multiplayer</button></div></details>
   <details id="net-relay-options"><summary>Lobby relay tab</summary><div class="net-buttons"><button id="net-relay-open">Open relay tab</button><button id="net-relay-host">Host a game via relay</button><button id="net-relay-join">Join a game via relay</button></div></details>
  </section>
  <section id="net-peer-panel" class="net-panel" hidden aria-label="PeerJS multiplayer">
@@ -12726,6 +12726,7 @@ dialog::backdrop{background:#060a13b8}
   <details id="net-member-details" hidden><summary id="net-member-count"></summary><ul id="net-member-list"></ul></details>
   <ul id="net-roster" aria-label="Players"></ul>
   <label class="player-input">Player name<input id="net-name" maxlength="22" autocomplete="nickname"></label>
+  <p id="net-session-guide" class="net-status" hidden></p>
   <div class="net-buttons"><button id="net-ready-button" class="primary">Ready</button><button id="net-start" class="primary" hidden>Start game</button></div>
  </section>
  <dialog id="modal" part="dialog" aria-labelledby="modal-title">
@@ -12811,7 +12812,7 @@ function create(options={}) {
     const room=networkRoom;
     return {lobbyId:room?.lobby?.id||null,lobbyName:room?lobbyNameFor(room):null,
       localId:room?.id||null,hostId:room?.authorityId||null,isHost:!!room?.host,controllerId:room?.controller||null,
-      directorId:room?.turn||null,phase:room?.phase||'idle',players:(room?.players||[]).map(({id,name,method,ready})=>({id,name,method,ready})),
+      directorId:room?.turn||null,phase:room?.phase||'idle',isOpen:!widget.hidden,players:(room?.players||[]).map(({id,name,method,ready})=>({id,name,method,ready})),
       settings:room?.settings==null?null:copyValue(room.settings,8000),gameId:room?.game?.id||null,
       recovering:room?.host?[...room.recovering]:[...new Set([...(room?.remoteRecovering||[]),...(room?.recovering.size&&room.authorityId?[room.authorityId]:[])])],handoffPending:!!(room?.handoff||room?.handoffArrivals),sessionOnly:!!room?.migrated,
       relayAttached:!!room?.relay?.connected,peerJSEnabled:peerMode};
@@ -13611,7 +13612,7 @@ function create(options={}) {
         state.id='peer-'+state.device;state.lobby=this.room.lobby.id;
         state.name=networkName(packet.name)||'Player';
         const member=this.room.lobby.members.find(p=>p.device===state.device&&lobbyToken(p.ticket));
-        if(!state.returning&&(this.room.phase!=='lobby'||this.room.players.length>=maxNetworkPlayers)) return this.deny(state,'busy');
+        if(!state.returning&&(!lobbyAcceptsNew(this.room)||this.room.players.length>=maxNetworkPlayers)) return this.deny(state,'busy');
         if(state.returning&&!member) return this.deny(state,'credentials');
         if(!state.returning&&this.room.players.some(p=>p.device===state.device)) return this.deny(state,'busy');
         state.context=peerHandshakeContext(state,true);
@@ -13664,7 +13665,7 @@ function create(options={}) {
     admit(state) {
       if(!state.alive) return;
       const occupied=this.room.players.some(player=>player.id===state.id);
-      if(!occupied&&(this.room.phase!=='lobby'||this.room.players.length>=maxNetworkPlayers)) return this.deny(state,'busy');
+      if(!occupied&&(!lobbyAcceptsNew(this.room)||this.room.players.length>=maxNetworkPlayers)) return this.deny(state,'busy');
       if(occupied&&!state.returning) return this.deny(state,'busy');
       this.raw(state,{kind:'admitted'});
       this.markReady(state,state.id);
@@ -13865,7 +13866,7 @@ function create(options={}) {
     toggle.textContent=peerEnabling?'PeerJS connecting…':offline?'PeerJS offline':peerMode?'PeerJS on':'PeerJS off';
     toggle.title=toggle.disabled?'Internet unavailable · QR and relay remain available':toggle.textContent;
     $('net-peer-session').hidden=!link&&!canInvite;
-    $('net-peer-new-code').hidden=!canInvite||room.phase!=='lobby';
+    $('net-peer-new-code').hidden=!canInvite||!lobbyAcceptsNew(room);
     netText('net-peer-new-code',link?.code?'New join code':'Invite via PeerJS');
     $('net-peer-close-code').hidden=!link?.code;
     $('net-peer-code').hidden=!link?.inviteReady;
@@ -14187,7 +14188,7 @@ function create(options={}) {
       if(!this.connected) return;
       try {
         if(room.host&&packet.kind==='relay-peer'&&lobbyToken(packet.id)&&!this.routes.has(packet.id)) {
-          if(room.phase!=='lobby') {this.send({kind:'relay-unavailable',to:packet.id});return;}
+          if(!lobbyAcceptsNew(room)||room.players.length>=maxNetworkPlayers) {this.send({kind:'relay-unavailable',to:packet.id});return;}
           const route={id:null};this.routes.set(packet.id,route);
           try {
             const offer=await room.link.offer(false);
@@ -14558,7 +14559,7 @@ function create(options={}) {
     closeModal();widget.hidden=false;renderNetworkLobby();
   }
   function closeMultiplayer() {
-    closeModal();stopNetworkScan();widget.hidden=true;
+    closeModal();stopNetworkScan();widget.hidden=true;emitState();
   }
   function notifyGameEnd(game,reason) {
     if(game) emit('game-end',{id:game.id,reason});
@@ -14690,13 +14691,16 @@ function create(options={}) {
     room.link.send(id,{kind:'reject',error});
     setTimeout(()=>room.link.remove(id),260);
   }
+  function lobbyAcceptsNew(room) {
+    return room.phase==='lobby'||options.allowLateJoin===true&&room.phase==='game'&&!!room.game;
+  }
   function admitPlayer(room,id,packet) {
     if(room.migrated) return;
     const occupied=room.players.find(player=>player.id===id);
     const resuming=packet.peerVerified===true&&occupied&&room.memberTickets.get(id)===packet.ticket;
     const error=packet.version!==multiplayerVersion?'Both devices need the same game version.':
       occupied&&!resuming?'This device is already connected.':
-      room.phase!=='lobby'&&!resuming?'A game is running. Join when the host returns to the lobby.':
+      !lobbyAcceptsNew(room)&&!resuming?'A game is running. Join when the host returns to the lobby.':
       room.players.length>=maxNetworkPlayers&&!occupied?'The lobby is full.':'';
     if(error) {rejectPlayer(room,id,error);return;}
     let membership=null;
@@ -14716,10 +14720,8 @@ function create(options={}) {
       $('net-pair').hidden=true;$('net-pair').dataset.reopen='false';stopNetworkScan();
     }
     sendNetworkLobby(room);
-    if(resuming) {
-      if(room.game) room.link.send(id,{kind:'game-start',game:room.game});
-      emit('recovery',{playerId:id,active:false});
-    }
+    if(room.game&&(resuming||options.allowLateJoin===true)) room.link.send(id,{kind:'game-start',game:room.game});
+    if(resuming) emit('recovery',{playerId:id,active:false});
     netStatus(resuming?'Player reconnected.':'Player joined.');
   }
   function canStartGame(room) {
@@ -14914,16 +14916,16 @@ function create(options={}) {
   }
   async function makeNetworkInvite(replace=false) {
     const room=networkRoom;
-    if(!room?.host||room.migrated||room.busy||room.phase!=='lobby') return;
+    if(!room?.host||room.migrated||room.busy||!lobbyAcceptsNew(room)||room.players.length>=maxNetworkPlayers) return;
     room.repair=true;
     try {
       room.busy=true;renderNetworkLobby();netStatus('Making an invite…');
       const code=await room.link.invite(replace);
-      if(networkRoom!==room||room.phase!=='lobby') return;
+      if(networkRoom!==room||!lobbyAcceptsNew(room)) return;
       netStatus('');
       if(!widget.hidden) {
         setLobbyMethod(room,'direct');
-        const entry=room.lobby?'Have the guest open the saved lobby or tap Join lobby.':'Have the guest choose Join multiplayer under Quick QR play.';
+        const entry=room.lobby?'Have the guest open the saved lobby or tap Join lobby.':'Have the guest choose Join by QR.';
         showNetworkPair('Invite a player',entry+' Scan the invite and reply on each other’s screens.',code,'answer','direct');
       }
     } catch(error) {if(networkRoom===room) netStatus(error.message);}
@@ -15020,6 +15022,7 @@ function create(options={}) {
     $('net-link-state').hidden=!room?.recovering.size;
     $('net-leave').hidden=!room&&!localRelay;
     $('net-back').hidden=localRelay;
+    if(options.simpleLobby) netText('net-back',room?.phase==='game'?'Return to expedition':'Back to game menu');
     $('net-relay-panel').hidden=!localRelay;
     if(localRelay) renderLocalRelay();
     netText('net-leave',localRelay?'Close relay':room&&!room.id?'Cancel connection':'Leave lobby');
@@ -15032,7 +15035,7 @@ function create(options={}) {
     const inLobby=room.phase==='lobby',settling=room.readyUntil>performance.now(),paused=!!(room.handoff||room.handoffArrivals);
     netText('net-lobby-title',room.lobby?.name||'Lobby');
     $('net-handoff-session').hidden=!room.migrated;
-    $('net-host-invites').hidden=!room.host||room.migrated||!inLobby;
+    $('net-host-invites').hidden=!room.host||room.migrated||!lobbyAcceptsNew(room);
     $('net-attach-relay').hidden=!relay||!!room.relay;
     $('net-detach-relay').hidden=!relay||!room.relay;
     $('net-invite').disabled=room.busy||room.players.length>=maxNetworkPlayers||paused;
@@ -15056,9 +15059,9 @@ function create(options={}) {
       name.textContent=player.name+(player===own?' (you)':'');
       info.textContent=roles.join(' · ');row.append(name,info);
       if(inLobby&&player!==own&&!paused) {
-        if(chooses) row.append(button('Pass settings',()=>localNetworkAction({kind:'pass-director',player:player.id})));
+        if(chooses&&!options.simpleLobby) row.append(button('Pass settings',()=>localNetworkAction({kind:'pass-director',player:player.id})));
         if(controls) {
-          row.append(button('Pass controls',()=>localNetworkAction({kind:'pass-controls',player:player.id})));
+          if(!options.simpleLobby) row.append(button('Pass controls',()=>localNetworkAction({kind:'pass-controls',player:player.id})));
           if(player.id!==room.authorityId) row.append(button('Remove',()=>localNetworkAction({kind:'remove-player',player:player.id}),'danger'));
         }
       }
@@ -15069,9 +15072,15 @@ function create(options={}) {
     $('net-ready-button').hidden=!inLobby||!own;
     $('net-ready-button').disabled=paused||settling;
     netText('net-ready-button',settling?'Settings changed…':own?.ready?'Cancel ready':'Ready');
-    $('net-start').hidden=!controls;
+    const guide=$('net-session-guide');
+    guide.hidden=!options.simpleLobby;
+    guide.textContent=inLobby?(room.players.length<minimumPlayers?'Invite another player to continue.':
+      room.players.every(p=>p.ready)?room.host?'Choose Start game, then select an expedition.':'Ready. The host will choose the expedition.':
+      'Each player presses Ready. The host can then choose an expedition.'):
+      room.host?'Your expedition is live. Invite another player to join an open seat.':'Your expedition is live. Return to the game to play.';
+    $('net-start').hidden=options.simpleLobby?!room.host:!controls;
     $('net-start').disabled=inLobby?!canStartGame(room):paused;
-    netText('net-start',inLobby?'Start game':'End game');
+    netText('net-start',inLobby?'Start game':options.simpleLobby?'End expedition':'End game');
   }
   function initializeMultiplayer() {
     const onControl=(id,event,handler)=>$(id).addEventListener(event,handler);
@@ -15139,6 +15148,15 @@ function create(options={}) {
     onControl('close-modal','click',()=>modalBack?modalBack():closeModal());
     onControl('modal','cancel',event=>{event.preventDefault();if(modalBack) modalBack();else closeModal();});
     onWindow('pagehide',event=>{stopNetworkScan();if(!event.persisted) destroy();});
+    if(options.simpleLobby) {
+      const entry=$('net-entry'),basic=$('net-quick-play'),quick=basic.querySelector('.net-buttons'),advanced=document.createElement('details');
+      netText('net-host-direct','Host by QR');netText('net-join-direct','Join by QR');$('net-host-direct').classList.add('primary');
+      const summary=document.createElement('summary');
+      summary.textContent='Saved lobbies and connection options';
+      advanced.append(summary,...[...entry.children].filter(node=>node!==basic));
+      const guide=paragraph('The host shows an invite. The guest scans it and shows a reply. The host scans the reply to connect.');
+      entry.replaceChildren(guide,quick,advanced);
+    }
     $('net-relay-options').hidden=!relay;
     if(relay&&location.hash===relayHash) startLocalRelay();
     else renderNetworkLobby();

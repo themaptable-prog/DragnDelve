@@ -169,3 +169,16 @@ function groupPowers(profile,hero,id) {
   const explicit=profile.slots.filter(slot=>slot.group===id&&current.includes(slot.power)).map(slot=>slot.power);
   return [...explicit,...current.filter(power=>!placed.has(power)&&itemAction(power)&&id==='cycle')];
 }
+
+const DESKTOP_MOVE=['w','a','s','d','arrowup','arrowleft','arrowdown','arrowright'];
+const DESKTOP_KEYS=[...Array.from('1234567890'),...Array.from('ztxyugjklvbcn'), ' ','mouse0','mouse1','mouse2'];
+const desktopLabel=key=>({mouse0:'Left click',mouse1:'Middle click',mouse2:'Right click',' ':'Space'})[key]||key.toUpperCase();
+function desktopBindings(profile,hero,custom={}) {
+  const ids=[...availableActions(hero),'ultimate'];
+  const ordered=profile.slots.map(slot=>slot.power).filter(id=>ids.includes(id));
+  const powers=[...new Set([...ordered,...ids])];
+  const defaults={mouse0:0,mouse2:1,mouse1:2,' ':0};
+  powers.forEach((power,i)=>{defaults[String((i+1)%10)]=power;});
+  return Object.fromEntries(DESKTOP_KEYS.map(key=>[key,Object.hasOwn(custom,key)?custom[key]:defaults[key]])
+    .filter(([,id])=>ids.includes(id)));
+}

@@ -11,8 +11,8 @@ GENERATOR_FILES = (
     "dungeon-population.js", "dungeon-features.js", "dungeon-generator.js",
 )
 GAME_FILES = (
-    "content.js", "tuning.js", "expedition.js", "additions.js", "engine.js",
-    "view.js", "audio.js", "zones.js", "controls.js", "input.js", "hud.js", "combat-ui.js", "app.js",
+    "content.js", "tuning.js", "expedition.js", "additions.js", "survey.js", "engine.js",
+    "view.js", "audio.js", "zones.js", "controls.js", "input.js", "hud.js", "combat-ui.js", "saves.js", "app.js",
 )
 
 

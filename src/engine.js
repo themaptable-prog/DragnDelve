@@ -102,6 +102,9 @@ class Expedition {
     this.keys=new Set(realm.keys || []);this.gems=new Set(realm.gems||[]);
     this.discovered=new Set(realm.discovered || ['camp0']);
     this.explored=new Set(realm.explored || []);
+    this.routeSurvey=typeof surveyRoutes==='function'?surveyRoutes(this.map):null;
+    this.survey=this.routeSurvey?surveyRead(realm.survey,this.routeSurvey.parts.length):null;
+    this.nextSurvey=0;
     const legacy=realm.version!==2;
     const settled=Math.max(this.spawn.i||0,...this.explored);
     if (legacy) for (const door of this.map.doors) if (door.room<=settled) {
@@ -591,7 +594,7 @@ class Expedition {
       if (p.hp!==base.hp||distance(p,base)>1) props[p.id]={x:Math.round(p.x),y:Math.round(p.y),hp:p.hp,angle:p.angle};
     }
     this.data.realms[this.map.progress]={version:2,seed:this.map.seed,chart:this.chart,gems:[...this.gems],density:this.map.density,enemies,props,keys:[...this.keys],opened:[...this.opened],discovered:[...this.discovered],
-      explored:[...this.explored],loot:this.loot.filter(drop=>drop.kind!==-4).map(({x,y,kind,qty,key,item,recipient})=>({x:Math.round(x),y:Math.round(y),kind,qty,key,item,recipient}))};
+      explored:[...this.explored],survey:this.survey?surveyWrite(this.survey):'',loot:this.loot.filter(drop=>drop.kind!==-4).map(({x,y,kind,qty,key,item,recipient})=>({x:Math.round(x),y:Math.round(y),kind,qty,key,item,recipient}))};
   }
 
   save() {
@@ -610,7 +613,7 @@ class Expedition {
         hero.status='up'; hero.revive=0; hero.pending=[]; hero.hp=hero.maxHp*this.value('party.campHealth');
       }
     }
-    this.recordRealm();
+    this.surveyParty(true);this.recordRealm();
     this.save();
     if (!silent) {
       this.event('checkpoint',obj.x,obj.y);
@@ -1828,9 +1831,7 @@ class Expedition {
     this.barriers=this.barriers.filter(b=>b.until>this.t && b.hp>0);
     this.collectLoot(dt);
     if(!this.rematch) this.updateTrials(dt);
-    for (const room of this.map.rooms) {
-      if (!this.explored.has(room.i) && this.heroes.some(h=>h.status==='up' && h.owner && distance(h,room)<175)) this.explored.add(room.i);
-    }
+    this.surveyParty();
     for (const [id,objId] of this.shops) {
       const obj=this.map.objects.find(o=>o.id===objId);
       const hero=this.hero(id);
@@ -1845,6 +1846,17 @@ class Expedition {
         if (!hero.fixtureContacts.has(prop.id)) this.touchProp(prop,hero);
       }
       hero.fixtureContacts=touching;
+    }
+  }
+
+  surveyParty(force=false) {
+    if(!force&&this.t<this.nextSurvey) return;
+    this.nextSurvey=this.t+.12;
+    for(const hero of this.heroes) if(hero.status==='up') {
+      if(this.routeSurvey) surveyVisit(this.routeSurvey,this.survey,hero,this.opened,(a,b)=>this.clear(a,b));
+      for(const room of this.map.rooms) if(!this.explored.has(room.i)&&distance(hero,room)<175&&this.clear(hero,room)) {
+        this.explored.add(room.i);
+      }
     }
   }
 
@@ -1877,7 +1889,7 @@ class Expedition {
       xp:this.data.xp,xpEarned:this.data.stats.xpEarned,coins:this.data.coins,materials:this.data.materials,stats:this.data.stats,checkpoint:this.spawn.id,
       chain:this.t-this.lastHit<this.value('loot.chainTime')?this.chain:0, remaining:Math.max(0,this.value('loot.chainTime')-(this.t-this.lastHit)),mood:this.mood(),
       heroes:this.heroes.map(({kind,x,y,hp,maxHp,angle,status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed,kit,itemCD,afflictions,hits,ultimateCD,ultimateCharge})=>(
-        {kind,x:r(x),y:r(y),hp:r(hp),maxHp,angle:r(angle),status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed,afflictions,hits,kit:{damage:kit.damage,range:kit.range,rate:kit.rate,armor:kit.armor,speed:kit.speed,resist:kit.resist,icons:kit.icons,moves:kit.moves,moveCounts:kit.moveCounts},itemCD,ultimateCD,ultimateTier:this.ultimateTier(kind),
+        {kind,x:r(x),y:r(y),hp:r(hp),maxHp,angle:r(angle),status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed,afflictions,hits,kit:{damage:kit.damage,range:kit.range,rate:kit.rate,armor:kit.armor,speed:kit.speed,resist:kit.resist,icons:kit.icons,moves:kit.moves,moveCounts:kit.moveCounts,light:kit.light},itemCD,ultimateCD,ultimateTier:this.ultimateTier(kind),
           ultimateStart:ultimateCharge?.since})),
       enemies:enemies.slice(0,88).map(({id,x,y,hp,maxHp,awake,alerted,angle,walk,wind,ward,disrupted,anchor,recharges})=>(
         {id,x:r(x),y:r(y),hp:r(hp),maxHp,awake,alerted,angle:r(angle),walk,wind,ward,disrupted,anchor:anchor?.kind,recharges})),
@@ -1887,7 +1899,7 @@ class Expedition {
       loot:[...select(this.loot.filter(drop=>drop.kind>=-1),100),...select(this.loot.filter(drop=>drop.kind===-3),24),...select(this.loot.filter(drop=>drop.kind===-4),24),...this.loot.filter(drop=>drop.kind===-2&&visible(drop))],
       events:this.events.slice(-34), seats:this.seats, shops:Object.fromEntries(this.shops), opened:[...this.opened],discovered:[...this.discovered],
       cartReceipts:{...this.cartReceipts},
-      explored:[...this.explored], gates:this.map.gates.map(g=>g.open), keys:[...this.keys],
+      explored:[...this.explored], survey:this.survey?surveyWrite(this.survey):'', gates:this.map.gates.map(g=>g.open), keys:[...this.keys],
       props:select(this.props,62).map(({id,x,y,hp,angle,motion})=>({id,x:r(x),y:r(y),hp,angle:r(angle),motion})),
       drag:[...this.dragClaim].map(([id,c])=>[id,c.kind,c.promoted])
     };

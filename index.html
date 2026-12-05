@@ -420,6 +420,21 @@ button.combat-power,.combat-pages button {pointer-events:auto}
 .group-order>div {grid-template-columns:minmax(0,1fr) repeat(3,auto)}
 .arena-hud:has(.combat-web:not([hidden])) .combat-group:not(:has(.web-centre[aria-expanded="true"])),.arena-hud:has(.combat-web:not([hidden])) .bottom-hud {opacity:.28}
 .arena-hud:has(.combat-web:not([hidden])) .combat-group:not(:has(.web-centre[aria-expanded="true"])) :is(button,.combat-power) {pointer-events:none}
+
+.save-records {display:grid;gap:6px;margin:8px 0}
+.save-records button {text-align:left;display:grid;gap:4px;padding:8px 10px}
+.save-records small {color:var(--muted)}
+#saveTitle {max-width:62%;min-width:0}
+.desktop-bindings {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(232px,100%),1fr));gap:0 12px}
+.desktop-bindings select {max-width:72%;min-width:135px}
+.map-actions select {max-width:160px}
+.power-key {position:absolute;right:3px;top:2px;font:8px system-ui;color:#f3d29a;z-index:1}
+.combat-power:has(.power-key:not([hidden])) {padding-right:11px}
+@media (pointer:coarse) { .power-key {display:none} .combat-power:has(.power-key:not([hidden])) {padding-right:6px} }
+.map-objects {display:flex;gap:5px}
+.map-objects i,.map-objects b {font-style:normal;font-weight:500}
+.map-objects i {color:#d2a6ff}
+.map-objects b {color:#8ce8e2}
 </style>
 </head>
 <body>
@@ -443,7 +458,7 @@ button.combat-power,.combat-pages button {pointer-events:auto}
         <button data-open="help">Controls</button>
         <button data-open="settings">Settings</button>
         <button data-action="fullscreen">Full screen</button>
-        <span class="build-number" aria-label="Version 0.1.7">v0.1.7</span>
+        <span class="build-number" aria-label="Version 0.1.8">v0.1.8</span>
       </div>
     </div>
     <p class="cover-caption">The Broken Keep</p>
@@ -13237,7 +13252,7 @@ dialog::backdrop{background:#060a13b8}
   <ul id="net-saved-list" aria-label="Saved lobbies"></ul>
   <div class="net-buttons"><button id="net-create-saved" class="primary">Create lobby</button><button id="net-join-saved">Join lobby</button></div>
   <details id="net-known"><summary>Known devices</summary><label id="net-presence-row" class="net-peer-toggle" hidden><input type="checkbox" id="net-presence"> Share online status with paired devices</label><p id="net-known-empty">Devices appear here after pairing with a saved lobby.</p><ul id="net-known-list"></ul></details>
-  <details><summary>Quick QR play</summary><div class="net-buttons"><button id="net-host-direct">Host multiplayer</button><button id="net-join-direct">Join multiplayer</button></div></details>
+  <details id="net-quick-play"><summary>Quick QR play</summary><div class="net-buttons"><button id="net-host-direct">Host multiplayer</button><button id="net-join-direct">Join multiplayer</button></div></details>
   <details id="net-relay-options"><summary>Lobby relay tab</summary><div class="net-buttons"><button id="net-relay-open">Open relay tab</button><button id="net-relay-host">Host a game via relay</button><button id="net-relay-join">Join a game via relay</button></div></details>
  </section>
  <section id="net-peer-panel" class="net-panel" hidden aria-label="PeerJS multiplayer">
@@ -13284,6 +13299,7 @@ dialog::backdrop{background:#060a13b8}
   <details id="net-member-details" hidden><summary id="net-member-count"></summary><ul id="net-member-list"></ul></details>
   <ul id="net-roster" aria-label="Players"></ul>
   <label class="player-input">Player name<input id="net-name" maxlength="22" autocomplete="nickname"></label>
+  <p id="net-session-guide" class="net-status" hidden></p>
   <div class="net-buttons"><button id="net-ready-button" class="primary">Ready</button><button id="net-start" class="primary" hidden>Start game</button></div>
  </section>
  <dialog id="modal" part="dialog" aria-labelledby="modal-title">
@@ -13369,7 +13385,7 @@ function create(options={}) {
     const room=networkRoom;
     return {lobbyId:room?.lobby?.id||null,lobbyName:room?lobbyNameFor(room):null,
       localId:room?.id||null,hostId:room?.authorityId||null,isHost:!!room?.host,controllerId:room?.controller||null,
-      directorId:room?.turn||null,phase:room?.phase||'idle',players:(room?.players||[]).map(({id,name,method,ready})=>({id,name,method,ready})),
+      directorId:room?.turn||null,phase:room?.phase||'idle',isOpen:!widget.hidden,players:(room?.players||[]).map(({id,name,method,ready})=>({id,name,method,ready})),
       settings:room?.settings==null?null:copyValue(room.settings,8000),gameId:room?.game?.id||null,
       recovering:room?.host?[...room.recovering]:[...new Set([...(room?.remoteRecovering||[]),...(room?.recovering.size&&room.authorityId?[room.authorityId]:[])])],handoffPending:!!(room?.handoff||room?.handoffArrivals),sessionOnly:!!room?.migrated,
       relayAttached:!!room?.relay?.connected,peerJSEnabled:peerMode};
@@ -14169,7 +14185,7 @@ function create(options={}) {
         state.id='peer-'+state.device;state.lobby=this.room.lobby.id;
         state.name=networkName(packet.name)||'Player';
         const member=this.room.lobby.members.find(p=>p.device===state.device&&lobbyToken(p.ticket));
-        if(!state.returning&&(this.room.phase!=='lobby'||this.room.players.length>=maxNetworkPlayers)) return this.deny(state,'busy');
+        if(!state.returning&&(!lobbyAcceptsNew(this.room)||this.room.players.length>=maxNetworkPlayers)) return this.deny(state,'busy');
         if(state.returning&&!member) return this.deny(state,'credentials');
         if(!state.returning&&this.room.players.some(p=>p.device===state.device)) return this.deny(state,'busy');
         state.context=peerHandshakeContext(state,true);
@@ -14222,7 +14238,7 @@ function create(options={}) {
     admit(state) {
       if(!state.alive) return;
       const occupied=this.room.players.some(player=>player.id===state.id);
-      if(!occupied&&(this.room.phase!=='lobby'||this.room.players.length>=maxNetworkPlayers)) return this.deny(state,'busy');
+      if(!occupied&&(!lobbyAcceptsNew(this.room)||this.room.players.length>=maxNetworkPlayers)) return this.deny(state,'busy');
       if(occupied&&!state.returning) return this.deny(state,'busy');
       this.raw(state,{kind:'admitted'});
       this.markReady(state,state.id);
@@ -14423,7 +14439,7 @@ function create(options={}) {
     toggle.textContent=peerEnabling?'PeerJS connecting…':offline?'PeerJS offline':peerMode?'PeerJS on':'PeerJS off';
     toggle.title=toggle.disabled?'Internet unavailable · QR and relay remain available':toggle.textContent;
     $('net-peer-session').hidden=!link&&!canInvite;
-    $('net-peer-new-code').hidden=!canInvite||room.phase!=='lobby';
+    $('net-peer-new-code').hidden=!canInvite||!lobbyAcceptsNew(room);
     netText('net-peer-new-code',link?.code?'New join code':'Invite via PeerJS');
     $('net-peer-close-code').hidden=!link?.code;
     $('net-peer-code').hidden=!link?.inviteReady;
@@ -14745,7 +14761,7 @@ function create(options={}) {
       if(!this.connected) return;
       try {
         if(room.host&&packet.kind==='relay-peer'&&lobbyToken(packet.id)&&!this.routes.has(packet.id)) {
-          if(room.phase!=='lobby') {this.send({kind:'relay-unavailable',to:packet.id});return;}
+          if(!lobbyAcceptsNew(room)||room.players.length>=maxNetworkPlayers) {this.send({kind:'relay-unavailable',to:packet.id});return;}
           const route={id:null};this.routes.set(packet.id,route);
           try {
             const offer=await room.link.offer(false);
@@ -15116,7 +15132,7 @@ function create(options={}) {
     closeModal();widget.hidden=false;renderNetworkLobby();
   }
   function closeMultiplayer() {
-    closeModal();stopNetworkScan();widget.hidden=true;
+    closeModal();stopNetworkScan();widget.hidden=true;emitState();
   }
   function notifyGameEnd(game,reason) {
     if(game) emit('game-end',{id:game.id,reason});
@@ -15248,13 +15264,16 @@ function create(options={}) {
     room.link.send(id,{kind:'reject',error});
     setTimeout(()=>room.link.remove(id),260);
   }
+  function lobbyAcceptsNew(room) {
+    return room.phase==='lobby'||options.allowLateJoin===true&&room.phase==='game'&&!!room.game;
+  }
   function admitPlayer(room,id,packet) {
     if(room.migrated) return;
     const occupied=room.players.find(player=>player.id===id);
     const resuming=packet.peerVerified===true&&occupied&&room.memberTickets.get(id)===packet.ticket;
     const error=packet.version!==multiplayerVersion?'Both devices need the same game version.':
       occupied&&!resuming?'This device is already connected.':
-      room.phase!=='lobby'&&!resuming?'A game is running. Join when the host returns to the lobby.':
+      !lobbyAcceptsNew(room)&&!resuming?'A game is running. Join when the host returns to the lobby.':
       room.players.length>=maxNetworkPlayers&&!occupied?'The lobby is full.':'';
     if(error) {rejectPlayer(room,id,error);return;}
     let membership=null;
@@ -15274,10 +15293,8 @@ function create(options={}) {
       $('net-pair').hidden=true;$('net-pair').dataset.reopen='false';stopNetworkScan();
     }
     sendNetworkLobby(room);
-    if(resuming) {
-      if(room.game) room.link.send(id,{kind:'game-start',game:room.game});
-      emit('recovery',{playerId:id,active:false});
-    }
+    if(room.game&&(resuming||options.allowLateJoin===true)) room.link.send(id,{kind:'game-start',game:room.game});
+    if(resuming) emit('recovery',{playerId:id,active:false});
     netStatus(resuming?'Player reconnected.':'Player joined.');
   }
   function canStartGame(room) {
@@ -15472,16 +15489,16 @@ function create(options={}) {
   }
   async function makeNetworkInvite(replace=false) {
     const room=networkRoom;
-    if(!room?.host||room.migrated||room.busy||room.phase!=='lobby') return;
+    if(!room?.host||room.migrated||room.busy||!lobbyAcceptsNew(room)||room.players.length>=maxNetworkPlayers) return;
     room.repair=true;
     try {
       room.busy=true;renderNetworkLobby();netStatus('Making an invite…');
       const code=await room.link.invite(replace);
-      if(networkRoom!==room||room.phase!=='lobby') return;
+      if(networkRoom!==room||!lobbyAcceptsNew(room)) return;
       netStatus('');
       if(!widget.hidden) {
         setLobbyMethod(room,'direct');
-        const entry=room.lobby?'Have the guest open the saved lobby or tap Join lobby.':'Have the guest choose Join multiplayer under Quick QR play.';
+        const entry=room.lobby?'Have the guest open the saved lobby or tap Join lobby.':'Have the guest choose Join by QR.';
         showNetworkPair('Invite a player',entry+' Scan the invite and reply on each other’s screens.',code,'answer','direct');
       }
     } catch(error) {if(networkRoom===room) netStatus(error.message);}
@@ -15578,6 +15595,7 @@ function create(options={}) {
     $('net-link-state').hidden=!room?.recovering.size;
     $('net-leave').hidden=!room&&!localRelay;
     $('net-back').hidden=localRelay;
+    if(options.simpleLobby) netText('net-back',room?.phase==='game'?'Return to expedition':'Back to game menu');
     $('net-relay-panel').hidden=!localRelay;
     if(localRelay) renderLocalRelay();
     netText('net-leave',localRelay?'Close relay':room&&!room.id?'Cancel connection':'Leave lobby');
@@ -15590,7 +15608,7 @@ function create(options={}) {
     const inLobby=room.phase==='lobby',settling=room.readyUntil>performance.now(),paused=!!(room.handoff||room.handoffArrivals);
     netText('net-lobby-title',room.lobby?.name||'Lobby');
     $('net-handoff-session').hidden=!room.migrated;
-    $('net-host-invites').hidden=!room.host||room.migrated||!inLobby;
+    $('net-host-invites').hidden=!room.host||room.migrated||!lobbyAcceptsNew(room);
     $('net-attach-relay').hidden=!relay||!!room.relay;
     $('net-detach-relay').hidden=!relay||!room.relay;
     $('net-invite').disabled=room.busy||room.players.length>=maxNetworkPlayers||paused;
@@ -15614,9 +15632,9 @@ function create(options={}) {
       name.textContent=player.name+(player===own?' (you)':'');
       info.textContent=roles.join(' · ');row.append(name,info);
       if(inLobby&&player!==own&&!paused) {
-        if(chooses) row.append(button('Pass settings',()=>localNetworkAction({kind:'pass-director',player:player.id})));
+        if(chooses&&!options.simpleLobby) row.append(button('Pass settings',()=>localNetworkAction({kind:'pass-director',player:player.id})));
         if(controls) {
-          row.append(button('Pass controls',()=>localNetworkAction({kind:'pass-controls',player:player.id})));
+          if(!options.simpleLobby) row.append(button('Pass controls',()=>localNetworkAction({kind:'pass-controls',player:player.id})));
           if(player.id!==room.authorityId) row.append(button('Remove',()=>localNetworkAction({kind:'remove-player',player:player.id}),'danger'));
         }
       }
@@ -15627,9 +15645,15 @@ function create(options={}) {
     $('net-ready-button').hidden=!inLobby||!own;
     $('net-ready-button').disabled=paused||settling;
     netText('net-ready-button',settling?'Settings changed…':own?.ready?'Cancel ready':'Ready');
-    $('net-start').hidden=!controls;
+    const guide=$('net-session-guide');
+    guide.hidden=!options.simpleLobby;
+    guide.textContent=inLobby?(room.players.length<minimumPlayers?'Invite another player to continue.':
+      room.players.every(p=>p.ready)?room.host?'Choose Start game, then select an expedition.':'Ready. The host will choose the expedition.':
+      'Each player presses Ready. The host can then choose an expedition.'):
+      room.host?'Your expedition is live. Invite another player to join an open seat.':'Your expedition is live. Return to the game to play.';
+    $('net-start').hidden=options.simpleLobby?!room.host:!controls;
     $('net-start').disabled=inLobby?!canStartGame(room):paused;
-    netText('net-start',inLobby?'Start game':'End game');
+    netText('net-start',inLobby?'Start game':options.simpleLobby?'End expedition':'End game');
   }
   function initializeMultiplayer() {
     const onControl=(id,event,handler)=>$(id).addEventListener(event,handler);
@@ -15697,6 +15721,15 @@ function create(options={}) {
     onControl('close-modal','click',()=>modalBack?modalBack():closeModal());
     onControl('modal','cancel',event=>{event.preventDefault();if(modalBack) modalBack();else closeModal();});
     onWindow('pagehide',event=>{stopNetworkScan();if(!event.persisted) destroy();});
+    if(options.simpleLobby) {
+      const entry=$('net-entry'),basic=$('net-quick-play'),quick=basic.querySelector('.net-buttons'),advanced=document.createElement('details');
+      netText('net-host-direct','Host by QR');netText('net-join-direct','Join by QR');$('net-host-direct').classList.add('primary');
+      const summary=document.createElement('summary');
+      summary.textContent='Saved lobbies and connection options';
+      advanced.append(summary,...[...entry.children].filter(node=>node!==basic));
+      const guide=paragraph('The host shows an invite. The guest scans it and shows a reply. The host scans the reply to connect.');
+      entry.replaceChildren(guide,quick,advanced);
+    }
     $('net-relay-options').hidden=!relay;
     if(relay&&location.hash===relayHash) startLocalRelay();
     else renderNetworkLobby();
@@ -16701,7 +16734,7 @@ function gearMetrics(item,hero) {
 }
 function kitMetrics(inventory,hero) {
   const kit=inventory.equipped[hero], byId=new Map(inventory.items.map(item=>[item.id,item]));
-  const result={damage:0,range:0,rate:0,armor:0,speed:0,resist:0,runes:[],moves:[],moveCounts:{},icons:{}};
+  const result={damage:0,range:0,rate:0,armor:0,speed:0,resist:0,runes:[],moves:[],moveCounts:{},icons:{},light:0};
   for (const [slot,id] of Object.entries(kit)) {
     const item=byId.get(id);
     if(!item||!GEAR[item.type]) continue;
@@ -16713,7 +16746,7 @@ function kitMetrics(inventory,hero) {
       if(!result.moves.includes(move)) result.moves.push(move);
       result.moveCounts[move]=(result.moveCounts[move]||0)+1;
     }
-    if(item.rune&&RUNE_TYPES[item.rune.type]) result.runes.push(item.rune);
+    if(item.rune&&RUNE_TYPES[item.rune.type]) {result.runes.push(item.rune);result.light+=8+item.rune.tier*.7;}
   }
   return result;
 }
@@ -16844,6 +16877,55 @@ function rematchUnlocked(data,dungeon) {
 
 'use strict';
 
+const SURVEY_REACH=145;
+function surveyRoutes(map) {
+  const parts=[], near=new Map();
+  const addLine=(from,to,secret=null)=>{
+    const length=distance(from,to);
+    if(length<1) return;
+    const count=Math.ceil(length/32);
+    for(let i=0;i<count;i++) {
+      const at=f=>({x:from.x+(to.x-from.x)*f,y:from.y+(to.y-from.y)*f});
+      const a=at(i/count), b=at((i+1)/count), mid=at((i+.5)/count), index=parts.length;
+      parts.push({a,b,mid,secret});
+      const key=Math.floor(mid.x/192)+':'+Math.floor(mid.y/192);
+      if(!near.has(key)) near.set(key,[]);
+      near.get(key).push(index);
+    }
+  };
+  for(let i=1;i<map.rooms.length;i++) {
+    const a=map.rooms[i-1],b=map.rooms[i],y=(b.approach.middle+.5)*TILE;
+    const route=[a,{x:a.x,y},{x:b.x,y},b];
+    for(let j=1;j<route.length;j++) addLine(route[j-1],route[j]);
+  }
+  for(const branch of map.branches) {
+    addLine(map.rooms[branch.room],branch.from);addLine(branch.from,branch.to);
+  }
+  for(const door of map.secrets) {
+    addLine({x:door.x-door.side*TILE*2,y:door.y},door,door.id);
+    addLine(door,door.to,door.id);
+  }
+  return {parts,near};
+}
+function surveyRead(value,length) {
+  return Uint8Array.from({length},(_,i)=>parseInt(value?.[i]||'0',16)||0);
+}
+function surveyWrite(bits) {
+  return Array.from(bits,bit=>bit.toString(16)).join('').replace(/0+$/,'');
+}
+function surveyVisit(routes,bits,hero,opened,clear) {
+  const x=Math.floor(hero.x/192),y=Math.floor(hero.y/192), bit=1<<hero.kind;
+  for(let row=y-1;row<=y+1;row++) for(let col=x-1;col<=x+1;col++) {
+    for(const i of routes.near.get(col+':'+row)||[]) {
+      const part=routes.parts[i];
+      if(!(bits[i]&bit)&&(!part.secret||opened.has(part.secret))&&distance(hero,part.mid)<=SURVEY_REACH&&clear(hero,part.mid)) bits[i]|=bit;
+    }
+  }
+}
+
+
+'use strict';
+
 const FORMATION = [{forward:-66,side:-63},{forward:-66,side:63},{forward:-112,side:0}];
 const SPAWN_OFFSETS = [[-33,-29],[33,-29],[-33,29],[33,29]];
 const VALID_MODES = new Set(['checkpoint','shop','chest','exit','back','door','switch','chart','secret','trial','trial-cache','trial-ward']);
@@ -16946,6 +17028,9 @@ class Expedition {
     this.keys=new Set(realm.keys || []);this.gems=new Set(realm.gems||[]);
     this.discovered=new Set(realm.discovered || ['camp0']);
     this.explored=new Set(realm.explored || []);
+    this.routeSurvey=typeof surveyRoutes==='function'?surveyRoutes(this.map):null;
+    this.survey=this.routeSurvey?surveyRead(realm.survey,this.routeSurvey.parts.length):null;
+    this.nextSurvey=0;
     const legacy=realm.version!==2;
     const settled=Math.max(this.spawn.i||0,...this.explored);
     if (legacy) for (const door of this.map.doors) if (door.room<=settled) {
@@ -17435,7 +17520,7 @@ class Expedition {
       if (p.hp!==base.hp||distance(p,base)>1) props[p.id]={x:Math.round(p.x),y:Math.round(p.y),hp:p.hp,angle:p.angle};
     }
     this.data.realms[this.map.progress]={version:2,seed:this.map.seed,chart:this.chart,gems:[...this.gems],density:this.map.density,enemies,props,keys:[...this.keys],opened:[...this.opened],discovered:[...this.discovered],
-      explored:[...this.explored],loot:this.loot.filter(drop=>drop.kind!==-4).map(({x,y,kind,qty,key,item,recipient})=>({x:Math.round(x),y:Math.round(y),kind,qty,key,item,recipient}))};
+      explored:[...this.explored],survey:this.survey?surveyWrite(this.survey):'',loot:this.loot.filter(drop=>drop.kind!==-4).map(({x,y,kind,qty,key,item,recipient})=>({x:Math.round(x),y:Math.round(y),kind,qty,key,item,recipient}))};
   }
 
   save() {
@@ -17454,7 +17539,7 @@ class Expedition {
         hero.status='up'; hero.revive=0; hero.pending=[]; hero.hp=hero.maxHp*this.value('party.campHealth');
       }
     }
-    this.recordRealm();
+    this.surveyParty(true);this.recordRealm();
     this.save();
     if (!silent) {
       this.event('checkpoint',obj.x,obj.y);
@@ -18672,9 +18757,7 @@ class Expedition {
     this.barriers=this.barriers.filter(b=>b.until>this.t && b.hp>0);
     this.collectLoot(dt);
     if(!this.rematch) this.updateTrials(dt);
-    for (const room of this.map.rooms) {
-      if (!this.explored.has(room.i) && this.heroes.some(h=>h.status==='up' && h.owner && distance(h,room)<175)) this.explored.add(room.i);
-    }
+    this.surveyParty();
     for (const [id,objId] of this.shops) {
       const obj=this.map.objects.find(o=>o.id===objId);
       const hero=this.hero(id);
@@ -18689,6 +18772,17 @@ class Expedition {
         if (!hero.fixtureContacts.has(prop.id)) this.touchProp(prop,hero);
       }
       hero.fixtureContacts=touching;
+    }
+  }
+
+  surveyParty(force=false) {
+    if(!force&&this.t<this.nextSurvey) return;
+    this.nextSurvey=this.t+.12;
+    for(const hero of this.heroes) if(hero.status==='up') {
+      if(this.routeSurvey) surveyVisit(this.routeSurvey,this.survey,hero,this.opened,(a,b)=>this.clear(a,b));
+      for(const room of this.map.rooms) if(!this.explored.has(room.i)&&distance(hero,room)<175&&this.clear(hero,room)) {
+        this.explored.add(room.i);
+      }
     }
   }
 
@@ -18721,7 +18815,7 @@ class Expedition {
       xp:this.data.xp,xpEarned:this.data.stats.xpEarned,coins:this.data.coins,materials:this.data.materials,stats:this.data.stats,checkpoint:this.spawn.id,
       chain:this.t-this.lastHit<this.value('loot.chainTime')?this.chain:0, remaining:Math.max(0,this.value('loot.chainTime')-(this.t-this.lastHit)),mood:this.mood(),
       heroes:this.heroes.map(({kind,x,y,hp,maxHp,angle,status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed,kit,itemCD,afflictions,hits,ultimateCD,ultimateCharge})=>(
-        {kind,x:r(x),y:r(y),hp:r(hp),maxHp,angle:r(angle),status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed,afflictions,hits,kit:{damage:kit.damage,range:kit.range,rate:kit.rate,armor:kit.armor,speed:kit.speed,resist:kit.resist,icons:kit.icons,moves:kit.moves,moveCounts:kit.moveCounts},itemCD,ultimateCD,ultimateTier:this.ultimateTier(kind),
+        {kind,x:r(x),y:r(y),hp:r(hp),maxHp,angle:r(angle),status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed,afflictions,hits,kit:{damage:kit.damage,range:kit.range,rate:kit.rate,armor:kit.armor,speed:kit.speed,resist:kit.resist,icons:kit.icons,moves:kit.moves,moveCounts:kit.moveCounts,light:kit.light},itemCD,ultimateCD,ultimateTier:this.ultimateTier(kind),
           ultimateStart:ultimateCharge?.since})),
       enemies:enemies.slice(0,88).map(({id,x,y,hp,maxHp,awake,alerted,angle,walk,wind,ward,disrupted,anchor,recharges})=>(
         {id,x:r(x),y:r(y),hp:r(hp),maxHp,awake,alerted,angle:r(angle),walk,wind,ward,disrupted,anchor:anchor?.kind,recharges})),
@@ -18731,7 +18825,7 @@ class Expedition {
       loot:[...select(this.loot.filter(drop=>drop.kind>=-1),100),...select(this.loot.filter(drop=>drop.kind===-3),24),...select(this.loot.filter(drop=>drop.kind===-4),24),...this.loot.filter(drop=>drop.kind===-2&&visible(drop))],
       events:this.events.slice(-34), seats:this.seats, shops:Object.fromEntries(this.shops), opened:[...this.opened],discovered:[...this.discovered],
       cartReceipts:{...this.cartReceipts},
-      explored:[...this.explored], gates:this.map.gates.map(g=>g.open), keys:[...this.keys],
+      explored:[...this.explored], survey:this.survey?surveyWrite(this.survey):'', gates:this.map.gates.map(g=>g.open), keys:[...this.keys],
       props:select(this.props,62).map(({id,x,y,hp,angle,motion})=>({id,x:r(x),y:r(y),hp,angle:r(angle),motion})),
       drag:[...this.dragClaim].map(([id,c])=>[id,c.kind,c.promoted])
     };
@@ -18909,6 +19003,7 @@ class DungeonView {
     this.visual=new Map();
     this.sceneKey='';
     this.lit=new Map();
+    this.indicators=new Map();
   }
 
   resize() {
@@ -18950,6 +19045,7 @@ class DungeonView {
       else {prev.x+=(entity.x-prev.x)*smoothing;prev.y+=(entity.y-prev.y)*smoothing;}
     }
     const focus=this.position(hero);
+    if(newScene) this.indicators.clear();
     if (newScene || distance(this.camera,focus)>360) {this.camera.x=focus.x;this.camera.y=focus.y;}
     else {const move=1-Math.exp(-dt*14);this.camera.x+=(focus.x-this.camera.x)*move;this.camera.y+=(focus.y-this.camera.y)*move;}
     const c=this.ctx;
@@ -19076,9 +19172,13 @@ class DungeonView {
     for (const member of state.heroes) if (visible(member,255)) {
       if (member.status==='up') {
         const spot=this.position(member);
-        sources.push({...spot,radius:(member.kind===2?225:208)*tuned(this.tuning,'env.heroLight'),
+        sources.push({...spot,radius:((member.kind===2?225:208)+(member.kit.light||0))*tuned(this.tuning,'env.heroLight')*(this.lightSettings?.hero||1),
           color:HEROES[member.kind].light,strength:member.kind===local?0.97:0.74});
         this.aura(c,member,time);
+        if(member.channel?.slot===1&&(member.kind===2||member.kind===3)) {
+          const skill=skillStats(member,1,this.tuning),boost=this.lightSettings?.attack||1;
+          sources.push({...spot,radius:Math.min(330,skill.range)*Math.sqrt(boost),color:HEROES[member.kind].light,strength:.56*boost});
+        }
         if(member.ultimateStart!==undefined) {
           const source={...spot,color:ULTIMATE_DATA[member.kind].color,radius:90,hero:member.kind,stage:1,phase:'charge',start:time-.36,until:time+.45};
           this.ultimateEffect(c,source,time);
@@ -19088,15 +19188,21 @@ class DungeonView {
     }
     for (const p of state.projectiles) if (visible(p,95)) {
       this.projectile(c,p);
-      if (p.type!=='arrow'||p.tier>=1) sources.push({...p,radius:p.type==='fireball'?119:68,color:p.color,strength:0.54});
+      const magical=p.type==='fireball';
+      const boost=this.lightSettings?.attack||1;
+      sources.push({...p,radius:(magical?160:52+(p.tier||0)*13)*Math.sqrt(boost),color:p.color,
+        strength:(magical?.78:p.enemy?.18:.34)*boost});
     }
     for (const e of state.effects) if (e.kind!=='number' && visible(e,e.kind==='ultimate'?e.radius:245)) {
       this.effect(c,e,time);
-      if (e.kind!=='target'&&e.kind!=='ripple') {
-        const strength=clamp((e.until-time)/(e.until-e.start),0,1)*0.83;
-        sources.push({x:e.x2?(e.x+e.x2)*0.5:e.x,y:e.y2?(e.y+e.y2)*0.5:e.y,
-          radius:clamp((e.radius||e.width*4||75)+50,72,239),color:e.color,strength});
-      }
+      if(e.kind==='target') continue;
+      const boost=this.lightSettings?.attack||1;
+      const magical=['beam','bubble','disrupt','fire','burst','ultimate','rune'].includes(e.kind);
+      const decay=clamp((e.until-time)/(e.until-e.start),0,1);
+      const radius=clamp((e.radius||e.width*4||75)*(magical?.63:.44)+36,52,magical?265:150)*Math.sqrt(boost);
+      const strength=decay*(magical?.83:.42)*boost;
+      const points=e.x2?[.18,.5,.82]:[0];
+      for(const f of points) sources.push({x:e.x+(e.x2?(e.x2-e.x)*f:0),y:e.y+(e.y2?(e.y2-e.y)*f:0),radius,color:e.color,strength});
     }
     for(const {hero:isHero,entry} of entities) {
       if(isHero) this.heroLabel(c,entry,local===entry.kind,time);
@@ -19136,6 +19242,51 @@ class DungeonView {
       c.moveTo(x,y-12);c.lineTo(x+12,y);c.lineTo(x,y+12);c.lineTo(x-12,y);c.closePath();c.stroke();c.restore();
     }
     if (preview && hero.status==='up') this.preview(c,hero,preview,(x,y)=>!!clear(x,y));
+    this.partyIndicators(c,state.heroes,local,time);
+  }
+
+  partyIndicators(c,heroes,local,time) {
+    const w=this.w,h=this.h, scale=this.camera.scale, inset=19;
+    const cx=w/2,cy=h*.46, placed=[];
+    for(const hero of heroes) if(hero.kind!==local) {
+      const pos=this.position(hero), dx=(pos.x-this.camera.x)*scale,dy=(pos.y-this.camera.y)*scale;
+      const x=cx+dx,y=cy+dy;
+      const overshoot=Math.max(-x,x-w,-y,y-h);
+      const old=this.indicators.get(hero.kind);
+      if(overshoot<-8) {
+        if(old) {old.onscreen=true;if(overshoot<-70&&time-old.start>3) old.rearm=true;}
+        continue;
+      }
+      if(overshoot<4) continue;
+      const range=Math.hypot(dx,dy)/scale;
+      const prior=old||{start:-10,notified:0,onscreen:true,rearm:true};
+      if(!old||prior.onscreen&&(prior.rearm||range>prior.notified+175)) {
+        prior.start=time;prior.notified=range;prior.rearm=false;
+      } else if(range>prior.notified+310&&time-prior.start>2) {
+        prior.start=time;prior.notified=range;
+      }
+      prior.onscreen=false;
+      this.indicators.set(hero.kind,prior);
+      const factor=Math.min(dx>0?(w-inset-cx)/dx:dx<0?(inset-cx)/dx:Infinity,
+        dy>0?(h-inset-cy)/dy:dy<0?(inset-cy)/dy:Infinity);
+      let px=cx+dx*factor,py=cy+dy*factor;
+      const horizontal=px<inset+1||px>w-inset-1;
+      for(const point of placed) if(Math.hypot(px-point.x,py-point.y)<28) {
+        if(horizontal) py=clamp(py+(py<h/2?28:-28),inset,h-inset);
+        else px=clamp(px+(px<w/2?28:-28),inset,w-inset);
+      }
+      placed.push({x:px,y:py});
+      const angle=Math.atan2(dy,dx), age=time-prior.start;
+      const pulse=age>=0&&age<.96&&!matchMedia('(prefers-reduced-motion: reduce)').matches?
+        Math.max(0,Math.sin(age/.48*Math.PI*2))*8:0;
+      const size=clamp(10-range/410,5.5,9.5);
+      c.save();c.setTransform(this.pixel,0,0,this.pixel,0,0);
+      c.translate(px+Math.cos(angle)*pulse,py+Math.sin(angle)*pulse);c.rotate(angle);
+      c.beginPath();c.moveTo(-size*.45,-size);c.lineTo(size*.45,0);c.lineTo(-size*.45,size);
+      c.lineJoin='round';c.lineCap='round';c.strokeStyle='#080c10';c.lineWidth=6;c.stroke();
+      c.strokeStyle=HEROES[hero.kind].color;c.lineWidth=3;c.stroke();c.restore();
+    }
+
   }
 
   transform(c) {
@@ -20141,6 +20292,19 @@ function groupPowers(profile,hero,id) {
   return [...explicit,...current.filter(power=>!placed.has(power)&&itemAction(power)&&id==='cycle')];
 }
 
+const DESKTOP_MOVE=['w','a','s','d','arrowup','arrowleft','arrowdown','arrowright'];
+const DESKTOP_KEYS=[...Array.from('1234567890'),...Array.from('ztxyugjklvbcn'), ' ','mouse0','mouse1','mouse2'];
+const desktopLabel=key=>({mouse0:'Left click',mouse1:'Middle click',mouse2:'Right click',' ':'Space'})[key]||key.toUpperCase();
+function desktopBindings(profile,hero,custom={}) {
+  const ids=[...availableActions(hero),'ultimate'];
+  const ordered=profile.slots.map(slot=>slot.power).filter(id=>ids.includes(id));
+  const powers=[...new Set([...ordered,...ids])];
+  const defaults={mouse0:0,mouse2:1,mouse1:2,' ':0};
+  powers.forEach((power,i)=>{defaults[String((i+1)%10)]=power;});
+  return Object.fromEntries(DESKTOP_KEYS.map(key=>[key,Object.hasOwn(custom,key)?custom[key]:defaults[key]])
+    .filter(([,id])=>ids.includes(id)));
+}
+
 
 'use strict';
 
@@ -20151,6 +20315,7 @@ class DelveInput {
     this.taps={};
     this.keys=new Set();
     this.keySkills=new Map();
+    this.mouseSkills=new Map();
     this.buttonSkills=new Map();
     this.nextMove=0;
     this.lastVector={x:0,y:0,hold:false};
@@ -20165,6 +20330,12 @@ class DelveInput {
     canvas.addEventListener('lostpointercapture',e=>this.cancelPoint(e));
     canvas.addEventListener('contextmenu',e=>e.preventDefault());
     if (listenWindow) {
+      canvas.addEventListener('mousedown',e=>this.mouseDown(e));
+      canvas.addEventListener('auxclick',e=>e.preventDefault());
+      window.addEventListener('mouseup',e=>this.desktopEnd(this.mouseSkills,e.button));
+      window.addEventListener('mousemove',e=>{
+        if(e.target===canvas||this.mouseSkills.size) this.mouse={x:e.clientX,y:e.clientY,valid:true};
+      });
       window.addEventListener('keydown',e=>this.keydown(e));
       window.addEventListener('keyup',e=>this.keyup(e));
       window.addEventListener('blur',()=>this.reset());
@@ -20195,6 +20366,7 @@ class DelveInput {
   }
 
   down(e) {
+    if(this.api.desktop&&e.pointerType==='mouse') return;
     const state=this.context();
     if (!state || e.button!==0 || this.points.size>=2) return;
     e.preventDefault();
@@ -20258,7 +20430,7 @@ class DelveInput {
   }
 
   motion(e) {
-    this.mouse={x:e.clientX,y:e.clientY,valid:true};
+    if(!this.api.desktop||e.pointerType==='mouse') this.mouse={x:e.clientX,y:e.clientY,valid:true};
     const p=this.points.get(e.pointerId);
     if (!p || p.released) return;
     e.preventDefault();
@@ -20639,44 +20811,76 @@ class DelveInput {
     return Math.abs(dx)>Math.abs(dy)?dx>0?1:3:dy<0?0:2;
   }
 
-  keydown(e) {
-    if (e.altKey||e.metaKey||e.ctrlKey) return;
-    const key=e.key.toLowerCase();
-    if (key==='escape') {this.api.escape();return;}
-    if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
-    if (key==='p'&&this.context()) {this.api.ping?.(this.mouse.valid?this.view.screenPoint(this.mouse.x,this.mouse.y):null);return;}
-    if (key==='i') {this.api.inventory?.();return;}
-    if (key==='m') { if (this.api.map()) e.preventDefault();return; }
-    if (e.target.tagName==='BUTTON') return;
-    const c=this.context();
-    if (!c) return;
-    const keys=['w','a','s','d','arrowup','arrowleft','arrowdown','arrowright','e','1','2','3','4','5','m','q','r','f',' '];
-    if (!keys.includes(key)) return;
-    e.preventDefault();
-    if (e.repeat) return;
+  desktopStart(store,key,slot,c) {
+    const skill=actionInfo(c.hero,slot,c.state.tuning);
+    if(!skill||store.has(key)) return;
     this.api.unlock();
-    this.keys.add(key);
-    if (key==='e') this.send('interact');
-    if (key==='q') this.send('switch');
-    if (key==='r') this.send('rally');
-    if (key==='f') this.api.full();
-    if(key==='5') this.shortcut('ultimate');
-    if (key==='4') this.api.itemMove?.(this.mouse.valid?this.view.screenPoint(this.mouse.x,this.mouse.y):{});
-    if (['1','2','3',' '].includes(key)) {
-      const slot=key===' '?0:+key-1;
-      const point=this.mouse.valid?this.view.screenPoint(this.mouse.x,this.mouse.y):null;
-      const skill=HEROES[c.hero.kind].skills[slot];
-      this.send('cast',{slot,...(point||{}),channel:!!skill.duration,quick:key===' '});
-      this.keySkills.set(key,slot);
+    if(slot==='ultimate') {
+      const now=performance.now(), press={slot,heroKind:c.kind,sent:now};
+      if(this.beginCharge(press,now,c)) store.set(key,press);
+    } else {
+      const point=skill.target==='Instant'||!this.mouse.valid?{}:this.view.screenPoint(this.mouse.x,this.mouse.y);
+      this.execute(slot,{...point,channel:!!skill.duration,quick:false});
+      if(skill.duration) store.set(key,{slot,heroKind:c.kind});
     }
+  }
+
+  desktopEnd(store,key) {
+    const press=store.get(key);
+    if(!press) return;
+    store.delete(key);
+    const c=this.context();
+    if(!c||c.kind!==press.heroKind) return;
+    if(press.slot==='ultimate') {
+      this.send('ultimate-release',{radius:this.api.ultimateRadius?.(c.hero)});this.api.charge?.(null);
+    } else this.send('end',{slot:press.slot});
+  }
+
+  mouseDown(e) {
+    if(e.sourceCapabilities?.firesTouchEvents||!this.api.desktop||e.button<0||e.button>2) return;
+    const c=this.context();
+    if(!c) return;
+    e.preventDefault();
+    this.canvas.focus?.({preventScroll:true});
+    this.mouse={x:e.clientX,y:e.clientY,valid:true};
+    const armed=e.button===0&&this.armed>performance.now();
+    const slot=armed?this.armedSlot:this.api.desktop(c.hero)['mouse'+e.button];
+    if(armed) this.clearAbility();
+    if(slot!==undefined&&slot!==null) this.desktopStart(this.mouseSkills,e.button,slot,c);
+  }
+
+  keydown(e) {
+    if(e.altKey||e.metaKey||e.ctrlKey) return;
+    const key=e.key.toLowerCase();
+    if(key==='escape') {if(!e.repeat) this.api.escape();return;}
+    const c=this.context();
+    const source=e.composedPath?.()[0]||e.target;
+    if(source?.isContentEditable||/INPUT|SELECT|TEXTAREA/.test(source?.tagName||'')) return;
+    if(!c) {if(key==='m'&&!e.repeat&&this.api.map()) e.preventDefault();return;}
+    if(DESKTOP_MOVE.includes(key)) {
+      e.preventDefault();this.keys.add(key);return;
+    }
+    const binding=this.api.desktop?.(c.hero)??{' ':0,'1':0,'2':1,'3':2};
+    const slot=binding[key];
+    const command=['e','q','r','f','p','i','m'].includes(key);
+    if(slot===undefined&&!command) return;
+    e.preventDefault();
+    if(e.repeat) return;
+    this.api.unlock();
+    if(slot!==undefined) this.desktopStart(this.keySkills,e.code||key,slot,c);
+    if(key==='e') this.send('interact');
+    if(key==='q') this.send('switch');
+    if(key==='r') this.send('rally');
+    if(key==='f') this.api.full();
+    if(key==='p') this.api.ping?.(this.mouse.valid?this.view.screenPoint(this.mouse.x,this.mouse.y):null);
+    if(key==='i') this.api.inventory?.();
+    if(key==='m') this.api.map();
   }
 
   keyup(e) {
     const key=e.key.toLowerCase();
     this.keys.delete(key);
-    if (!this.keySkills.has(key)) return;
-    this.send('end',{slot:this.keySkills.get(key)});
-    this.keySkills.delete(key);
+    this.desktopEnd(this.keySkills,e.code||key);
   }
 
   actionButton(e,slot) {
@@ -20762,16 +20966,21 @@ class DelveInput {
     }
     const length=Math.max(1,Math.hypot(x,y));
     this.move(x/length,y/length,hold);
-    if (this.mouse.valid && this.keySkills.size && now>(this.keyAimAt||0)) {
+    const held=[...this.keySkills.values(),...this.mouseSkills.values()].filter(press=>press.heroKind===c.kind);
+    for(const press of held) if(press.slot==='ultimate') {
+      if(now-press.sent>200) {press.sent=now;this.send('ultimate-keep');}
+      this.api.charge?.(now-press.started);
+    }
+    const channel=held.find(press=>press.slot===c.hero.channel?.slot);
+    if(this.mouse.valid&&channel&&now>(this.keyAimAt||0)) {
       this.keyAimAt=now+57;
-      const slot=[...this.keySkills.values()].at(-1);
-      this.send('aim',{slot,...this.view.screenPoint(this.mouse.x,this.mouse.y)});
+      this.send('aim',{slot:channel.slot,...this.view.screenPoint(this.mouse.x,this.mouse.y)});
     }
   }
 
   reset(notify=true) {
-    if (notify&&(this.points.size||this.keys.size||this.lastVector.x||this.lastVector.y||this.lastVector.hold||this.buttonSkills.size)) this.send('cancel');
-    this.points.clear();this.keys.clear();this.keySkills.clear();this.buttonSkills.clear();
+    if (notify&&(this.points.size||this.keys.size||this.lastVector.x||this.lastVector.y||this.lastVector.hold||this.buttonSkills.size||this.keySkills.size||this.mouseSkills.size)) this.send('cancel');
+    this.points.clear();this.keys.clear();this.keySkills.clear();this.mouseSkills.clear();this.buttonSkills.clear();
     this.lastVector={x:0,y:0,hold:false};this.taps={};this.armed=0;this.preview=null;this.pair=null;
     this.armedSlot=null;
     this.api.arm(false);
@@ -20972,7 +21181,7 @@ class CombatHud {
     card.dataset.power=String(id);
     card.style.setProperty('--skill',info.color||HEROES[hero.kind].light);
     if(!passive) card.type='button';
-    card.innerHTML='<i></i><em aria-hidden="true">'+info.icon+'</em><b>'+powerName(info)+'</b><small></small>';
+    card.innerHTML='<i></i><kbd class="power-key" hidden></kbd><em aria-hidden="true">'+info.icon+'</em><b>'+powerName(info)+'</b><small></small>';
     return card;
   }
 
@@ -20995,9 +21204,14 @@ class CombatHud {
         this.paintGroup(node,group,hero,tuning,mapped,settings.shortcuts);
       }
     }
+    const keys=Object.entries(this.api.desktop?.(hero)||{}).filter(([key])=>/^\d$/.test(key));
     for(const card of this.root.querySelectorAll('.combat-power')) {
       const id=parsePower(card.dataset.power),{power,active,wait,locked}=this.status(id,hero,time,tuning);
       const armed=this.api.armed()===id;
+      const hint=keys.find(([,power])=>power===id)?.[0];
+      const keycap=card.querySelector('kbd');
+      keycap.hidden=hint===undefined;
+      if(hint!==undefined&&keycap.textContent!==hint) keycap.textContent=hint;
       const small=card.querySelector('small');
       const label=locked?'Locked':active?'Active':armed?'Ready to use':wait>0?(wait>9?Math.ceil(wait):wait.toFixed(1))+'s':'Ready';
       if(small.textContent!==label) small.textContent=label;
@@ -21501,9 +21715,99 @@ class CombatEditor {
 
 'use strict';
 
+const GAME_VERSION='0.1.8';
+const SAVE_PREFIX='expedition.';
+const saveObject=value=>value&&typeof value==='object'&&!Array.isArray(value)?value:{};
+const saveInt=(value,min,max,fallback=min)=>Number.isSafeInteger(value)&&value>=min&&value<=max?value:fallback;
+const saveNumber=(value,min,max,fallback=min)=>Number.isFinite(value)&&value>=min&&value<=max?value:fallback;
+const saveList=value=>Array.isArray(value)?value:[];
+const safeStrings=value=>saveList(value).filter(item=>typeof item==='string');
+const SAVE_LIMIT=Number.MAX_SAFE_INTEGER;
+
+function cleanCheckpoint(raw) {
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)) return null;
+  const dungeon=saveInt(raw.dungeon,0,4), level=saveInt(raw.level,0,4);
+  const seed=saveInt(raw.seed,0,4294967295), stats=saveObject(raw.stats);
+  const data={version:SAVE_VERSION,dungeon,level,seed,furthest:saveInt(raw.furthest,dungeon,4),complete:raw.complete===true,
+    difficulty:ALLOWED_DIFFICULTIES.includes(raw.difficulty)?raw.difficulty:'Easy',
+    checkpoint:['camp0','camp5','camp10','camp14'].includes(raw.checkpoint)?raw.checkpoint:'camp0',
+    coins:saveInt(raw.coins,0,SAVE_LIMIT),xp:saveInt(raw.xp,0,SAVE_LIMIT),
+    materials:Array.from({length:5},(_,i)=>saveInt(raw.materials?.[i],0,SAVE_LIMIT)),
+    upgrades:HEROES.map((_,i)=>[0,1,2].map(slot=>saveInt(raw.upgrades?.[i]?.[slot],0,SKILL_TIERS))),
+    ultimateRanks:HEROES.map((_,i)=>saveInt(raw.ultimateRanks?.[i],1,ULTIMATE_MAX)),
+    stats:{kills:saveInt(stats.kills,0,SAVE_LIMIT),time:saveNumber(stats.time,0,SAVE_LIMIT),xpEarned:saveInt(stats.xpEarned,0,SAVE_LIMIT)},
+    tuning:sanitizeTuning(raw.tuning),gearLocked:raw.gearLocked!==false,
+    bosses:saveList(raw.bosses).filter(k=>Number.isInteger(k)&&k>=0&&k<5),rematches:{},realms:{}};
+  if(Number.isInteger(raw.legacyFloor)&&raw.legacyFloor>=0&&raw.legacyFloor<25) data.legacyFloor=raw.legacyFloor;
+  for(let floor=0;floor<25;floor++) {
+    if(floor<5) data.rematches[floor]=saveInt(raw.rematches?.[floor],0,SAVE_LIMIT);
+    const realm=saveObject(raw.realms?.[floor]);
+    if(!Object.keys(realm).length) continue;
+    const markers=value=>saveList(value).filter(i=>Number.isInteger(i)&&i>=0&&i<16);
+    const changes=(value,fields)=>Object.fromEntries(Object.entries(saveObject(value)).flatMap(([id,entry])=>{
+      if(!/^\d+$/.test(id)||!entry||typeof entry!=='object') return [];
+      const patch=Object.fromEntries(fields.flatMap(key=>Number.isFinite(entry[key])?[[key,entry[key]]]:[]));
+      if(!Number.isFinite(patch.x)||!Number.isFinite(patch.y)) {delete patch.x;delete patch.y;}
+      return [[id,patch]];
+    }));
+    const entry={version:saveInt(realm.version,1,2,2),chart:realm.chart===true,
+      explored:markers(realm.explored),opened:safeStrings(realm.opened),keys:safeStrings(realm.keys),
+      discovered:safeStrings(realm.discovered),gems:saveList(realm.gems).filter(id=>typeof id==='string'||Number.isInteger(id)),
+      survey:typeof realm.survey==='string'&&/^[0-9a-f]{1,3500}$/.test(realm.survey)?realm.survey:'',
+      density:saveNumber(realm.density,0.01,100,10),
+      enemies:changes(realm.enemies,['x','y','hp','maxHp']),props:changes(realm.props,['x','y','hp','angle']),
+      loot:saveList(realm.loot).filter(d=>d&&Number.isFinite(d.x)&&Number.isFinite(d.y)&&Number.isInteger(d.kind)&&d.kind>=-3&&d.kind<5)
+        .map(d=>({x:d.x,y:d.y,kind:d.kind,qty:saveInt(d.qty,1,SAVE_LIMIT),key:typeof d.key==='string'?d.key:undefined,
+          ...(d.kind===-3?{item:d.item&&cleanSavedItem({...d.item,id:1}),recipient:d.recipient===null?null:saveInt(d.recipient,0,3,null)}:{})})).filter(d=>d.kind!==-3||d.item)};
+    if(Number.isInteger(realm.seed)&&realm.seed>=0&&realm.seed<=4294967295) entry.seed=realm.seed;
+    data.realms[floor]=entry;
+  }
+  if(raw.inventory&&typeof raw.inventory==='object') {
+    const inventory=raw.inventory,lookup=new Map();
+    for(const source of saveList(inventory.items)) {
+      const item=cleanSavedItem(source);
+      if(item) lookup.set(item.id,item);
+    }
+    const used=new Set();
+    const equipped=HEROES.map((_,kind)=>{
+      const row={};
+      for(const slot of Object.keys(GEAR_SLOTS)) {
+        const id=inventory.equipped?.[kind]?.[slot],item=lookup.get(id);
+        if(!item||used.has(id)||!gearSlot(item,slot,kind)) continue;
+        if(slot==='offhand'&&!offhandFits(lookup.get(row.weapon),item,kind)) continue;
+        row[slot]=id;used.add(id);
+      }
+      return row;
+    });
+    data.inventory={items:[...lookup.values()],equipped,revision:saveInt(inventory.revision,0,SAVE_LIMIT),
+      next:[...lookup.values()].reduce((n,item)=>Math.max(n,item.id,item.rune?.id||0),saveInt(inventory.next,0,SAVE_LIMIT))};
+  }
+  return data;
+}
+
+function cleanSavedItem(value) {
+  if(!value||typeof value.type!=='string'||!Object.hasOwn(GEAR,value.type)&&!Object.hasOwn(RUNE_TYPES,value.type)) return null;
+  const id=saveInt(value.id,1,SAVE_LIMIT,0);
+  if(!id) return null;
+  const item={id,type:value.type,tier:saveInt(value.tier,-3,30,1)||1,enhance:saveInt(value.enhance,0,10),
+    hero:saveInt(value.hero,0,3),favorite:value.favorite===true};
+  if(GEAR[item.type]&&value.rune&&Object.hasOwn(RUNE_TYPES,value.rune.type)) {
+    const rune=cleanSavedItem(value.rune);
+    if(rune) item.rune=rune;
+  }
+  return item;
+}
+
+function escapeMarkup(value) {
+  return String(value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+
+
+'use strict';
+
 const $=id=>document.getElementById(id);
 const basePrefs={mirrored:false,full:true,guide:false,shortcuts:false,music:0.42,sound:0.61,muted:false,hero:0,difficulty:'Easy',dev:false,
-  hudBG:1,hudOpacity:1,hideQuick:true,hudFill:false,hideGestures:true,hidePowers:true};
+  hudBG:1,hudOpacity:1,heroLight:1,attackLight:1,hideQuick:true,hudFill:false,hideGestures:true,hidePowers:true};
 const STORE='dragndelve.v1.';
 const get=(key,fallback=null)=>{
   try {return JSON.parse(localStorage.getItem(STORE+key)) ?? fallback;} catch {return fallback;}
@@ -21511,14 +21815,47 @@ const get=(key,fallback=null)=>{
 const put=(key,value)=>{
   try {localStorage.setItem(STORE+key,JSON.stringify(value));return true;} catch {return false;}
 };
-function validSave(key) {
-  const value=get(key);
-  return isCampaign(value)?value:null;
+function readExpedition(key) {
+  const record=get(SAVE_PREFIX+key), raw=record?.checkpoint??(['solo','coop','handoff'].includes(key)?get(key):null);
+  const checkpoint=cleanCheckpoint(raw);
+  if(!checkpoint) return null;
+  return {key,checkpoint,name:typeof record?.name==='string'?record.name.slice(0,60):
+    ({solo:'Solo expedition',coop:'Co-op expedition',handoff:'Handed-off expedition'}[key]||'Expedition'),
+    version:typeof record?.version==='string'&&/^v?\d+(\.\d+){1,2}$/.test(record.version)?record.version:'0.1.7',
+    updated:Number.isFinite(record?.updated)?record.updated:0,hero:saveInt(record?.hero,0,3),
+    coOp:record?.coOp===true||key==='coop'||key==='handoff'};
+}
+function expeditionList() {
+  const keys=new Set(['solo','coop','handoff',...saveList(get('expedition-index'))]);
+  try {
+    for(let i=0;i<localStorage.length;i++) {
+      const key=localStorage.key(i);
+      if(key?.startsWith(STORE+SAVE_PREFIX)) keys.add(key.slice((STORE+SAVE_PREFIX).length));
+    }
+  } catch {}
+  return [...keys].filter(key=>typeof key==='string'&&/^[a-z0-9-]{1,70}$/.test(key))
+    .map(readExpedition).filter(Boolean).sort((a,b)=>b.updated-a.updated);
+}
+function latestExpedition() {return readExpedition(get('expedition-active'))||expeditionList()[0]||null;}
+function createSaveSlot() {return Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);}
+function saveExpedition(key,checkpoint) {
+  if(!key) return false;
+  const name=saveTitle||readExpedition(key)?.name||'Expedition';
+  if(!put(SAVE_PREFIX+key,{version:GAME_VERSION,name,updated:Date.now(),hero:game?.seats[localPlayer]??localHero,coOp:networked,checkpoint})) return false;
+  put('expedition-index',[...new Set([key,...saveList(get('expedition-index'))])]);
+  put('expedition-active',key);return true;
 }
 const prefs={...basePrefs,...get('settings',{})};
 if (![0,1,2,3].includes(prefs.hero)) prefs.hero=0;
 if (!ALLOWED_DIFFICULTIES.includes(prefs.difficulty)) prefs.difficulty='Easy';
 prefs.zones=sanitizeZones(prefs.zones);
+prefs.desktop=HEROES.map((_,i)=>Object.fromEntries(DESKTOP_KEYS.flatMap(key=>{
+  const id=prefs.desktop?.[i]?.[key];
+  return id===null||validPower(id)?[[key,id]]:[];
+})));
+prefs.heroLight=saveNumber(prefs.heroLight,1,1.8,1);
+prefs.attackLight=saveNumber(prefs.attackLight,1,2.2,1);
+
 prefs.hudLayout=cleanHudLayout(prefs.hudLayout);
 const previousBindings=Array.isArray(prefs.bindings)?checkBindings(prefs.bindings):null;
 prefs.combatProfiles=HEROES.map((_,i)=>cleanCombatProfile(prefs.combatProfiles?.[i],previousBindings?.[i]));
@@ -21532,18 +21869,19 @@ const touchProfile=()=>prefs.dev?devProfile:null;
 const worldProfile=()=>prefs.dev?Object.fromEntries(Object.entries(devProfile).filter(([key])=>!key.startsWith('touch.'))):{};
 
 const view=new DungeonView($('dungeon'));
+view.lightSettings={hero:prefs.heroLight,attack:prefs.attackLight};
 const hudLayout=new DelveHud($('arenaHud'));
 hudLayout.opacity(prefs.hudBG,prefs.hudOpacity);
 const audio=new DelveAudio();
 audio.volume(prefs.music,prefs.sound,prefs.muted);
 
 let game=null, current=null, map=null, modal=null, lobby=null, mode='home', networked=false;
-let saveKey='solo', session=null, localPlayer='solo', mapKey='', bannerUntil=0, toastUntil=0, partyUntil=0;
+let saveKey='solo', saveTitle='', draftTitle='', desktopHero=0, session=null, localPlayer='solo', mapKey='', bannerUntil=0, toastUntil=0, partyUntil=0;
 let lastEvent=0, sceneKey='', localHero=0, resumePrepped=null, initialRequest=false, lastFrame=performance.now();
 let shopTab=0,cart=[0,0,0,0,0],pendingCart=null, shopQuote=null, shopKey='', worldPick=0, worldKey='', worldActive=0, worldTransition=false, armedSlot=null;
 const gearUI={query:{},page:null,request:0,revision:-1,tab:'inventory',portrait:null,filterTap:null};
 let miniVisible=false,menuTrail=[],tierPreview={hero:0,slot:0};
-let waypoint=null,mapPing='',damageUntil=0;
+let waypoint=null,mapPing='',damageUntil=0,mapRoutes=null,mapHeroView='local';
 const PING_STYLE={go:['Rally','#8bdfa8'],danger:['Danger','#ff938c'],loot:['Loot','#f5ce84'],help:['Help','#c5a7ff']};
 let hudDraft=null,hudOrientation='portrait',bindingTester=null;
 const choicesByPlayer=new Map();
@@ -21557,6 +21895,7 @@ const input=new DelveInput($('dungeon'),view,{
   zones:()=>prefs.zones,
   bindings:kind=>combatBindings(prefs.combatProfiles[kind],current?.heroes[kind]),
   combatTiming:()=>prefs.combatTiming,
+  desktop:hero=>desktopBindings(prefs.combatProfiles[hero.kind],hero,prefs.desktop[hero.kind]),
   readyPreference:(kind,power)=>prefs.combatProfiles[kind].slots.find(slot=>slot.power===power)?.ready,
   ultimateRadius:hero=>{
     const box=$('dungeon').getBoundingClientRect();
@@ -21588,7 +21927,8 @@ const input=new DelveInput($('dungeon'),view,{
   }
 });
 const combatHud=new CombatHud($('arenaHud'),$('combatWeb'),{
-  canUse:()=>!!context(),use:power=>input.shortcut(power),armed:()=>armedSlot
+  canUse:()=>!!context(),use:power=>input.shortcut(power),armed:()=>armedSlot,
+  desktop:hero=>desktopBindings(prefs.combatProfiles[hero.kind],hero,prefs.desktop[hero.kind])
 });
 const combatEditor=new CombatEditor($('panelBody'),()=>renderPanel(),kind=>current?.heroes[kind]);
 function updateCharge(elapsed) {
@@ -21615,7 +21955,7 @@ const zoneEditor=new ZoneEditor($('zoneEditor'),{
 });
 
 const multiplayer=PlayLink.create({
-  mount:$('playlinkMount'),gameId:'dragndelve',gameVersion:'0.1.7',maxPlayers:4,minPlayers:1,
+  mount:$('playlinkMount'),gameId:'dragndelve',gameVersion:GAME_VERSION,allowLateJoin:true,simpleLobby:true,maxPlayers:4,minPlayers:1,
   initialSettings:{difficulty:prefs.difficulty,resume:false},
   validateSettings:s=>!!s&&ALLOWED_DIFFICULTIES.includes(s.difficulty)&&typeof s.resume==='boolean',
   captureState:()=>game?.transfer(),
@@ -21629,42 +21969,66 @@ multiplayer.on('state',s=>{
     if (s.isHost) choicesByPlayer.set(s.localId,prefs.hero);
     else multiplayer.send({kind:'preference',hero:prefs.hero});
   }
-  if (s.phase==='lobby'&&s.isHost&&validSave('coop')&&before.phase!=='lobby'&&s.directorId===s.localId) {
-    multiplayer.setSettings({difficulty:validSave('coop').difficulty,resume:true});
-  }
+  if(s.isOpen&&!before.isOpen) input.reset();
+  if(!s.isOpen&&before.isOpen&&mode==='arena'&&!modal) $('dungeon').focus({preventScroll:true});
   if (networked && game && s.phase==='game' && s.isHost) {
     const available=s.players.map(p=>p.id).filter(id=>!s.recovering.includes(id));
     const signature=available.sort().join('|');
     if (signature!==game.onlineSignature) {
       game.onlineSignature=signature;
+      const roster=new Set(s.players.map(p=>p.id));
+      const seats=game.seats;
+      for(const id of Object.keys(seats)) if(!roster.has(id)) {
+        game.command(id,{type:'cancel'});
+        delete seats[id];playerRates.delete(id);
+      }
+      for(const id of available) if(!Object.hasOwn(seats,id)) {
+        const free=game.heroes.filter(h=>!Object.values(seats).includes(h.kind));
+        const hero=free.find(h=>h.status==='up')||free[0];
+        if(hero) seats[id]=hero.kind;
+      }
       game.setOnline(available);
+      if(game.homeExpedition) {game.homeExpedition.seats={...seats};game.homeExpedition.setOnline(available);}
+      nextSnapshot=0;
     }
   }
   if (modal==='coop-config'&&s.phase==='lobby') renderPanel();
 });
 multiplayer.on('start-request',()=>{
-  if (!lobby.isHost || lobby.phase!=='lobby') return;
-  const roster=lobby.players.map(p=>p.id);
-  const used=new Set();
-  const seats=Object.fromEntries(roster.map(id=>{
-    const preferred=id===lobby.localId?prefs.hero:choicesByPlayer.get(id);
-    const kind=[preferred,0,1,2,3].find(v=>Number.isInteger(v)&&!used.has(v));
-    used.add(kind);
-    return [id,kind];
-  }));
-  saveKey='coop';
-  const from=lobby.settings?.resume ? validSave(saveKey) : null;
-  const save=from || newCampaign(lobby.settings?.difficulty||prefs.difficulty);
-  resumePrepped={save,seats,make:!from};
-  multiplayer.startGame({seats,dungeon:save.dungeon,level:save.level,difficulty:save.difficulty});
+  if(!lobby.isHost||lobby.phase!=='lobby') return;
+  multiplayer.close();draftTitle='';setModal('host-start');
 });
+function launchCoop(record=null,attach=false) {
+  if(!lobby.isHost||lobby.phase!=='lobby'||!lobby.players.every(p=>p.ready)) return;
+  const used=new Set(), hostKind=attach?localHero:prefs.hero;
+  const seats=Object.fromEntries(lobby.players.map(({id})=>{
+    const preferred=id===lobby.localId?hostKind:choicesByPlayer.get(id);
+    const kind=[preferred,0,1,2,3].find(i=>Number.isInteger(i)&&!used.has(i));
+    used.add(kind);return [id,kind];
+  }));
+  const save=record?.checkpoint||newCampaign(prefs.difficulty);
+  const key=attach?saveKey:record?.key||createSaveSlot(), title=attach?saveTitle:record?.name||draftTitle.trim()||'Co-op expedition';
+  resumePrepped={save,seats,make:!record,attach,key,title};
+  const run=attach?(game.homeExpedition||game).data:save;
+  if(!multiplayer.startGame({seats,dungeon:run.dungeon,level:run.level,difficulty:run.difficulty})) {
+    resumePrepped=null;setModal(null);multiplayer.open();showBanner('All connected players must be ready.',3000);
+  }
+}
+
 multiplayer.on('game-start',({id,data,resuming})=>{
   if (!data?.seats || !lobby.localId) return;
   networked=true; session=id; localPlayer=lobby.localId;
   multiplayer.close();
   if (lobby.isHost && resumePrepped) {
-    const {save,seats,make}=resumePrepped;resumePrepped=null;
-    begin(save,seats,make);return;
+    const {save,seats,make,attach,key,title}=resumePrepped;resumePrepped=null;
+    saveKey=key;saveTitle=title;
+    if(attach&&game) {
+      game.command('solo',{type:'cancel'});
+      game.seats={...seats};game.setOnline(Object.keys(seats));
+      if(game.homeExpedition) {game.homeExpedition.seats={...seats};game.homeExpedition.setOnline(Object.keys(seats));}
+      setModal(null);adopt(game.snapshot());sendSnapshot();return;
+    }
+    put('expedition-active',key);begin(save,seats,make);return;
   }
   if (lobby.isHost && game) return;
   game=null;current=null;map=null;mapKey='';sceneKey='';lastEvent=0;
@@ -21720,7 +22084,7 @@ multiplayer.on('handoff',({hostId,isHost,checkpoint})=>{
   input.reset(false);
   if (isHost && checkpoint) {
     game=Expedition.restore(checkpoint,hooks());
-    saveKey='handoff';put(saveKey,(game.homeExpedition||game).saved);
+    saveKey=createSaveSlot();saveTitle='Handed-off expedition';saveExpedition(saveKey,(game.homeExpedition||game).saved);
     game.setOnline(lobby.players.map(p=>p.id).filter(id=>!lobby.recovering.includes(id)));
     game.onlineSignature=null;
     nextSnapshot=0;adopt(game.snapshot());
@@ -21752,9 +22116,9 @@ function startBossRematch(dungeon) {
   if(networked&&!lobby.isHost) return;
   const fromOverworld=mode==='world'&&!worldTransition;
   if(!game) {
-    const saved=validSave('solo');
+    const record=latestExpedition(), saved=record?.checkpoint;
     if(!saved||!rematchUnlocked(saved,dungeon)) return;
-    startSolo(saved.difficulty,prefs.hero,true);
+    startSolo(saved.difficulty,prefs.hero,true,record);
   }
   const arena=game.startRematch(dungeon);
   if(!arena) return;
@@ -21780,7 +22144,7 @@ function sendPartyPing(point,kind='go') {
   command({type:'ping',kind,x:target.x,y:target.y});
 }
 function context() {
-  if (!current || mode!=='arena' || modal || zoneEditor.open || lobby.handoffPending&&networked || current.scene!=='play') return null;
+  if (!current || mode!=='arena' || modal || zoneEditor.open || lobby.isOpen || lobby.handoffPending&&networked || current.scene!=='play') return null;
   const hero=current.heroes[localHero];
   if (!hero) return null;
   return {state:current,map,kind:localHero,hero};
@@ -21791,7 +22155,7 @@ function command(action) {
 }
 function hooks() {
   return {
-    save:value=>{if (!put(saveKey,value)) showBanner('This browser could not save the checkpoint.',4500);},
+    save:value=>{if (!saveExpedition(saveKey,value)) showBanner('This browser could not save the checkpoint.',4500);},
     controller:()=>networked?(lobby.controllerId||lobby.hostId):localPlayer,
     host:()=>networked?lobby.hostId:localPlayer,
   };
@@ -21805,12 +22169,13 @@ function begin(save,seats,make=false) {
   adopt(game.snapshot());
   if (networked) sendSnapshot();
 }
-function startSolo(difficulty,hero,resume=false) {
-  networked=false;localPlayer='solo';session=null;saveKey='solo';
+function startSolo(difficulty,hero,resume=false,record=resume?latestExpedition():null) {
+  if(resume&&!record) return;
+  networked=false;localPlayer='solo';session=null;
+  saveKey=record?.key||createSaveSlot();saveTitle=record?.name||draftTitle.trim()||'Expedition';
+  put('expedition-active',saveKey);
   audio.unlock();fullScreen();
-  const existing=resume?validSave('solo'):null;
-  if (resume&&!existing) return;
-  begin(existing||newCampaign(difficulty),{solo:hero},!existing);
+  begin(record?.checkpoint||newCampaign(difficulty),{solo:hero},!record);
 }
 function goHome() {
   input.reset(false);networked=false;session=null;game=null;current=null;map=null;mapKey='';sceneKey='';localPlayer='solo';
@@ -21838,9 +22203,9 @@ function showParty() {
   }
 }
 function updateResume() {
-  const save=validSave('solo');
+  const record=latestExpedition(),save=record?.checkpoint;
   $('resume').disabled=!save;
-  $('resumeDetail').textContent=save?(save.complete?'Expedition won':DUNGEONS[save.dungeon].levels[save.level][0]):'';
+  $('resumeDetail').textContent=save?(save.complete?'Expedition won':record.name):'';
 }
 async function fullScreen(manual=false) {
   if ((!manual&&!prefs.full)||document.fullscreenElement||document.webkitFullscreenElement||initialRequest) return;
@@ -21892,8 +22257,9 @@ function adopt(state) {
   const seat=state.seats[localPlayer]??prefs.hero;
   if(networked&&current?.serial===state.serial&&localHero===seat&&
      (state.heroes[seat].hits||0)>(current.heroes[seat].hits||0)) damageUntil=performance.now()+390;
-  if (mapIdentity!==mapKey) {
+  if(mapIdentity!==mapKey) {
     map=makeDungeon(state.dungeon,state.level,state.density,state.seed);
+    mapRoutes=surveyRoutes(map);
     mapKey=mapIdentity;
   }
   const priorKind=localHero, lockChanged=current?.gearLocked!==state.gearLocked||current?.playerCount!==state.playerCount;
@@ -21906,7 +22272,7 @@ function adopt(state) {
   lastProjection=performance.now();
   localHero=state.seats[localPlayer]??prefs.hero;
   if (priorKind!==localHero) {
-    input.clearAbility();combatHud.reset();
+    input.clearAbility();updateCharge(null);combatHud.reset();
   }
   for (const e of state.events) {
     if (e.id<=lastEvent) continue;
@@ -21955,6 +22321,7 @@ function setModal(name,reset=true,back=null) {
   if (was==='map'&&name!==was) {overlayTouches.clear();mapTap=0;mapPing='';}
   if (was==='bindings'&&name!==was) {bindingTester?.reset(false);bindingTester=null;combatEditor.close();}
   if (name) combatHud.reset();
+  else if(mode==='arena'&&!lobby.isOpen) $('dungeon').focus({preventScroll:true});
   if (was==='hud-layout'&&name!==was) hudDraft=null;
   modal=name;
   if (back&&was===back) menuTrail.push(back);
@@ -21983,6 +22350,7 @@ function closeMap() {
 }
 function dismissPanel() {
   if (modal==='map') {closeMap();return;}
+  if(modal==='host-start') {setModal(null);multiplayer.open();return;}
   if(modal==='rematch-result') {if(!networked||lobby.isHost) returnFromRematch();return;}
   if (menuTrail.length) {
     const back=menuTrail.at(-1), trail=menuTrail.slice(0,-1);
@@ -21992,6 +22360,7 @@ function dismissPanel() {
   if (mode==='arena') $('dungeon').focus({preventScroll:true});
 }
 function escapeGame() {
+  if(lobby.isOpen) {multiplayer.close();return;}
   if (zoneEditor.open) {zoneEditor.finish(false);return;}
   if (modal) { if (modal==='victory') leaveRun();else dismissPanel();return; }
   if (mode==='world'&&!worldTransition) show('home');
@@ -22013,7 +22382,7 @@ function openWorld(active=false,selected=0,animate=false) {
   drawWorld(animate);
 }
 function drawWorld(animate=false) {
-  const save=validSave('solo');
+  const save=latestExpedition()?.checkpoint;
   const here=worldTransition?(current?.next??0):(save?.dungeon??0);
   const furthest=worldTransition?(current?.furthest??0):(save?.furthest??0);
   const coords=DUNGEONS.map(d=>d.map);
@@ -22311,6 +22680,7 @@ function characterScreenMarkup(hero,page) {
     ['Damage multiplier',base('damage')*(weaker?.66:1),base('damage'),2,'×'],
     ['Equipment damage',kit.damage,0,1,''],
     ['Equipment range',kit.range,0,0,' px'],
+    ['Light reach',(k===2?225:208)+(kit.light||0),k===2?225:208,0,''],
     ['Curse resistance',100*Math.min(.65,kit.resist||0),0,1,'%'],
     ['Cooldown recovery',status.cool>current.t?.65:1,1,2,'×'],
     ['Health regeneration',(2.2+hero.maxHp*.0058)*tuned(tuning,'party.regen'),(2.2+base('hp')*.0058)*tuned(tuning,'party.regen'),2,' HP/s']
@@ -22419,27 +22789,61 @@ function refreshInventorySearch() {
   if(search) search.value=gearUI.query.search;
 }
 
+function saveNameField() {
+  return '<label class="panel-select">Expedition name <input id="saveTitle" maxlength="60" placeholder="Expedition" value="'+escapeMarkup(draftTitle)+'"></label>';
+}
+function saveChoices() {
+  const records=expeditionList();
+  return records.length?'<div class="save-records">'+records.map(record=>{
+    const save=record.checkpoint;
+    const level=save.complete?'Completed':DUNGEONS[save.dungeon].levels[save.level][0];
+    return '<button data-save-slot="'+record.key+'"><strong>'+escapeMarkup(record.name)+'</strong>'+
+      '<small>'+level+' · '+save.difficulty+' · v'+record.version.replace(/^v/,'')+' · '+(record.coOp?'Co-op':'Solo')+'</small></button>';
+  }).join('')+'</div>':'<p>No Waystone saves yet.</p>';
+}
+function desktopMarkup() {
+  const hero=current?.heroes[desktopHero]||{kind:desktopHero,upgrades:[0,0,0],kit:{moves:[]}};
+  const profile=prefs.combatProfiles[desktopHero], custom=prefs.desktop[desktopHero];
+  const defaults=desktopBindings(profile,hero);
+  const powers=[...new Set([...availableActions(hero),'ultimate',...profile.slots.map(slot=>slot.power).filter(validPower),...Object.values(custom).filter(validPower)])];
+  const rows=DESKTOP_KEYS.map(key=>{
+    const id=custom[key],label=defaults[key]!==undefined?actionInfo(hero,defaults[key]).name:'Unassigned';
+    return '<label class="panel-select">'+desktopLabel(key)+'<select data-desktop-key="'+key+'" aria-label="'+desktopLabel(key)+'">'+
+      slotOption('default','Default · '+label,id===undefined)+slotOption('','Unassigned',id===null)+
+      powers.map(power=>slotOption(power,powerName(actionInfo(hero,power)),id===power)).join('')+'</select></label>';
+  });
+  return '<p>Move with WASD or the arrow keys. Aim with the mouse. Hold a bound key or button to channel or charge, and release to stop or cast.</p>'+
+    '<div class="option-grid">'+heroOptions(desktopHero,'desktop-hero')+'</div><div class="desktop-bindings">'+rows.join('')+'</div>'+
+    '<div class="panel-actions">'+panelButton('Reset this hero','desktop-reset')+panelButton('Done','dismiss','primary')+'</div>';
+}
 function renderPanel() {
   const title=$('panelTitle'), body=$('panelBody');
   if (!modal) return;
   if (modal==='new') {
     title.textContent='New expedition';
-    body.innerHTML='<h3>Choose a hero</h3><div class="option-grid">'+heroOptions(prefs.hero)+'</div><h3>Difficulty</h3><div class="option-grid">'+
+    body.innerHTML=saveNameField()+'<h3>Choose a hero</h3><div class="option-grid">'+heroOptions(prefs.hero)+'</div><h3>Difficulty</h3><div class="option-grid">'+
       difficultyOptions(prefs.difficulty)+'</div><div class="panel-actions">'+panelButton('Enter the Broken Keep ↗','start','primary')+'</div>';
-  } else if (modal==='overwrite') {
-    title.textContent='Start a new expedition?';
-    body.innerHTML='<p>This replaces the saved solo expedition at the next Waystone.</p><div class="panel-actions">'+
-      panelButton('Replace solo expedition','start-confirm','danger')+panelButton('Keep my expedition','dismiss')+'</div>';
+  } else if(modal==='saves') {
+    title.textContent='Continue expedition';
+    body.innerHTML=saveChoices('solo')+'<div class="panel-actions">'+panelButton('New expedition','new-slot')+'</div>';
+  } else if(modal==='host-start') {
+    title.textContent='Choose a co-op expedition';
+    if(game&&!networked) body.innerHTML='<p>Invite the lobby into the expedition you are playing.</p>'+
+      '<div class="panel-actions">'+panelButton('Continue current expedition together','host-attach','primary')+
+      panelButton('Return to lobby','open-playlink')+'</div>';
+    else body.innerHTML='<h3>Continue from a Waystone</h3>'+saveChoices('coop')+
+      '<h3>Start a new expedition</h3>'+saveNameField()+'<div class="option-grid">'+difficultyOptions(prefs.difficulty)+'</div>'+
+      '<div class="panel-actions">'+panelButton('Start new co-op expedition','host-new','primary')+panelButton('Return to lobby','open-playlink')+'</div>';
   } else if (modal==='coop-config') {
-    title.textContent='Co-op expedition';
-    const managed=lobby.phase==='lobby'&&lobby.directorId===lobby.localId;
-    const save=validSave('coop');
-    const handoff=validSave('handoff');
-    body.innerHTML='<p>One player per device. CPU companions fill the remaining seats.</p><h3>Preferred hero</h3><div class="option-grid">'+heroOptions(prefs.hero)+
-      '</div>'+(managed?'<h3>Host settings</h3><div class="option-grid">'+difficultyOptions(lobby.settings?.difficulty,'lobby-difficulty')+'</div>'+
-      (save?'<div class="settings-list"><label>Use the host’s saved checkpoint<input type="checkbox" id="coopResume" '+(lobby.settings?.resume?'checked':'')+'></label></div>':'')+
-      (handoff?'<p>A checkpoint from a handed-off co-op session is available.</p>'+panelButton('Use handed-off checkpoint','use-handoff'):''):'')+
-      '<div class="panel-actions">'+panelButton(lobby.phase==='lobby'?'Return to PlayLink ↗':'Open PlayLink ↗','open-playlink','primary')+'</div>';
+    title.textContent=networked?'Co-op lobby':'Play together';
+    body.innerHTML='<p>'+(networked?'Open the lobby to invite another player. A connected guest takes over an available companion.':
+      game?'Open or create a lobby. After everyone is ready, choose your current expedition.':
+      'Host a lobby to show your invite. On the second device, choose Join and scan the invite. Scan the reply back on the host. Once everyone is ready, the host chooses an expedition.')+
+      '</p><h3>Preferred hero</h3><div class="option-grid">'+heroOptions(prefs.hero)+'</div>'+
+      '<div class="panel-actions">'+panelButton('Open lobby','open-playlink','primary')+'</div>';
+  } else if(modal==='desktop') {
+    title.textContent='Keyboard and mouse';
+    body.innerHTML=desktopMarkup();
   } else if (modal==='settings') {
     title.textContent='Settings';
     const checked=k=>prefs[k]?'checked':'';
@@ -22449,12 +22853,14 @@ function renderPanel() {
       '<label>Tap skill icons as shortcuts<input type="checkbox" data-pref="shortcuts" '+checked('shortcuts')+'></label>'+
       '<label>HUD background opacity<input type="range" min="0" max="100" value="'+Math.round(prefs.hudBG*100)+'" data-pref="hudBG"></label>'+
       '<label>HUD content opacity<input type="range" min="25" max="100" value="'+Math.round(prefs.hudOpacity*100)+'" data-pref="hudOpacity"></label>'+
+      '<label>Hero light reach<input type="range" min="100" max="180" value="'+Math.round(prefs.heroLight*100)+'" data-pref="heroLight"></label>'+
+      '<label>Attack light intensity<input type="range" min="100" max="220" value="'+Math.round(prefs.attackLight*100)+'" data-pref="attackLight"></label>'+
       '<label>Try full screen when entering<input type="checkbox" data-pref="full" '+checked('full')+'></label>'+
       '<label>Music<input type="range" min="0" max="100" value="'+Math.round(prefs.music*100)+'" data-pref="music" aria-label="Music volume"></label>'+
       '<label>Sound effects<input type="range" min="0" max="100" value="'+Math.round(prefs.sound*100)+'" data-pref="sound" aria-label="Sound effects volume"></label>'+
       '<label>Mute all audio<input type="checkbox" data-pref="muted" '+checked('muted')+'></label>'+
       '<label>Dev tools<input type="checkbox" data-pref="dev" '+checked('dev')+'></label></div>'+
-      '<div class="panel-actions">'+panelButton('Edit touch zones','zones')+panelButton('Combat controls','bindings')+panelButton('Move HUD elements','hud-layout')+
+      '<div class="panel-actions">'+panelButton('Edit touch zones','zones')+panelButton('Keyboard and mouse','desktop')+panelButton('Combat controls','bindings')+panelButton('Move HUD elements','hud-layout')+
       (prefs.dev?panelButton('Dev menu','dev'):'')+
       panelButton('Full screen','fullscreen')+'</div>';
   } else if (modal==='hud-layout') {
@@ -22477,7 +22883,7 @@ function renderPanel() {
       '<p>To pick a hero, tap the movement zone, then hold the second tap. Aim up for Warrior, right for Ranger, down for Wizard, or left for Priest. Release to switch.</p>'+
       '<p>Double-tap a CPU hero and keep the second tap held to drag them. Pull beyond the formation ring to take control.</p>'+
       '<p>Plant both thumbs and swipe up to rally or down to leave followers holding their ground. Tap both for party status. Double-tap both to cycle the mini-map and full map.</p>'+
-      '<h3>Keyboard and mouse</h3><p>WASD or arrow keys move. Aim with the pointer and use 1–3 or click. Hold the skill key to channel. E interacts, Q switches, R rallies, M opens the map, P pings in co-op, and F requests full screen.</p>'+
+      '<h3>Keyboard and mouse</h3><p>WASD or arrow keys move. Aim with the pointer and use the number keys or mouse buttons. Hold a bound key or button to channel or charge. Remap powers in Settings. E interacts, Q switches, R rallies, M opens the map, P pings in co-op, and F requests full screen.</p>'+
       '<div class="panel-actions">'+panelButton('Done','dismiss','primary')+'</div>';
   } else if (modal==='tiers') {
     const {hero:kind,slot}=tierPreview,hero=current.heroes[kind];
@@ -22512,8 +22918,7 @@ function renderPanel() {
         current&&(!networked||lobby.isHost)&&DUNGEONS.some((_,i)=>rematchUnlocked(current,i))?panelButton('Boss rematches','rematches'):'')+
       (prefs.dev?panelButton('Dev menu','dev'):'')+
       (networked&&lobby.isHost?'<div class="settings-list"><label>Lock equipped items in co-op<input data-gear-lock type="checkbox" '+(current?.gearLocked?'checked':'')+'></label></div>':'')+
-      (networked?panelButton('PlayLink lobby','open-playlink')+
-      panelButton('Co-op preferences','coop-config'):'')+panelButton(networked?'Leave co-op':'Return to title','quit-check','danger')+'</div>';
+      (networked?panelButton(lobby.isHost?'Lobby and invites':'Co-op lobby','open-playlink'):panelButton('Invite players into this expedition','coop-config'))+panelButton(networked?'Leave co-op':'Return to title','quit-check','danger')+'</div>';
   } else if (modal==='quit-check') {
     title.textContent='Leave the expedition?';
     body.innerHTML='<p>Progress since the last Waystone is discarded if you reload from that checkpoint.</p><div class="panel-actions">'+
@@ -22521,10 +22926,13 @@ function renderPanel() {
   } else if (modal==='map') {
     const {dungeon,level,stage}=levelDetails();
     title.textContent=level;
-    body.innerHTML='<p>'+dungeon+' · Level '+(current.level+1)+' of 5 · '+stage+'</p>'+(current.chart?'<p>Solid lines are explored. Dashed lines are revealed by the wall map.</p>':'')+
-      '<div class="map-actions"><span>Tap the map to mark a waypoint.</span>'+panelButton('Clear waypoint','waypoint-clear')+
+    body.innerHTML='<p>'+dungeon+' · Level '+(current.level+1)+' of 5 · '+stage+'</p>'+
+      '<div class="map-actions"><label>Trail <select data-map-hero>'+slotOption('local','Controlled hero',mapHeroView==='local')+
+      HEROES.map((h,i)=>slotOption(i,h.name,mapHeroView===String(i))).join('')+'</select></label>'+
+      '<span>Coloured: selected hero · Pale: party'+(current.chart?' · Dashed: wall map':'')+'</span><span class="map-objects"><i>□ Runeforge</i> <b>◇ Waystone</b></span>'+
+      panelButton('Clear waypoint','waypoint-clear')+
       (networked?Object.entries(PING_STYLE).map(([kind,[label]])=>'<button data-map-ping="'+kind+'" aria-pressed="'+(mapPing===kind)+'">'+label+' ping</button>').join(''):'')+
-      '<output id="mapMode"></output></div><canvas id="insideMap" class="map-inside" aria-label="Explored rooms, branches and Waystones"></canvas>';
+      '<output id="mapMode"></output></div><canvas id="insideMap" class="map-inside" aria-label="Explored dungeon routes, Runeforges and Waystones"></canvas>';
     drawLocalMap();
   } else if (modal==='inventory') {
     title.textContent='Party';
@@ -22602,49 +23010,62 @@ function drawMap(canvas,nearby) {
   if (canvas.width!==w||canvas.height!==h) {canvas.width=w;canvas.height=h;}
   const c=canvas.getContext('2d');
   c.clearRect(0,0,w,h);
-  const mini=nearby!==undefined, first=mini&&!current.chart?Math.max(0,nearby-2):0, last=mini&&!current.chart?Math.min(15,nearby+2):15;
-  const used=new Set(current.explored.filter(i=>i>=first&&i<=last));
-  const branches=[...map.branches,...map.secrets.filter(door=>current.opened.includes(door.id)).map(door=>({room:door.room,from:door,to:door.to}))].filter(b=>current.chart||used.has(b.room));
-  const points=map.rooms.slice(first,last+1).concat(branches.map(b=>b.to));
-  const xmin=Math.min(...points.map(p=>p.x))-4*TILE, xmax=Math.max(...points.map(p=>p.x))+4*TILE;
-  const ymin=Math.min(...points.map(p=>p.y))-5*TILE,ymax=Math.max(...points.map(p=>p.y))+5*TILE;
-  const margin=mini?7:16;
-  const transform=a=>[margin+(a.x-xmin)/(xmax-xmin)*(w-margin*2),margin+(a.y-ymin)/(ymax-ymin)*(h-margin*2)];
-  canvas.mapProjection={transform,points:map.rooms.filter(room=>used.has(room.i)||current.chart).concat(branches.map(branch=>branch.to))};
-  c.lineWidth=mini?1.3:2.2;c.strokeStyle='#87958c';
-  for (let i=1;i<map.rooms.length;i++) {
-    const explored=used.has(i)&&used.has(i-1);
-    if ((!explored&&!current.chart)||i<=first||i>last) continue;
-    c.strokeStyle=explored?'#b5c0af':'#5e685f';
-    c.setLineDash(explored?[]:[4,4]);
-    const from=map.rooms[i-1], to=map.rooms[i];
-    const a=transform(from),b=transform(to),m=transform({x:0,y:(to.approach.middle+0.5)*TILE})[1];
-    c.beginPath();c.moveTo(...a);c.lineTo(a[0],m);c.lineTo(b[0],m);c.lineTo(...b);c.stroke();
-  }
-  for (const branch of branches) {
-    const explored=used.has(branch.room);
-    c.strokeStyle=explored?'#b4a480':'#576060';
-    c.setLineDash(explored?[]:[3,4]);
-    c.beginPath();c.moveTo(...transform(map.rooms[branch.room]));c.lineTo(...transform(branch.from));c.lineTo(...transform(branch.to));c.stroke();
+  const mini=nearby!==undefined, local=current.heroes[localHero];
+  const selected=mini||mapHeroView==='local'?localHero:+mapHeroView, mask=1<<selected;
+  const opened=new Set(current.opened), routes=mapRoutes?.parts||[];
+  const bits=surveyRead(current.survey,routes.length);
+  const visibleRoutes=routes.filter((part,i)=>(!part.secret||opened.has(part.secret))&&(current.chart||bits[i]));
+  const points=visibleRoutes.flatMap(({a,b})=>[a,b]);
+  points.push(local);
+  const margin=mini?9:18;
+  const xmin=mini?0:Math.min(...points.map(p=>p.x));
+  const xmax=mini?0:Math.max(...points.map(p=>p.x));
+  const ymin=mini?0:Math.min(...points.map(p=>p.y));
+  const ymax=mini?0:Math.max(...points.map(p=>p.y));
+  const scale=mini?Math.min(w,h)/910:Math.min((w-margin*2)/Math.max(240,xmax-xmin),(h-margin*2)/Math.max(240,ymax-ymin));
+  const center=mini?local:{x:(xmin+xmax)/2,y:(ymin+ymax)/2};
+  const transform=p=>[w/2+(p.x-center.x)*scale,h/2+(p.y-center.y)*scale];
+  const visibleMark=point=>{
+    const [x,y]=transform(point);
+    return x>=0&&x<=w&&y>=0&&y<=h;
+  };
+  const candidates=[];
+  for(const [i,part] of routes.entries()) {
+    const bit=bits[i];
+    if(part.secret&&!opened.has(part.secret)||!bit&&!current.chart) continue;
+    const [ax,ay]=transform(part.a),[bx,by]=transform(part.b);
+    c.setLineDash([]);
+    if(bit) {
+      c.lineWidth=mini?1.8:2.8;
+      c.strokeStyle=bit&mask?HEROES[selected].light:'#a0aca4';
+    } else {
+      c.lineWidth=mini?.8:1.2;c.strokeStyle='#697065';
+      const length=Math.hypot(bx-ax,by-ay);
+      c.setLineDash(length<4?[]:[length*.62,length]);
+    }
+    c.lineCap='round';c.beginPath();c.moveTo(ax,ay);c.lineTo(bx,by);c.stroke();
+    candidates.push(part.mid,part.a,part.b);
   }
   c.setLineDash([]);
-  for (const room of map.rooms) if(room.i>=first&&room.i<=last&&(used.has(room.i)||current.chart)) {
-    const [x,y]=transform(room),size=mini?2:4;
-    if(used.has(room.i)){c.fillStyle=map.theme.trim;c.fillRect(x-size,y-size,size*2,size*2);}
-    else {c.strokeStyle='#68736a';c.strokeRect(x-size,y-size,size*2,size*2);}
+  const inSurvey=point=>current.chart||current.discovered.includes(point.id)||
+    routes.some((part,i)=>bits[i]&&(!part.secret||opened.has(part.secret))&&distance(part.mid,point)<SURVEY_REACH&&
+      traceLine(point,part.mid,(x,y)=>realmPoint(map,x,y,current.gates,opened,point.type==='door'?point.id:undefined,current.traps)).clear);
+  canvas.mapProjection={transform,points:candidates};
+  for(const obj of map.objects) if(['shop','checkpoint','exit','back','door','switch'].includes(obj.type)&&visibleMark(obj)&&inSurvey(obj)) {
+    const point=obj.type==='door'?{x:obj.x+obj.w/2,y:obj.y+obj.h/2}:obj;
+    const [x,y]=transform(point);
+    if(obj.type==='shop') {
+      c.strokeStyle='#d2a6ff';c.strokeRect(x-(mini?2:4),y-(mini?2:4),mini?4:8,mini?4:8);
+    } else mapSymbol(c,x,y,mini?2.5:4,obj.type==='checkpoint'?'#8ce8e2':obj.type==='door'&&opened.has(obj.id)?'#768a7e':'#e4bd76','diamond');
+    if(!mini&&w>430&&['shop','checkpoint'].includes(obj.type)) {
+      const forge=obj.type==='shop';
+      c.fillStyle=forge?'#d2a6ff':'#a8e8e4';c.font='11px system-ui';
+      c.textAlign=forge?'left':'right';c.fillText(obj.name,x+(forge?7:-7),y-4);c.textAlign='start';
+    }
   }
-  for (const door of map.doors) if (used.has(door.room)||used.has(door.room-1)) {
-    const [x,y]=transform({x:door.x+door.w/2,y:door.y+door.h/2});
-    c.fillStyle=current.opened.includes(door.id)?'#778e79':'#deba74';c.fillRect(x-3,y-1.5,6,3);
-  }
-  for(const gem of map.gems) if(used.has(gem.room)&&!current.gems.includes(gem.id)) {
+  for(const gem of map.gems) if(!current.gems.includes(gem.id)&&visibleMark(gem)&&inSurvey(gem)) {
     const [x,y]=transform(gem);c.fillStyle='#84e5da';c.fillRect(x-2,y-2,4,4);
   }
-  for (const obj of map.objects) if (current.discovered.includes(obj.id)) {
-    if (obj.y<ymin||obj.y>ymax) continue;
-    const [x,y]=transform(obj);c.fillStyle='#89d5db';c.fillRect(x-3,y-3,6,6);
-  }
-  const visibleMark=point=>point.x>=xmin&&point.x<=xmax&&point.y>=ymin&&point.y<=ymax;
   for(const ping of current.pings) if(visibleMark(ping)) {
     const [x,y]=transform(ping);
     mapSymbol(c,x,y,mini?5:8,PING_STYLE[ping.kind][1],'ring');
@@ -22654,7 +23075,7 @@ function drawMap(canvas,nearby) {
     mapSymbol(c,x,y,mini?4:7,'#9edefd','diamond');
   }
   for (const hero of current.heroes) {
-    if (hero.x<xmin||hero.x>xmax||hero.y<ymin||hero.y>ymax) continue;
+    if(!visibleMark(hero)) continue;
     const [x,y]=transform(hero);c.fillStyle=HEROES[hero.kind].color;
     c.beginPath();c.arc(x,y,hero.kind===localHero?(mini?3.5:5):(mini?2.2:3),0,PI*2);c.fill();
     if(rescueInfo(hero)) mapSymbol(c,x,y,mini?4:7,'#ffc391','ring');
@@ -22677,7 +23098,7 @@ function markMap(event) {
     if(d<distance) {distance=d;closest=point;}
   }
   if(distance>Math.max(24,target.height/20)) {
-    $('mapMode').textContent='Tap an explored or revealed room or branch.';
+    $('mapMode').textContent='Tap an explored or revealed section of the route.';
     return;
   }
   if(mapPing) {
@@ -22721,6 +23142,7 @@ document.addEventListener('click',e=>{
     return;
   }
   if (d.open) {
+    if(d.open==='new') draftTitle='';
     audio.unlock();
     if(d.open==='inventory') openGear();
     setModal(d.open);return;
@@ -22738,6 +23160,16 @@ document.addEventListener('click',e=>{
     put('settings',prefs);renderPanel();return;
   }
   if(modal==='bindings'&&combatEditor.click(d)) return;
+  if(d.saveSlot&&['saves','host-start'].includes(modal)) {
+    const record=readExpedition(d.saveSlot);
+    if(record) {
+      if(modal==='host-start') launchCoop(record);
+      else startSolo(record.checkpoint.difficulty,record.hero,true,record);
+    }
+    return;
+  }
+  if(d.desktopHero!==undefined&&modal==='desktop') {desktopHero=+d.desktopHero;renderPanel();return;}
+
   if(d.ultimateBuy!==undefined&&modal==='shop'&&current) {
     command({type:'ultimate-upgrade',hero:+d.ultimateBuy,expected:+d.expected});return;
   }
@@ -22869,13 +23301,14 @@ document.addEventListener('click',e=>{
     openCombatEditor(gearUI.query.hero,modal);return;
   }
   if(action==='inventory'&&current){openGear();setModal('inventory',true,modal);return;}
-  if (action==='continue') startSolo(prefs.difficulty,prefs.hero,true);
-  if (action==='start') {
-    if (validSave('solo')) setModal('overwrite');
-    else startSolo(prefs.difficulty,prefs.hero);
-  }
-  if (action==='start-confirm') startSolo(prefs.difficulty,prefs.hero);
-  if (action==='world') {fullScreen();openWorld(false,validSave('solo')?.dungeon??0);}
+  if(action==='desktop'&&modal==='settings') {desktopHero=current?localHero:prefs.hero;setModal('desktop',true,'settings');return;}
+  if(action==='desktop-reset'&&modal==='desktop') {prefs.desktop[desktopHero]={};put('settings',prefs);renderPanel();return;}
+  if(action==='continue') {setModal('saves');return;}
+  if(action==='new-slot') {draftTitle='';setModal('new',true,'saves');return;}
+  if(action==='start') {startSolo(prefs.difficulty,prefs.hero);return;}
+  if(action==='host-new'&&modal==='host-start') {launchCoop();return;}
+  if(action==='host-attach'&&modal==='host-start'&&game&&!networked) {launchCoop(null,true);return;}
+  if (action==='world') {fullScreen();openWorld(false,latestExpedition()?.checkpoint.dungeon??0);}
   if(action==='world-rematch'&&mode==='world') {fullScreen();startBossRematch(worldPick);return;}
   if(action==='return-rematch') {returnFromRematch();return;}
   if(action==='rematches'&&current&&!current.rematch&&(!networked||lobby.isHost)) {setModal('rematches',true,modal);return;}
@@ -22885,17 +23318,11 @@ document.addEventListener('click',e=>{
     fullScreen();
     if (worldTransition) {
       if (worldPick===worldActive) command({type:'enter',dungeon:worldPick});
-    } else if (validSave('solo')) startSolo(prefs.difficulty,prefs.hero,true);
+    } else if (latestExpedition()) setModal('saves');
     else setModal('new');
   }
   if (action==='multiplayer'||action==='coop-config') setModal('coop-config');
-  if (action==='open-playlink') {fullScreen();setModal(null);multiplayer.open();}
-  if (action==='use-handoff') {
-    const from=validSave('handoff');
-    if (from) {
-      put('coop',from);multiplayer.setSettings({difficulty:from.difficulty,resume:true});renderPanel();
-    }
-  }
+  if(action==='open-playlink') {fullScreen();input.reset();setModal(null);multiplayer.open();return;}
   if (action==='quit-check') setModal('quit-check');
   if (action==='quit') leaveRun();
   if (action==='map') toggleMap();
@@ -22919,6 +23346,7 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('input',e=>{
   const node=e.target,key=node.dataset?.pref;
+  if(node.id==='saveTitle') {draftTitle=node.value.slice(0,60);return;}
   if(modal==='bindings'&&combatEditor.adjust(node)) return;
   const tune=node.dataset?.tune;
   if ((modal==='dev'||modal==='dev-advanced')&&TUNING_FIELDS.has(tune)&&!node.disabled&&(canTuneWorld()||tune.startsWith('touch.'))) {
@@ -22928,10 +23356,6 @@ document.addEventListener('input',e=>{
     node.closest('label').querySelector('output').textContent=formatTune(TUNING_FIELDS.get(tune),tuned(devDraft,tune));
     return;
   }
-  if (node.id==='coopResume'&&lobby.phase==='lobby') {
-    const saved=validSave('coop');
-    if (saved) multiplayer.setSettings({difficulty:node.checked?saved.difficulty:prefs.difficulty,resume:node.checked});
-  }
   if (!key||!Object.hasOwn(basePrefs,key)) return;
   prefs[key]=node.type==='checkbox'?node.checked:node.type==='range'?+node.value/100:node.value==='true';
   put('settings',prefs);
@@ -22940,12 +23364,19 @@ document.addEventListener('input',e=>{
     if (canTuneWorld()) game?.setTuning(worldProfile());
     renderPanel();
   }
+  if(key==='heroLight'||key==='attackLight') view.lightSettings={hero:prefs.heroLight,attack:prefs.attackLight};
   if (key==='mirrored'||key==='guide') paintZoneGuides();
   if (key==='hudBG'||key==='hudOpacity') hudLayout.opacity(prefs.hudBG,prefs.hudOpacity);
 });
 document.addEventListener('change',e=>{
   const node=e.target,d=node.dataset;
   if (!d) return;
+  if(modal==='map'&&d.mapHero!==undefined) {mapHeroView=node.value;drawLocalMap();return;}
+  if(modal==='desktop'&&DESKTOP_KEYS.includes(d.desktopKey)) {
+    if(node.value==='default') delete prefs.desktop[desktopHero][d.desktopKey];
+    else prefs.desktop[desktopHero][d.desktopKey]=node.value?parsePower(node.value):null;
+    put('settings',prefs);return;
+  }
   if(d.gearLock!==undefined&&networked&&lobby.isHost) {command({type:'gear-lock',value:node.checked});return;}
   if(gearActive()&&['search','filter','sort'].includes(d.gearFilter)) {
     gearUI.query[d.gearFilter]=node.value;gearUI.query.page=0;gearQuery();renderPanel();return;
@@ -22974,7 +23405,7 @@ function frame(now) {
   if (now>toastUntil) $('toast').classList.remove('visible');
   if (game && (!networked || lobby.isHost)) {
     const held=networked&&lobby.handoffPending;
-    const paused=!networked&&!!(modal||zoneEditor.open||mode!=='arena');
+    const paused=!networked&&!!(modal||zoneEditor.open||lobby.isOpen||mode!=='arena');
     if (!held&&!paused) {
       accumulator+=dt;
       while (accumulator>=0.025) { game.step(0.025);accumulator-=0.025; }
@@ -22998,7 +23429,7 @@ function frame(now) {
       const drift=current.scene==='play'?clamp((now-lastProjection)/1000,0,networked&&!lobby.isHost?0.105:0.044):0;
       view.worldView({...current,t:current.t+drift,waypoint},map,localHero,input.preview,dt);
     }
-    if (now-(hud.last||0)>105) {hud.last=now;hud(now);}
+    if (now-(hud.last||0)>105) {hud.last=now;hud(now);if(modal==='map'&&networked) drawLocalMap();}
   }
   $('damageFlash').style.opacity=networked?Math.max(0,(damageUntil-now)/390)*.62:0;
   bindingTester?.tick(now);

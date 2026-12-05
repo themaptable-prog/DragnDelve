@@ -7,6 +7,7 @@ class DelveInput {
     this.taps={};
     this.keys=new Set();
     this.keySkills=new Map();
+    this.mouseSkills=new Map();
     this.buttonSkills=new Map();
     this.nextMove=0;
     this.lastVector={x:0,y:0,hold:false};
@@ -21,6 +22,12 @@ class DelveInput {
     canvas.addEventListener('lostpointercapture',e=>this.cancelPoint(e));
     canvas.addEventListener('contextmenu',e=>e.preventDefault());
     if (listenWindow) {
+      canvas.addEventListener('mousedown',e=>this.mouseDown(e));
+      canvas.addEventListener('auxclick',e=>e.preventDefault());
+      window.addEventListener('mouseup',e=>this.desktopEnd(this.mouseSkills,e.button));
+      window.addEventListener('mousemove',e=>{
+        if(e.target===canvas||this.mouseSkills.size) this.mouse={x:e.clientX,y:e.clientY,valid:true};
+      });
       window.addEventListener('keydown',e=>this.keydown(e));
       window.addEventListener('keyup',e=>this.keyup(e));
       window.addEventListener('blur',()=>this.reset());
@@ -51,6 +58,7 @@ class DelveInput {
   }
 
   down(e) {
+    if(this.api.desktop&&e.pointerType==='mouse') return;
     const state=this.context();
     if (!state || e.button!==0 || this.points.size>=2) return;
     e.preventDefault();
@@ -114,7 +122,7 @@ class DelveInput {
   }
 
   motion(e) {
-    this.mouse={x:e.clientX,y:e.clientY,valid:true};
+    if(!this.api.desktop||e.pointerType==='mouse') this.mouse={x:e.clientX,y:e.clientY,valid:true};
     const p=this.points.get(e.pointerId);
     if (!p || p.released) return;
     e.preventDefault();
@@ -495,44 +503,76 @@ class DelveInput {
     return Math.abs(dx)>Math.abs(dy)?dx>0?1:3:dy<0?0:2;
   }
 
-  keydown(e) {
-    if (e.altKey||e.metaKey||e.ctrlKey) return;
-    const key=e.key.toLowerCase();
-    if (key==='escape') {this.api.escape();return;}
-    if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
-    if (key==='p'&&this.context()) {this.api.ping?.(this.mouse.valid?this.view.screenPoint(this.mouse.x,this.mouse.y):null);return;}
-    if (key==='i') {this.api.inventory?.();return;}
-    if (key==='m') { if (this.api.map()) e.preventDefault();return; }
-    if (e.target.tagName==='BUTTON') return;
-    const c=this.context();
-    if (!c) return;
-    const keys=['w','a','s','d','arrowup','arrowleft','arrowdown','arrowright','e','1','2','3','4','5','m','q','r','f',' '];
-    if (!keys.includes(key)) return;
-    e.preventDefault();
-    if (e.repeat) return;
+  desktopStart(store,key,slot,c) {
+    const skill=actionInfo(c.hero,slot,c.state.tuning);
+    if(!skill||store.has(key)) return;
     this.api.unlock();
-    this.keys.add(key);
-    if (key==='e') this.send('interact');
-    if (key==='q') this.send('switch');
-    if (key==='r') this.send('rally');
-    if (key==='f') this.api.full();
-    if(key==='5') this.shortcut('ultimate');
-    if (key==='4') this.api.itemMove?.(this.mouse.valid?this.view.screenPoint(this.mouse.x,this.mouse.y):{});
-    if (['1','2','3',' '].includes(key)) {
-      const slot=key===' '?0:+key-1;
-      const point=this.mouse.valid?this.view.screenPoint(this.mouse.x,this.mouse.y):null;
-      const skill=HEROES[c.hero.kind].skills[slot];
-      this.send('cast',{slot,...(point||{}),channel:!!skill.duration,quick:key===' '});
-      this.keySkills.set(key,slot);
+    if(slot==='ultimate') {
+      const now=performance.now(), press={slot,heroKind:c.kind,sent:now};
+      if(this.beginCharge(press,now,c)) store.set(key,press);
+    } else {
+      const point=skill.target==='Instant'||!this.mouse.valid?{}:this.view.screenPoint(this.mouse.x,this.mouse.y);
+      this.execute(slot,{...point,channel:!!skill.duration,quick:false});
+      if(skill.duration) store.set(key,{slot,heroKind:c.kind});
     }
+  }
+
+  desktopEnd(store,key) {
+    const press=store.get(key);
+    if(!press) return;
+    store.delete(key);
+    const c=this.context();
+    if(!c||c.kind!==press.heroKind) return;
+    if(press.slot==='ultimate') {
+      this.send('ultimate-release',{radius:this.api.ultimateRadius?.(c.hero)});this.api.charge?.(null);
+    } else this.send('end',{slot:press.slot});
+  }
+
+  mouseDown(e) {
+    if(e.sourceCapabilities?.firesTouchEvents||!this.api.desktop||e.button<0||e.button>2) return;
+    const c=this.context();
+    if(!c) return;
+    e.preventDefault();
+    this.canvas.focus?.({preventScroll:true});
+    this.mouse={x:e.clientX,y:e.clientY,valid:true};
+    const armed=e.button===0&&this.armed>performance.now();
+    const slot=armed?this.armedSlot:this.api.desktop(c.hero)['mouse'+e.button];
+    if(armed) this.clearAbility();
+    if(slot!==undefined&&slot!==null) this.desktopStart(this.mouseSkills,e.button,slot,c);
+  }
+
+  keydown(e) {
+    if(e.altKey||e.metaKey||e.ctrlKey) return;
+    const key=e.key.toLowerCase();
+    if(key==='escape') {if(!e.repeat) this.api.escape();return;}
+    const c=this.context();
+    const source=e.composedPath?.()[0]||e.target;
+    if(source?.isContentEditable||/INPUT|SELECT|TEXTAREA/.test(source?.tagName||'')) return;
+    if(!c) {if(key==='m'&&!e.repeat&&this.api.map()) e.preventDefault();return;}
+    if(DESKTOP_MOVE.includes(key)) {
+      e.preventDefault();this.keys.add(key);return;
+    }
+    const binding=this.api.desktop?.(c.hero)??{' ':0,'1':0,'2':1,'3':2};
+    const slot=binding[key];
+    const command=['e','q','r','f','p','i','m'].includes(key);
+    if(slot===undefined&&!command) return;
+    e.preventDefault();
+    if(e.repeat) return;
+    this.api.unlock();
+    if(slot!==undefined) this.desktopStart(this.keySkills,e.code||key,slot,c);
+    if(key==='e') this.send('interact');
+    if(key==='q') this.send('switch');
+    if(key==='r') this.send('rally');
+    if(key==='f') this.api.full();
+    if(key==='p') this.api.ping?.(this.mouse.valid?this.view.screenPoint(this.mouse.x,this.mouse.y):null);
+    if(key==='i') this.api.inventory?.();
+    if(key==='m') this.api.map();
   }
 
   keyup(e) {
     const key=e.key.toLowerCase();
     this.keys.delete(key);
-    if (!this.keySkills.has(key)) return;
-    this.send('end',{slot:this.keySkills.get(key)});
-    this.keySkills.delete(key);
+    this.desktopEnd(this.keySkills,e.code||key);
   }
 
   actionButton(e,slot) {
@@ -618,16 +658,21 @@ class DelveInput {
     }
     const length=Math.max(1,Math.hypot(x,y));
     this.move(x/length,y/length,hold);
-    if (this.mouse.valid && this.keySkills.size && now>(this.keyAimAt||0)) {
+    const held=[...this.keySkills.values(),...this.mouseSkills.values()].filter(press=>press.heroKind===c.kind);
+    for(const press of held) if(press.slot==='ultimate') {
+      if(now-press.sent>200) {press.sent=now;this.send('ultimate-keep');}
+      this.api.charge?.(now-press.started);
+    }
+    const channel=held.find(press=>press.slot===c.hero.channel?.slot);
+    if(this.mouse.valid&&channel&&now>(this.keyAimAt||0)) {
       this.keyAimAt=now+57;
-      const slot=[...this.keySkills.values()].at(-1);
-      this.send('aim',{slot,...this.view.screenPoint(this.mouse.x,this.mouse.y)});
+      this.send('aim',{slot:channel.slot,...this.view.screenPoint(this.mouse.x,this.mouse.y)});
     }
   }
 
   reset(notify=true) {
-    if (notify&&(this.points.size||this.keys.size||this.lastVector.x||this.lastVector.y||this.lastVector.hold||this.buttonSkills.size)) this.send('cancel');
-    this.points.clear();this.keys.clear();this.keySkills.clear();this.buttonSkills.clear();
+    if (notify&&(this.points.size||this.keys.size||this.lastVector.x||this.lastVector.y||this.lastVector.hold||this.buttonSkills.size||this.keySkills.size||this.mouseSkills.size)) this.send('cancel');
+    this.points.clear();this.keys.clear();this.keySkills.clear();this.mouseSkills.clear();this.buttonSkills.clear();
     this.lastVector={x:0,y:0,hold:false};this.taps={};this.armed=0;this.preview=null;this.pair=null;
     this.armedSlot=null;
     this.api.arm(false);

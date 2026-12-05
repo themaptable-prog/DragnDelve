@@ -412,3 +412,18 @@ button.combat-power,.combat-pages button {pointer-events:auto}
 .group-order>div {grid-template-columns:minmax(0,1fr) repeat(3,auto)}
 .arena-hud:has(.combat-web:not([hidden])) .combat-group:not(:has(.web-centre[aria-expanded="true"])),.arena-hud:has(.combat-web:not([hidden])) .bottom-hud {opacity:.28}
 .arena-hud:has(.combat-web:not([hidden])) .combat-group:not(:has(.web-centre[aria-expanded="true"])) :is(button,.combat-power) {pointer-events:none}
+
+.save-records {display:grid;gap:6px;margin:8px 0}
+.save-records button {text-align:left;display:grid;gap:4px;padding:8px 10px}
+.save-records small {color:var(--muted)}
+#saveTitle {max-width:62%;min-width:0}
+.desktop-bindings {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(232px,100%),1fr));gap:0 12px}
+.desktop-bindings select {max-width:72%;min-width:135px}
+.map-actions select {max-width:160px}
+.power-key {position:absolute;right:3px;top:2px;font:8px system-ui;color:#f3d29a;z-index:1}
+.combat-power:has(.power-key:not([hidden])) {padding-right:11px}
+@media (pointer:coarse) { .power-key {display:none} .combat-power:has(.power-key:not([hidden])) {padding-right:6px} }
+.map-objects {display:flex;gap:5px}
+.map-objects i,.map-objects b {font-style:normal;font-weight:500}
+.map-objects i {color:#d2a6ff}
+.map-objects b {color:#8ce8e2}
