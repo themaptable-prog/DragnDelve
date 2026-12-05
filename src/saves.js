@@ -1,6 +1,6 @@
 'use strict';
 
-const GAME_VERSION='0.1.9';
+const GAME_VERSION='0.1.10';
 const SAVE_PREFIX='expedition.';
 const saveObject=value=>value&&typeof value==='object'&&!Array.isArray(value)?value:{};
 const saveInt=(value,min,max,fallback=min)=>Number.isSafeInteger(value)&&value>=min&&value<=max?value:fallback;
@@ -85,4 +85,26 @@ function cleanSavedItem(value) {
 
 function escapeMarkup(value) {
   return String(value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+
+const PORTABLE_SAVE_FORMAT='dragndelve-save';
+const PORTABLE_SAVE_VERSION=1;
+const PORTABLE_SAVE_LIMIT=12*1024*1024;
+function serializeSave(record) {
+  const {name,version,updated,hero,coOp,checkpoint}=record;
+  return JSON.stringify({format:PORTABLE_SAVE_FORMAT,schema:PORTABLE_SAVE_VERSION,
+    name,version,updated,hero,coOp,checkpoint});
+}
+function parseSave(text) {
+  const data=JSON.parse(text);
+  if(data?.format!==PORTABLE_SAVE_FORMAT||data.schema!==PORTABLE_SAVE_VERSION||data.checkpoint?.version!==SAVE_VERSION) return null;
+  const checkpoint=cleanCheckpoint(data.checkpoint);
+  if(!checkpoint) return null;
+  const version=typeof data.version==='string'&&/^v?\d+(\.\d+){1,2}$/.test(data.version)?data.version:GAME_VERSION;
+  return {name:typeof data.name==='string'?data.name.trim().slice(0,60)||'Imported expedition':'Imported expedition',
+    version,updated:Date.now(),hero:saveInt(data.hero,0,3),coOp:data.coOp===true,checkpoint};
+}
+function saveFileName(record) {
+  const safe=record.name.replace(/[\\/:*?"<>|\p{C}]+/gu,'-').replace(/[. ]+$/g,'').trim();
+  return (safe||'DragNDelve')+'.sav';
 }

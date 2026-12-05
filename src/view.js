@@ -299,6 +299,9 @@ class DungeonView {
         this.enemySignal(c,entry,map.enemies[entry.id],time,false);
       }
     }
+    if(this.cooldownFeedback?.enabled) for(const hero of state.heroes) {
+      if(hero.status==='up'&&visible(hero)) this.cooldownPulse(c,hero,time);
+    }
     for(const trial of state.trials) if(Number.isInteger(trial.target)) {
       const foe=state.enemies.find(entry=>entry.id===trial.target);
       if(foe&&visible(foe)&&seen(hero,foe)) {
@@ -477,6 +480,31 @@ class DungeonView {
 
   itemSprite(c,type,x,y,size) {
     gearPixels(type,(px,py,color)=>{c.fillStyle=color;c.fillRect(Math.round(x+px*size),Math.round(y+py*size),size+.38,size+.38);});
+  }
+
+  cooldownPulse(c,hero,t) {
+    const times=(hero.readyPulses||[]).filter(([when,seconds])=>when<=t&&seconds>=this.cooldownFeedback.min);
+    if(!times.length) return;
+    const latest=times.at(-1)[0], age=t-latest;
+    if(age>=.95) return;
+    const count=times.filter(([when])=>latest-when<=.48).length;
+    const {x,y}=this.position(hero);
+    const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const swell=reduced?0:Math.min(age*2,1)*11;
+    c.save();c.translate(x,y-26);c.globalAlpha=Math.min(1,(.95-age)*2.1);
+    c.strokeStyle=HEROES[hero.kind].light;c.fillStyle='#fff0bf';c.lineWidth=1.8;
+    for(let ring=0;ring<Math.min(4,count);ring++) {
+      const radius=11+swell+ring*6;
+      c.beginPath();c.ellipse(0,3,radius,radius*.63,0,0,PI*2);c.stroke();
+    }
+    for(let i=0;i<(count===1?1:Math.min(count*4,16));i++) {
+      const angle=-PI/2+i*PI*2/(count*4);
+      const reach=18+swell+(count-1)*4,p=polar({x:0,y:0},angle,reach);
+      const size=count===1?4:2.6;
+      c.beginPath();c.moveTo(p.x,p.y-size);c.lineTo(p.x+size*.72,p.y);c.lineTo(p.x,p.y+size);
+      c.lineTo(p.x-size*.72,p.y);c.closePath();c.fill();
+    }
+    c.restore();
   }
 
   heroLabel(c,hero,local,t) {

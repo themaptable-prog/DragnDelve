@@ -1,4 +1,4 @@
-# Drag’nDelve v0.1.9
+# Drag’nDelve v0.1.10
 
 A four-hero, torchlit dungeon crawl. Play with three CPU companions or bring up to three friends. The campaign runs through five dungeons and 25 seeded levels, with three named stages per level. Defeat Veyr, the Gold-Eater, and claim the hoard to finish the expedition.
 
@@ -41,9 +41,11 @@ In **Practice**, try a stroke in the pad to see the path, distance, and duration
 
 - **Main** holds small cooldown tiles for gesture powers. Hide short cooldowns or make these tiles touchable in **HUD groups**. Use **Fill tiles** to change how cooldowns display.
 - **Reserve** starts with pages for additional powers. **Major** starts with a place for the ultimate and other long-cooldown powers.
-- Each group can be hidden, switched to pages or a power web, or arranged as a row, column, or grid. A group of tiles pages when it exceeds the chosen three or four visible slots.
+- Each group can be hidden, switched to pages or a power web, or arranged as a row, column, or grid. With the desktop power bar enabled, Main, Reserve, and Major group together at the bottom and wrap onto two rows when needed. Turn it off in Settings to place those groups individually. A group of tiles pages when it exceeds the chosen three or four visible slots.
 - A **power web** holds up to five explicitly assigned powers. The first power is the centre. Tap it to activate or ready it. Drag from it to pick a spoke, then lift over the desired power. Lift in empty space to cancel. In the group list, use the arrows to reorder or tap the target icon beside a power to make it the centre. With a keyboard, focus the centre and press **Down Arrow** to reach the spokes.
 - Open **Settings → Move HUD elements** to position the groups independently for portrait or landscape. HUD background and content opacity remain adjustable in Settings.
+
+When a cooldown finishes, the character shows a ring and spark. Completions within about half a second stack rings and sparks. In Settings, adjust the minimum duration or turn the pulses off. The default threshold is 2.5 seconds.
 
 ### Ultimates
 
@@ -59,9 +61,21 @@ A local aura pulses while you hold, with a total effect up to half the first rel
 
 ## Saves and progress
 
-Give each new expedition a name. **Continue** opens the save list with the expedition’s name, level, difficulty, and build version. Choose any slot to resume it. Co-op hosts can use the same list after everyone readies up. Checkpoints update their own expedition slot. Older solo and co-op checkpoints can appear alongside new slots. Missing or invalid fields in readable records use game defaults.
+Give each new expedition a name. **Continue** lists the saves with their version, difficulty and location. It also has **Export .sav** on each save and **Import .sav**. Import creates a separate slot. **Export saved expedition** in the expedition menu downloads the same latest committed checkpoint. A save file is portable JSON stored with the `.sav` extension.
 
-Visit a **Waystone** to save the party’s XP, loot, upgrades, and changes in the dungeon. Defeated monsters stay gone as you backtrack. If you reload or wipe, the game restores the last saved Waystone and places the party there. On Easy a downed hero recovers in ten seconds. On Medium, another hero can revive them by standing on them for ten seconds without attacking. On Hard, a fallen hero returns at the next Waystone.
+| When | What is saved |
+| --- | --- |
+| Start a new expedition | The entrance Waystone and initial party state |
+| Interact with a Waystone | The current expedition, with this Waystone as the return point |
+| Travel between floors, unlock or enter a dungeon, or claim the hoard | The floors’ progress, the new arrival point, and any unlocked dungeon or completion |
+| Start a boss rematch | The attempt count in the existing checkpoint |
+| Win a rematch that pays rewards | The earned XP, coins, material, and item in the existing checkpoint |
+| Change the co-op equipment lock | The lock in the existing checkpoint |
+| Complete a co-op host handoff | The incoming host receives a copy of the last committed checkpoint. The live session transfers separately. |
+
+A full save includes party XP, coins, materials, equipment, upgrades, statistics, and the dungeon state. Dungeon state includes map discovery, defeated and damaged enemies, doors, keys, gems, changed furniture, and persistent drops. Press **E** or tap the Waystone to activate it. Reload starts the party at the saved Waystone with fresh combat state. Device settings stay with the browser. In co-op, the host writes and exports the save.
+
+On Easy a downed hero recovers in ten seconds. On Medium, another hero can revive them by standing on them for ten seconds without attacking. On Hard, a fallen hero returns at the next Waystone.
 
 Monsters and treasure drop coins and materials. Walk over the drops to collect them for the party. The **Runeforge** exchanges coins for materials in adjustable quantities and shows the party’s stock beside each upgrade requirement. Each ability has 30 tiers, with additional effects at milestone tiers. Open **Preview tiers** in Character, or **Tiers** at the Runeforge, to see power, range, cooldown, unlock effects, and the price of every tier. The Runeforge keeps the selected power after an upgrade so you can buy its next tier with the same button. A damaging hit restarts the 30-second XP chain timer. Defeats during the chain raise its XP multiplier.
 
@@ -107,6 +121,8 @@ New floors are seeded per campaign. Depending on the floor, find an iron key, op
 4. To bring friends into an ongoing solo game, open **Invite players into this expedition** from the expedition menu. Connect in the lobby and choose **Continue current expedition together** after pressing Start game.
 5. In a live co-op expedition, the host opens **Lobby and invites** from the game menu. Send a fresh invite. Once connected, the new player takes an available companion and joins the live expedition. The party can have up to four players.
 
+In an open host lobby, choose **Invite via PeerJS** to create a join code, or **New PeerJS invite** to rotate it. When enabled from a Quick QR lobby, PlayLink saves that lobby for PeerJS pairing. Connected players keep their seats. On a guest device, enable PeerJS and open **Saved lobbies and connection options → Join lobby** to enter the code.
+
 Solo menus pause the dungeon. In co-op the dungeon stays active under menus, with a red flash at the screen edge when your hero takes damage. The HUD and map point to fallen, stunned, or trapped allies. On Medium they also show revive progress.
 
 The host runs the shared world and owns its checkpoint save. A temporary guest disconnect leaves their seat available for recovery, with the CPU covering the character in the meantime. PlayLink supports planned host handoff. For QR camera access, HTTPS usually works best. PlayLink also offers relay and opt-in PeerJS methods. See `PlayLink-README.md` for their connection requirements.
@@ -132,4 +148,4 @@ Generate each stage in order. Rerolling a stage keeps its upstream snapshots and
 
 The shared generator loads in the order declared in **build.py**. **src/dungeon-data.js** holds the generation tables and tile helpers. **src/dungeon-generator.js** exposes the separate stage functions and the game’s complete build. Update the relevant stage file, run **python3 build.py --lab** to rebuild the standalone tester, then run **python3 build.py** to rebuild the game. The lab runs the same generator source without loading the game, PlayLink, sound, or combat.
 
-The v0.1.9 update ZIP is a patch for the v0.1.8 game source folder and includes the rebuilt standalone game. The prior Level Lab update can be applied independently. Extract it over that folder, preserving the **src/** paths. GitHub Pages needs the rebuilt **index.html** at the same path as your previous game so browser saves remain available. Upload **level-lab.html** separately if you want to host the tester on the same site.
+The v0.1.10 update ZIP is a patch for the v0.1.9 game source folder and includes the rebuilt standalone game. The prior Level Lab update can be applied independently. Extract it over that folder, preserving the **src/** paths. GitHub Pages needs the rebuilt **index.html** at the same path as your previous game so browser saves remain available. Upload **level-lab.html** separately if you want to host the tester on the same site.

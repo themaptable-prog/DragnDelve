@@ -443,6 +443,26 @@ button.combat-power,.combat-pages button {pointer-events:auto}
   border-radius:3px;background:#131c23ee;color:#f2d9a5;pointer-events:none;box-shadow:0 2px 8px #07090da0;font-size:12px}
 .hover-info strong,.hover-info small {display:block}
 .hover-info small {color:#c3d4cd}
+
+#desktopPowerBar {display:contents}
+@media (hover:hover) and (pointer:fine) {
+  .arena-hud[data-desktop-dock="true"] #desktopPowerBar {
+    position:absolute;z-index:4;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom) + 8px);
+    display:flex;justify-content:center;align-items:flex-end;flex-wrap:wrap;gap:6px 9px
+  }
+  .arena-hud[data-desktop-dock="true"] #desktopPowerBar .combat-group {position:relative;inset:auto;translate:none}
+  .arena-hud[data-desktop-dock="true"] #desktopPowerBar .combat-powers {
+    grid-auto-flow:column;grid-template-columns:none;
+  }
+  .arena-hud[data-desktop-dock="true"] #desktopPowerBar .combat-power {
+    --action-width:min(105px,calc((100vw - 70px)/8));min-height:45px;
+  }
+  .arena-hud[data-desktop-dock="true"] .bottom-hud {
+    bottom:calc(env(safe-area-inset-bottom) + var(--desktop-dock-height,0px) + 20px)
+  }
+}
+.save-row {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:stretch}
+.save-row button:last-child {align-content:center}
 </style>
 </head>
 <body>
@@ -466,7 +486,7 @@ button.combat-power,.combat-pages button {pointer-events:auto}
         <button data-open="help">Controls</button>
         <button data-open="settings">Settings</button>
         <button data-action="fullscreen">Full screen</button>
-        <span class="build-number" aria-label="Version 0.1.9">v0.1.9</span>
+        <span class="build-number" aria-label="Version 0.1.10">v0.1.10</span>
       </div>
     </div>
     <p class="cover-caption">The Broken Keep</p>
@@ -517,9 +537,11 @@ button.combat-power,.combat-pages button {pointer-events:auto}
         <output id="partyCues" class="party-cues" hidden></output>
         <output id="statusHud" class="status-hud" hidden></output>
       </div>
-      <div id="skillsHud" class="combat-group main-powers" hidden></div>
-      <div id="itemMoves" class="combat-group" hidden></div>
-      <div id="majorMoves" class="combat-group major-powers" hidden></div>
+      <div id="desktopPowerBar">
+        <div id="skillsHud" class="combat-group main-powers" hidden></div>
+        <div id="itemMoves" class="combat-group" hidden></div>
+        <div id="majorMoves" class="combat-group major-powers" hidden></div>
+      </div>
       <div id="combat-extra1" class="combat-group" hidden></div>
       <div id="combat-extra2" class="combat-group" hidden></div>
       <div id="combat-extra3" class="combat-group" hidden></div>
@@ -13270,7 +13292,7 @@ dialog::backdrop{background:#060a13b8}
   <label id="net-peer-auto-row" class="net-peer-toggle" hidden><input type="checkbox" id="net-peer-auto"> Automatically reconnect to PeerJS lobbies</label>
   <div id="net-peer-session" class="net-buttons" hidden>
    <output id="net-peer-code" aria-label="PeerJS join code" hidden></output><button id="net-peer-copy-code" hidden>Copy join code</button>
-   <button id="net-peer-new-code" hidden>New join code</button><button id="net-peer-close-code" hidden>Close invites</button>
+   <button id="net-peer-close-code" hidden>Close invites</button>
   </div>
   <ul id="net-peer-approvals" aria-label="PeerJS connection approvals" hidden></ul>
  </section>
@@ -13303,7 +13325,7 @@ dialog::backdrop{background:#060a13b8}
   <div class="net-lobby-head"><h2 id="net-lobby-title">Lobby</h2></div>
   <p id="net-handoff-session" hidden>This session was handed off. Connected players can keep playing. New invites need a new session.</p>
   <div class="net-buttons" id="net-host-invites" hidden>
-   <button id="net-invite">Invite by QR</button><button id="net-attach-relay">Connect a relay</button><button id="net-detach-relay" hidden>Disconnect relay</button>
+   <button id="net-invite">Invite by QR</button><button id="net-peer-new-code" hidden>New PeerJS invite</button><button id="net-attach-relay">Connect a relay</button><button id="net-detach-relay" hidden>Disconnect relay</button>
   </div>
   <details id="net-member-details" hidden><summary id="net-member-count"></summary><ul id="net-member-list"></ul></details>
   <ul id="net-roster" aria-label="Players"></ul>
@@ -13815,8 +13837,15 @@ function create(options={}) {
       const methods=availableMethods.map(([id])=>id).sort((a,b)=>Number(b===savedMethod)-Number(a===savedMethod));
       const actions=methods.map(method=>{
         const name=(lobby.kind==='host'?'Host via ':'Join via ')+methodLabel(method);
-        const action=button(name,select(method),method===savedMethod?'primary':'');
-        if(method==='peer'&&!peerMode) {action.disabled=true;action.title='Enable PeerJS at the top of Multiplayer';}
+        const action=button(name,async()=>{
+          if(method==='peer'&&!peerMode) {
+            action.disabled=true;
+            await togglePeerMode(true,false);
+            action.disabled=false;
+            if(!peerMode||modalType!=='net-lobby-method') return;
+          }
+          select(method)();
+        },method===savedMethod?'primary':'');
         return action;
       });
       setModalActions(...actions,button('Cancel',closeModal));
@@ -14381,6 +14410,27 @@ function create(options={}) {
     if(invite) link.rotateCode();
     renderPeerPanel();
   }
+  function eligiblePeerInvite(room) {
+    return peerJS&&!!room?.host&&!room.migrated&&!room.closing&&!room.handoff&&!room.handoffArrivals&&
+      lobbyAcceptsNew(room)&&room.players.length<maxNetworkPlayers;
+  }
+  async function requestPeerInvite() {
+    const room=networkRoom;
+    if(!eligiblePeerInvite(room)||peerEnabling) return;
+    if(!peerMode) await togglePeerMode(true,false);
+    if(!peerMode||networkRoom!==room||!eligiblePeerInvite(room)) return;
+    if(!room.lobby) {
+      room.lobby={id:networkToken(),name:'Current lobby',kind:'host',members:[],settings:room.settings,lastMethod:'peer'};
+      room.save=true;
+      room.players.find(player=>player.id===room.id).device=networkDeviceId;
+      writeSavedLobby(room.lobby);
+    }
+    try {
+      enableLobbyPeer(room,true);
+      renderNetworkLobby();
+      $('net-peer-panel').scrollIntoView({block:'nearest'});
+    } catch {netStatus('Could not create a PeerJS invite. Try again or use QR.');}
+  }
   function disableLobbyPeer(room,message='PeerJS disabled. QR and relay invitations are available.') {
     const peer=peerLinkFor(room);
     if(!peer) return;
@@ -14401,7 +14451,7 @@ function create(options={}) {
     }
     renderPeerPanel();
   }
-  async function togglePeerMode(enable) {
+  async function togglePeerMode(enable,reconnect=true) {
     if(!peerJS||disposed) return;
     const generation=++peerConsentGeneration;
     peerEnabling=enable;
@@ -14428,7 +14478,7 @@ function create(options={}) {
       if(generation!==peerConsentGeneration) return;
       peerMode=true;peerEnabling=false;renderNetworkLobby();netStatus('PeerJS on for this tab.');
       const last=localRead(peerRetryPreference)==='off'?'':localRead(peerAutoKey),lobby=savedLobbies().find(item=>item.id===last&&item.kind==='guest'&&item.peer);
-      if(lobby&&!networkRoom&&!localLobbyRelay) openPeerRoom(false,lobby);
+      if(reconnect&&lobby&&!networkRoom&&!localLobbyRelay) openPeerRoom(false,lobby);
     } catch(error) {
       if(generation!==peerConsentGeneration) return;
       peerEnabling=false;renderPeerPanel();netStatus(error.message);
@@ -14448,8 +14498,11 @@ function create(options={}) {
     toggle.textContent=peerEnabling?'PeerJS connecting…':offline?'PeerJS offline':peerMode?'PeerJS on':'PeerJS off';
     toggle.title=toggle.disabled?'Internet unavailable · QR and relay remain available':toggle.textContent;
     $('net-peer-session').hidden=!link&&!canInvite;
-    $('net-peer-new-code').hidden=!canInvite||!lobbyAcceptsNew(room);
-    netText('net-peer-new-code',link?.code?'New join code':'Invite via PeerJS');
+    const invite=$('net-peer-new-code');
+    invite.hidden=!peerJS;
+    invite.disabled=peerEnabling||!eligiblePeerInvite(room);
+    invite.title=(room?.players.length||0)>=maxNetworkPlayers?'Lobby is full':'Create a PeerJS join code in this lobby';
+    invite.textContent=peerEnabling?'Connecting PeerJS…':link?.code?'New PeerJS invite':'Invite via PeerJS';
     $('net-peer-close-code').hidden=!link?.code;
     $('net-peer-code').hidden=!link?.inviteReady;
     $('net-peer-copy-code').hidden=!link?.inviteReady;
@@ -15683,7 +15736,7 @@ function create(options={}) {
     });
     onControl('net-presence','change',event=>setPeerPresence(event.target.checked));
     onControl('net-peer-auto','change',event=>localWrite(peerRetryPreference,event.target.checked?'':'off'));
-    onControl('net-peer-new-code','click',()=>enableLobbyPeer(networkRoom,true));
+    onControl('net-peer-new-code','click',requestPeerInvite);
     onControl('net-peer-close-code','click',()=>{peerLinkFor(networkRoom)?.stopInvites();renderPeerPanel();});
     onControl('net-peer-copy-code','click',async()=>{
       try {await navigator.clipboard.writeText($('net-peer-code').textContent);netStatus('Join code copied.');}
@@ -16936,6 +16989,7 @@ function surveyVisit(routes,bits,hero,opened,clear) {
 'use strict';
 
 const FORMATION = [{forward:-66,side:-63},{forward:-66,side:63},{forward:-112,side:0}];
+const READY_FEEDBACK_MIN=1, READY_FEEDBACK_LIFE=1.6;
 const SPAWN_OFFSETS = [[-33,-29],[33,-29],[-33,29],[33,29]];
 const VALID_MODES = new Set(['checkpoint','shop','chest','exit','back','door','switch','chart','secret','trial','trial-cache','trial-ward']);
 const newCampaign = (difficulty,seed=1+Math.floor(Math.random()*4294967294)) => ({
@@ -17018,7 +17072,7 @@ class Expedition {
   }
 
   loadRealm(dungeon, level, checkpoint='camp0') {
-    const oldCooldowns=this.heroes?.map(h=>h.ultimateCD);
+    const oldCooldowns=this.heroes?.map(h=>({until:h.ultimateCD,span:h.cooldownSpans.ultimate}));
     this.ultimateBursts=[];
     this.serial++;
     const realm=this.data.realms[dungeon*5+level] || {};
@@ -17080,7 +17134,8 @@ class Expedition {
       const hp=tunedHero(this.tuning,kind,'hp');
       return {kind,x:this.spawn.x+offset[0],y:this.spawn.y+offset[1],radius:15,hp,maxHp:hp,angle:PI/2,
         upgrades:this.data.upgrades[kind],owner:null,leader:null,offset:null,followAt:0,followLocked:false,holding:false,holdOwner:null,
-        afflictions:{},drainAt:0,hits:0,ultimateCD:oldCooldowns?.[kind]||0,ultimateCharge:null,fleet:0,itemCD:{},itemGuard:0,renew:0,status:'up',until:0,lastHurt:-100,guard:0,global:0,cds:[0,0,0],channel:null,pending:[],revive:0,path:null,fixtureContacts:new Set()};
+        afflictions:{},drainAt:0,hits:0,ultimateCD:oldCooldowns?.[kind]?.until||0,
+        cooldownSpans:oldCooldowns?.[kind]?.span?{ultimate:oldCooldowns[kind].span}:{},readyPulses:[],ultimateCharge:null,fleet:0,itemCD:{},itemGuard:0,renew:0,status:'up',until:0,lastHurt:-100,guard:0,global:0,cds:[0,0,0],channel:null,pending:[],revive:0,path:null,fixtureContacts:new Set()};
     });
     for(const hero of this.heroes) this.refreshKit(hero);
     this.syncSeats();
@@ -17674,7 +17729,7 @@ class Expedition {
     const move=msg.move, kit=hero.kit;
     if(!kit.moves.includes(move)||hero.channel||hero.ultimateCharge||this.t<hero.global||(hero.itemCD[move]||0)>this.t) return;
     const aim=msg.x===undefined?hero.angle:bearing(hero,msg);
-    hero.itemCD[move]=this.t+ITEM_MOVES[move][1];
+    this.startCooldown(hero,'item:'+move,ITEM_MOVES[move][1]);
     hero.global=this.t+.37;
     const stacks=kit.moveCounts[move]||1;
     const power=(35+kit.damage*.70)*stacks*this.value('cast.power')*this.attackCondition(hero);
@@ -17795,6 +17850,34 @@ class Expedition {
     return {angle,x:clipped.point.x,y:clipped.point.y,valid:distance(hero,clipped.point)>28,raw:destination};
   }
 
+  cooldownDeadline(hero,power) {
+    if(power==='ultimate') return hero.ultimateCD;
+    if(power.startsWith('item:')) return hero.itemCD[power.slice(5)]||0;
+    return hero.cds[+power]||0;
+  }
+
+  startCooldown(hero,power,seconds) {
+    this.collectReadyPulses(hero);
+    const deadline=this.t+seconds;
+    if(power==='ultimate') hero.ultimateCD=deadline;
+    else if(typeof power==='number') hero.cds[power]=deadline;
+    else hero.itemCD[power.slice(5)]=deadline;
+    if(seconds>=READY_FEEDBACK_MIN) hero.cooldownSpans[power]=seconds;
+    else delete hero.cooldownSpans[power];
+  }
+
+  collectReadyPulses(hero) {
+    while(hero.readyPulses.length&&hero.readyPulses[0][0]<this.t-READY_FEEDBACK_LIFE) hero.readyPulses.shift();
+    for(const [power,seconds] of Object.entries(hero.cooldownSpans)) {
+      const deadline=this.cooldownDeadline(hero,power);
+      if(deadline>this.t) continue;
+      delete hero.cooldownSpans[power];
+      if(hero.status==='up'&&(!power.startsWith('item:')||hero.kit.moves.includes(power.slice(5)))) {
+        hero.readyPulses.push([this.t,seconds]);
+      }
+    }
+  }
+
   awardXP(amount) {
     this.data.xp+=amount;
     this.data.stats.xpEarned+=amount;
@@ -17835,7 +17918,7 @@ class Expedition {
     const boost=[1,1.65,2.6][stage-1];
     const cast={hero:hero.kind,origin,radius,stage,boost,at:this.t+.34};
     this.ultimateBursts.push(cast);
-    hero.ultimateCD=this.t+data.cooldown*[1,1.28,1.65][stage-1];
+    this.startCooldown(hero,'ultimate',data.cooldown*[1,1.28,1.65][stage-1]);
     hero.global=this.t+.48;
     hero.lastCast=this.lastAttack=this.t;
     this.noise(hero,Math.min(radius,650));
@@ -17846,7 +17929,8 @@ class Expedition {
   cancelUltimate(hero) {
     const charge=hero.ultimateCharge;
     if(!charge) return;
-    if(charge.pulses) hero.ultimateCD=Math.max(hero.ultimateCD,this.t+ULTIMATE_DATA[hero.kind].cooldown*.5);
+    const cooldown=ULTIMATE_DATA[hero.kind].cooldown*.5;
+    if(charge.pulses&&hero.ultimateCD<this.t+cooldown) this.startCooldown(hero,'ultimate',cooldown);
     hero.ultimateCharge=null;
   }
 
@@ -17914,7 +17998,7 @@ class Expedition {
       if (hero.owner) this.event('cast',hero.x,hero.y,{hero:hero.kind,slot});
       this.channelTick(hero);
     } else {
-      hero.cds[slot]=this.t+skill.cd/rate;
+      this.startCooldown(hero,slot,skill.cd/rate);
       this.resolve(hero,skill,aim);
       this.event('cast',hero.x,hero.y,{hero:hero.kind,slot});
     }
@@ -17925,7 +18009,7 @@ class Expedition {
     if (!hero.channel) return;
     const slot=hero.channel.slot;
     hero.channel=null;
-    hero.cds[slot]=this.t+this.skill(hero,slot).cd/(tunedHero(this.tuning,hero.kind,'rate')*(hero.afflictions.slow?.73:1)*(this.blessed(hero)?this.value('cast.chantSpeed'):1));
+    this.startCooldown(hero,slot,this.skill(hero,slot).cd/(tunedHero(this.tuning,hero.kind,'rate')*(hero.afflictions.slow?.73:1)*(this.blessed(hero)?this.value('cast.chantSpeed'):1)));
     hero.global=Math.max(hero.global,this.t+0.14);
   }
 
@@ -18664,6 +18748,7 @@ class Expedition {
       const item={id:++home.data.inventory.next,type,tier,enhance:0};
       home.data.inventory.items.push(item);home.data.inventory.revision++;
       home.awardXP(xp);home.data.coins+=coins;home.data.materials[dungeon]+=parts;
+      home.saved.stats.xpEarned=Math.max(home.saved.stats.xpEarned||0,home.saved.xp)+xp;
       home.saved.xp+=xp;home.saved.coins+=coins;home.saved.materials[dungeon]+=parts;
       home.saved.inventory.next=Math.max(home.saved.inventory.next,item.id);
       home.saved.inventory.items.push({...item});home.saved.inventory.revision++;
@@ -18742,7 +18827,7 @@ class Expedition {
     }
     this.data.stats.time+=dt;
     for (const [id,claim] of this.dragClaim) if (claim.expires<this.t) this.dragClaim.delete(id);
-    for (const h of this.heroes) this.updateHero(h,dt);
+    for(const h of this.heroes) {this.collectReadyPulses(h);this.updateHero(h,dt);}
     for(const cast of this.ultimateBursts.filter(cast=>cast.at<=this.t)) {
       if(this.rematch?.outcome) break;
       this.resolveUltimate(cast);
@@ -18823,9 +18908,9 @@ class Expedition {
       trials:Object.values(this.trials),pings:Object.values(this.pings).filter(p=>p.until>this.t),gearLocked:this.gearLocked,playerCount:this.online.size,tuning:this.tuning,difficulty:this.data.difficulty,furthest:this.data.furthest,complete:this.data.complete,
       xp:this.data.xp,xpEarned:this.data.stats.xpEarned,coins:this.data.coins,materials:this.data.materials,stats:this.data.stats,checkpoint:this.spawn.id,
       chain:this.t-this.lastHit<this.value('loot.chainTime')?this.chain:0, remaining:Math.max(0,this.value('loot.chainTime')-(this.t-this.lastHit)),mood:this.mood(),
-      heroes:this.heroes.map(({kind,x,y,hp,maxHp,angle,status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed,kit,itemCD,afflictions,hits,ultimateCD,ultimateCharge})=>(
+      heroes:this.heroes.map(({kind,x,y,hp,maxHp,angle,status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed,kit,itemCD,afflictions,hits,ultimateCD,ultimateCharge,readyPulses})=>(
         {kind,x:r(x),y:r(y),hp:r(hp),maxHp,angle:r(angle),status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed,afflictions,hits,kit:{damage:kit.damage,range:kit.range,rate:kit.rate,armor:kit.armor,speed:kit.speed,resist:kit.resist,icons:kit.icons,moves:kit.moves,moveCounts:kit.moveCounts,light:kit.light},itemCD,ultimateCD,ultimateTier:this.ultimateTier(kind),
-          ultimateStart:ultimateCharge?.since})),
+          ultimateStart:ultimateCharge?.since,...(readyPulses.length?{readyPulses}:{})})),
       enemies:enemies.slice(0,88).map(({id,x,y,hp,maxHp,awake,alerted,angle,walk,wind,ward,disrupted,anchor,recharges})=>(
         {id,x:r(x),y:r(y),hp:r(hp),maxHp,awake,alerted,angle:r(angle),walk,wind,ward,disrupted,anchor:anchor?.kind,recharges})),
       crowd:enemies.slice(88,308).map(e=>[e.id,Math.round(e.x),Math.round(e.y),r(e.angle),e.alerted?1:0]),
@@ -19233,6 +19318,9 @@ class DungeonView {
         this.enemySignal(c,entry,map.enemies[entry.id],time,false);
       }
     }
+    if(this.cooldownFeedback?.enabled) for(const hero of state.heroes) {
+      if(hero.status==='up'&&visible(hero)) this.cooldownPulse(c,hero,time);
+    }
     for(const trial of state.trials) if(Number.isInteger(trial.target)) {
       const foe=state.enemies.find(entry=>entry.id===trial.target);
       if(foe&&visible(foe)&&seen(hero,foe)) {
@@ -19411,6 +19499,31 @@ class DungeonView {
 
   itemSprite(c,type,x,y,size) {
     gearPixels(type,(px,py,color)=>{c.fillStyle=color;c.fillRect(Math.round(x+px*size),Math.round(y+py*size),size+.38,size+.38);});
+  }
+
+  cooldownPulse(c,hero,t) {
+    const times=(hero.readyPulses||[]).filter(([when,seconds])=>when<=t&&seconds>=this.cooldownFeedback.min);
+    if(!times.length) return;
+    const latest=times.at(-1)[0], age=t-latest;
+    if(age>=.95) return;
+    const count=times.filter(([when])=>latest-when<=.48).length;
+    const {x,y}=this.position(hero);
+    const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const swell=reduced?0:Math.min(age*2,1)*11;
+    c.save();c.translate(x,y-26);c.globalAlpha=Math.min(1,(.95-age)*2.1);
+    c.strokeStyle=HEROES[hero.kind].light;c.fillStyle='#fff0bf';c.lineWidth=1.8;
+    for(let ring=0;ring<Math.min(4,count);ring++) {
+      const radius=11+swell+ring*6;
+      c.beginPath();c.ellipse(0,3,radius,radius*.63,0,0,PI*2);c.stroke();
+    }
+    for(let i=0;i<(count===1?1:Math.min(count*4,16));i++) {
+      const angle=-PI/2+i*PI*2/(count*4);
+      const reach=18+swell+(count-1)*4,p=polar({x:0,y:0},angle,reach);
+      const size=count===1?4:2.6;
+      c.beginPath();c.moveTo(p.x,p.y-size);c.lineTo(p.x+size*.72,p.y);c.lineTo(p.x,p.y+size);
+      c.lineTo(p.x-size*.72,p.y);c.closePath();c.fill();
+    }
+    c.restore();
   }
 
   heroLabel(c,hero,local,t) {
@@ -21137,6 +21250,7 @@ class DelveHud {
     this.root=root;
     this.nodes=new Map(HUD_GROUPS.map(([id])=>[id,document.getElementById(id)]));
     this.offsets=new Map();
+    this.dock=document.getElementById('desktopPowerBar');
     this.defaults=new Map(HUD_GROUPS.filter(([id])=>this.nodes.get(id)?.classList.contains('combat-group'))
       .map(([id,,x,y])=>[id,{x,y}]));
     this.drag=null;
@@ -21149,9 +21263,14 @@ class DelveHud {
     const frame=this.root.getBoundingClientRect();
     if (!frame.width||!frame.height) return;
     const positions=layout[zoneMode(frame)];
+    const dockHeight=this.dock.offsetHeight;
+    if(dockHeight!==this.dockHeight) {
+      this.dockHeight=dockHeight;
+      this.root.style.setProperty('--desktop-dock-height',dockHeight+'px');
+    }
     for (const [id,node] of this.nodes) {
       const previous=this.offsets.get(id);
-      const anchor=positions[id]||this.defaults.get(id);
+      const anchor=dockHeight&&node.parentElement===this.dock?null:positions[id]||this.defaults.get(id);
       if (!anchor) {
         if (previous) {node.style.translate='';this.offsets.delete(id);}
         continue;
@@ -21822,7 +21941,7 @@ class CombatEditor {
 
 'use strict';
 
-const GAME_VERSION='0.1.9';
+const GAME_VERSION='0.1.10';
 const SAVE_PREFIX='expedition.';
 const saveObject=value=>value&&typeof value==='object'&&!Array.isArray(value)?value:{};
 const saveInt=(value,min,max,fallback=min)=>Number.isSafeInteger(value)&&value>=min&&value<=max?value:fallback;
@@ -21909,12 +22028,34 @@ function escapeMarkup(value) {
   return String(value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 }
 
+const PORTABLE_SAVE_FORMAT='dragndelve-save';
+const PORTABLE_SAVE_VERSION=1;
+const PORTABLE_SAVE_LIMIT=12*1024*1024;
+function serializeSave(record) {
+  const {name,version,updated,hero,coOp,checkpoint}=record;
+  return JSON.stringify({format:PORTABLE_SAVE_FORMAT,schema:PORTABLE_SAVE_VERSION,
+    name,version,updated,hero,coOp,checkpoint});
+}
+function parseSave(text) {
+  const data=JSON.parse(text);
+  if(data?.format!==PORTABLE_SAVE_FORMAT||data.schema!==PORTABLE_SAVE_VERSION||data.checkpoint?.version!==SAVE_VERSION) return null;
+  const checkpoint=cleanCheckpoint(data.checkpoint);
+  if(!checkpoint) return null;
+  const version=typeof data.version==='string'&&/^v?\d+(\.\d+){1,2}$/.test(data.version)?data.version:GAME_VERSION;
+  return {name:typeof data.name==='string'?data.name.trim().slice(0,60)||'Imported expedition':'Imported expedition',
+    version,updated:Date.now(),hero:saveInt(data.hero,0,3),coOp:data.coOp===true,checkpoint};
+}
+function saveFileName(record) {
+  const safe=record.name.replace(/[\\/:*?"<>|\p{C}]+/gu,'-').replace(/[. ]+$/g,'').trim();
+  return (safe||'DragNDelve')+'.sav';
+}
+
 
 'use strict';
 
 const $=id=>document.getElementById(id);
 const basePrefs={mirrored:false,full:true,guide:false,shortcuts:false,music:0.42,sound:0.61,muted:false,hero:0,difficulty:'Easy',dev:false,
-  hudBG:1,hudOpacity:1,heroLight:1,attackLight:1,hideQuick:true,hudFill:false,hideGestures:true,hidePowers:true};
+  hudBG:1,hudOpacity:1,cooldownFeedback:true,cooldownMinimum:2.5,desktopDock:true,heroLight:1,attackLight:1,hideQuick:true,hudFill:false,hideGestures:true,hidePowers:true};
 const STORE='dragndelve.v1.';
 const get=(key,fallback=null)=>{
   try {return JSON.parse(localStorage.getItem(STORE+key)) ?? fallback;} catch {return fallback;}
@@ -21945,17 +22086,43 @@ function expeditionList() {
 }
 function latestExpedition() {return readExpedition(get('expedition-active'))||expeditionList()[0]||null;}
 function createSaveSlot() {return Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);}
-function saveExpedition(key,checkpoint) {
-  if(!key) return false;
-  const name=saveTitle||readExpedition(key)?.name||'Expedition';
-  if(!put(SAVE_PREFIX+key,{version:GAME_VERSION,name,updated:Date.now(),hero:game?.seats[localPlayer]??localHero,coOp:networked,checkpoint})) return false;
+function writeExpeditionRecord(key,record) {
+  if(!key||!put(SAVE_PREFIX+key,record)) return false;
   put('expedition-index',[...new Set([key,...saveList(get('expedition-index'))])]);
   put('expedition-active',key);return true;
+}
+function saveExpedition(key,checkpoint) {
+  const name=saveTitle||readExpedition(key)?.name||'Expedition';
+  return writeExpeditionRecord(key,{version:GAME_VERSION,name,updated:Date.now(),hero:game?.seats[localPlayer]??localHero,coOp:networked,checkpoint});
+}
+function downloadExpedition(key) {
+  const record=readExpedition(key);
+  if(!record) {showBanner('No saved checkpoint found.');return;}
+  const file=new Blob([serializeSave(record)],{type:'application/octet-stream'});
+  const url=URL.createObjectURL(file),link=document.createElement('a');
+  link.href=url;link.download=saveFileName(record);
+  document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+async function importExpedition(file) {
+  if(!file) return;
+  if(file.size>PORTABLE_SAVE_LIMIT) {showBanner('This save file exceeds 12 MB.');return;}
+  try {
+    const record=parseSave(await file.text());
+    if(!record) {showBanner('Choose a compatible DragNDelve .sav file.');return;}
+    if(!writeExpeditionRecord(createSaveSlot(),record)) {showBanner('This browser could not store the imported save.');return;}
+    updateResume();
+    if(modal==='saves') renderPanel();
+    showBanner('Expedition imported into a new slot.');
+  } catch {showBanner('That save file could not be read.');}
 }
 const prefs={...basePrefs,...get('settings',{})};
 if (![0,1,2,3].includes(prefs.hero)) prefs.hero=0;
 if (!ALLOWED_DIFFICULTIES.includes(prefs.difficulty)) prefs.difficulty='Easy';
 prefs.zones=sanitizeZones(prefs.zones);
+prefs.cooldownFeedback=prefs.cooldownFeedback!==false;
+prefs.cooldownMinimum=saveNumber(prefs.cooldownMinimum,READY_FEEDBACK_MIN,30,2.5);
+prefs.desktopDock=prefs.desktopDock!==false;
 prefs.heroLight=saveNumber(prefs.heroLight,1,1.8,1);
 prefs.attackLight=saveNumber(prefs.attackLight,1,2.2,1);
 
@@ -21974,6 +22141,8 @@ const worldProfile=()=>prefs.dev?Object.fromEntries(Object.entries(devProfile).f
 
 const view=new DungeonView($('dungeon'));
 view.lightSettings={hero:prefs.heroLight,attack:prefs.attackLight};
+view.cooldownFeedback={enabled:prefs.cooldownFeedback,min:prefs.cooldownMinimum};
+$('arenaHud').dataset.desktopDock=String(prefs.desktopDock);
 const hudLayout=new DelveHud($('arenaHud'));
 hudLayout.opacity(prefs.hudBG,prefs.hudOpacity);
 const audio=new DelveAudio();
@@ -22318,8 +22487,8 @@ function showParty() {
 }
 function updateResume() {
   const record=latestExpedition(),save=record?.checkpoint;
-  $('resume').disabled=!save;
-  $('resumeDetail').textContent=save?(save.complete?'Expedition won':record.name):'';
+  $('resume').disabled=false;
+  $('resumeDetail').textContent=save?(save.complete?'Expedition won':record.name):'Import a save';
 }
 async function fullScreen(manual=false) {
   if ((!manual&&!prefs.full)||document.fullscreenElement||document.webkitFullscreenElement||initialRequest) return;
@@ -22907,13 +23076,14 @@ function refreshInventorySearch() {
 function saveNameField() {
   return '<label class="panel-select">Expedition name <input id="saveTitle" maxlength="60" placeholder="Expedition" value="'+escapeMarkup(draftTitle)+'"></label>';
 }
-function saveChoices() {
+function saveChoices(exportable=false) {
   const records=expeditionList();
   return records.length?'<div class="save-records">'+records.map(record=>{
     const save=record.checkpoint;
     const level=save.complete?'Completed':DUNGEONS[save.dungeon].levels[save.level][0];
-    return '<button data-save-slot="'+record.key+'"><strong>'+escapeMarkup(record.name)+'</strong>'+
-      '<small>'+level+' · '+save.difficulty+' · v'+record.version.replace(/^v/,'')+' · '+(record.coOp?'Co-op':'Solo')+'</small></button>';
+    return '<div class="save-row"><button data-save-slot="'+record.key+'"><strong>'+escapeMarkup(record.name)+'</strong>'+
+      '<small>'+level+' · '+save.difficulty+' · v'+record.version.replace(/^v/,'')+' · '+(record.coOp?'Co-op':'Solo')+'</small></button>'+
+      (exportable?'<button data-export-save="'+record.key+'" aria-label="Export '+escapeMarkup(record.name)+'">Export .sav</button>':'')+'</div>';
   }).join('')+'</div>':'<p>No Waystone saves yet.</p>';
 }
 function desktopMarkup() {
@@ -22946,13 +23116,16 @@ function renderPanel() {
       difficultyOptions(prefs.difficulty)+'</div><div class="panel-actions">'+panelButton('Enter the Broken Keep ↗','start','primary')+'</div>';
   } else if(modal==='saves') {
     title.textContent='Continue expedition';
-    body.innerHTML=saveChoices('solo')+'<div class="panel-actions">'+panelButton('New expedition','new-slot')+'</div>';
+    body.innerHTML=saveChoices(true)+'<div class="panel-actions">'+panelButton('New expedition','new-slot')+
+      panelButton('Import .sav','import-save')+'<input id="saveImport" type="file" accept=".sav" hidden></div>'+
+      '<details><summary>When the game saves</summary><p>Use a Waystone to save the expedition. Starting a run, moving between levels, opening the next dungeon, and claiming the hoard also save. Rematch attempts and eligible rewards, and changes to the co-op equipment lock, update the existing save.</p>'+
+      '<p>Export downloads the latest saved state. On return, the party starts at the saved Waystone.</p></details>';
   } else if(modal==='host-start') {
     title.textContent='Choose a co-op expedition';
     if(game&&!networked) body.innerHTML='<p>Invite the lobby into the expedition you are playing.</p>'+
       '<div class="panel-actions">'+panelButton('Continue current expedition together','host-attach','primary')+
       panelButton('Return to lobby','open-playlink')+'</div>';
-    else body.innerHTML='<h3>Continue from a Waystone</h3>'+saveChoices('coop')+
+    else body.innerHTML='<h3>Continue from a Waystone</h3>'+saveChoices()+
       '<h3>Start a new expedition</h3>'+saveNameField()+'<div class="option-grid">'+difficultyOptions(prefs.difficulty)+'</div>'+
       '<div class="panel-actions">'+panelButton('Start new co-op expedition','host-new','primary')+panelButton('Return to lobby','open-playlink')+'</div>';
   } else if (modal==='coop-config') {
@@ -22974,6 +23147,10 @@ function renderPanel() {
       '<label>Tap skill icons as shortcuts<input type="checkbox" data-pref="shortcuts" '+checked('shortcuts')+'></label>'+
       '<label>HUD background opacity<input type="range" min="0" max="100" value="'+Math.round(prefs.hudBG*100)+'" data-pref="hudBG"></label>'+
       '<label>HUD content opacity<input type="range" min="25" max="100" value="'+Math.round(prefs.hudOpacity*100)+'" data-pref="hudOpacity"></label>'+
+      '<label>Desktop power bar<input type="checkbox" data-pref="desktopDock" '+checked('desktopDock')+'></label>'+
+      '<label>Show cooldown pulses<input type="checkbox" data-pref="cooldownFeedback" '+checked('cooldownFeedback')+'></label>'+
+      '<label>Minimum cooldown for a pulse <output id="cooldownSeconds">'+prefs.cooldownMinimum+' s</output>'+
+      '<input type="range" min="'+READY_FEEDBACK_MIN+'" max="30" step=".5" value="'+prefs.cooldownMinimum+'" aria-label="Minimum cooldown seconds" data-cooldown-min></label>'+
       '<label>Hero light reach<input type="range" min="100" max="180" value="'+Math.round(prefs.heroLight*100)+'" data-pref="heroLight"></label>'+
       '<label>Attack light intensity<input type="range" min="100" max="220" value="'+Math.round(prefs.attackLight*100)+'" data-pref="attackLight"></label>'+
       '<label>Try full screen when entering<input type="checkbox" data-pref="full" '+checked('full')+'></label>'+
@@ -23039,6 +23216,7 @@ function renderPanel() {
         current&&(!networked||lobby.isHost)&&DUNGEONS.some((_,i)=>rematchUnlocked(current,i))?panelButton('Boss rematches','rematches'):'')+
       (prefs.dev?panelButton('Dev menu','dev'):'')+
       (networked&&lobby.isHost?'<div class="settings-list"><label>Lock equipped items in co-op<input data-gear-lock type="checkbox" '+(current?.gearLocked?'checked':'')+'></label></div>':'')+
+      ((!networked||lobby.isHost)&&readExpedition(saveKey)?panelButton('Export saved expedition','export-active-save'):'')+
       (networked?panelButton(lobby.isHost?'Lobby and invites':'Co-op lobby','open-playlink'):panelButton('Invite players into this expedition','coop-config'))+panelButton(networked?'Leave co-op':'Return to title','quit-check','danger')+'</div>';
   } else if (modal==='quit-check') {
     title.textContent='Leave the expedition?';
@@ -23281,6 +23459,7 @@ document.addEventListener('click',e=>{
     put('settings',prefs);renderPanel();return;
   }
   if(modal==='bindings'&&combatEditor.click(d)) return;
+  if(d.exportSave&&modal==='saves') {downloadExpedition(d.exportSave);return;}
   if(d.saveSlot&&['saves','host-start'].includes(modal)) {
     const record=readExpedition(d.saveSlot);
     if(record) {
@@ -23422,6 +23601,8 @@ document.addEventListener('click',e=>{
     openCombatEditor(gearUI.query.hero,modal);return;
   }
   if(action==='inventory'&&current){openGear();setModal('inventory',true,modal);return;}
+  if(action==='import-save'&&modal==='saves') {$('saveImport').click();return;}
+  if(action==='export-active-save'&&modal==='pause'&&(!networked||lobby.isHost)) {downloadExpedition(saveKey);return;}
   if(action==='desktop'&&modal==='settings') {desktopHero=current?localHero:prefs.hero;setModal('desktop',true,'settings');return;}
   if(action==='desktop-reset'&&modal==='desktop') {prefs.desktop[desktopHero]={};put('settings',prefs);renderPanel();return;}
   if(action==='continue') {setModal('saves');return;}
@@ -23465,6 +23646,12 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('input',e=>{
   const node=e.target,key=node.dataset?.pref;
+  if(node.dataset?.cooldownMin!==undefined) {
+    prefs.cooldownMinimum=saveNumber(+node.value,READY_FEEDBACK_MIN,30,2.5);
+    view.cooldownFeedback.min=prefs.cooldownMinimum;
+    $('cooldownSeconds').textContent=prefs.cooldownMinimum+' s';
+    put('settings',prefs);return;
+  }
   if(node.id==='saveTitle') {draftTitle=node.value.slice(0,60);return;}
   if(modal==='bindings'&&combatEditor.adjust(node)) return;
   const tune=node.dataset?.tune;
@@ -23483,12 +23670,20 @@ document.addEventListener('input',e=>{
     if (canTuneWorld()) game?.setTuning(worldProfile());
     renderPanel();
   }
+  if(key==='cooldownFeedback') view.cooldownFeedback.enabled=prefs.cooldownFeedback;
+  if(key==='desktopDock') {
+    $('arenaHud').dataset.desktopDock=String(prefs.desktopDock);
+    hudLayout.paint(prefs.hudLayout);
+  }
   if(key==='heroLight'||key==='attackLight') view.lightSettings={hero:prefs.heroLight,attack:prefs.attackLight};
   if (key==='mirrored'||key==='guide') paintZoneGuides();
   if (key==='hudBG'||key==='hudOpacity') hudLayout.opacity(prefs.hudBG,prefs.hudOpacity);
 });
 document.addEventListener('change',e=>{
   const node=e.target,d=node.dataset;
+  if(node.id==='saveImport') {
+    const file=node.files[0];node.value='';importExpedition(file);return;
+  }
   if (!d) return;
   if(modal==='map'&&d.mapHero!==undefined) {mapHeroView=node.value;drawLocalMap();return;}
   if(modal==='desktop'&&DESKTOP_KEYS.includes(d.desktopKey)) {

@@ -12688,7 +12688,7 @@ dialog::backdrop{background:#060a13b8}
   <label id="net-peer-auto-row" class="net-peer-toggle" hidden><input type="checkbox" id="net-peer-auto"> Automatically reconnect to PeerJS lobbies</label>
   <div id="net-peer-session" class="net-buttons" hidden>
    <output id="net-peer-code" aria-label="PeerJS join code" hidden></output><button id="net-peer-copy-code" hidden>Copy join code</button>
-   <button id="net-peer-new-code" hidden>New join code</button><button id="net-peer-close-code" hidden>Close invites</button>
+   <button id="net-peer-close-code" hidden>Close invites</button>
   </div>
   <ul id="net-peer-approvals" aria-label="PeerJS connection approvals" hidden></ul>
  </section>
@@ -12721,7 +12721,7 @@ dialog::backdrop{background:#060a13b8}
   <div class="net-lobby-head"><h2 id="net-lobby-title">Lobby</h2></div>
   <p id="net-handoff-session" hidden>This session was handed off. Connected players can keep playing. New invites need a new session.</p>
   <div class="net-buttons" id="net-host-invites" hidden>
-   <button id="net-invite">Invite by QR</button><button id="net-attach-relay">Connect a relay</button><button id="net-detach-relay" hidden>Disconnect relay</button>
+   <button id="net-invite">Invite by QR</button><button id="net-peer-new-code" hidden>New PeerJS invite</button><button id="net-attach-relay">Connect a relay</button><button id="net-detach-relay" hidden>Disconnect relay</button>
   </div>
   <details id="net-member-details" hidden><summary id="net-member-count"></summary><ul id="net-member-list"></ul></details>
   <ul id="net-roster" aria-label="Players"></ul>
@@ -13233,8 +13233,15 @@ function create(options={}) {
       const methods=availableMethods.map(([id])=>id).sort((a,b)=>Number(b===savedMethod)-Number(a===savedMethod));
       const actions=methods.map(method=>{
         const name=(lobby.kind==='host'?'Host via ':'Join via ')+methodLabel(method);
-        const action=button(name,select(method),method===savedMethod?'primary':'');
-        if(method==='peer'&&!peerMode) {action.disabled=true;action.title='Enable PeerJS at the top of Multiplayer';}
+        const action=button(name,async()=>{
+          if(method==='peer'&&!peerMode) {
+            action.disabled=true;
+            await togglePeerMode(true,false);
+            action.disabled=false;
+            if(!peerMode||modalType!=='net-lobby-method') return;
+          }
+          select(method)();
+        },method===savedMethod?'primary':'');
         return action;
       });
       setModalActions(...actions,button('Cancel',closeModal));
@@ -13799,6 +13806,27 @@ function create(options={}) {
     if(invite) link.rotateCode();
     renderPeerPanel();
   }
+  function eligiblePeerInvite(room) {
+    return peerJS&&!!room?.host&&!room.migrated&&!room.closing&&!room.handoff&&!room.handoffArrivals&&
+      lobbyAcceptsNew(room)&&room.players.length<maxNetworkPlayers;
+  }
+  async function requestPeerInvite() {
+    const room=networkRoom;
+    if(!eligiblePeerInvite(room)||peerEnabling) return;
+    if(!peerMode) await togglePeerMode(true,false);
+    if(!peerMode||networkRoom!==room||!eligiblePeerInvite(room)) return;
+    if(!room.lobby) {
+      room.lobby={id:networkToken(),name:'Current lobby',kind:'host',members:[],settings:room.settings,lastMethod:'peer'};
+      room.save=true;
+      room.players.find(player=>player.id===room.id).device=networkDeviceId;
+      writeSavedLobby(room.lobby);
+    }
+    try {
+      enableLobbyPeer(room,true);
+      renderNetworkLobby();
+      $('net-peer-panel').scrollIntoView({block:'nearest'});
+    } catch {netStatus('Could not create a PeerJS invite. Try again or use QR.');}
+  }
   function disableLobbyPeer(room,message='PeerJS disabled. QR and relay invitations are available.') {
     const peer=peerLinkFor(room);
     if(!peer) return;
@@ -13819,7 +13847,7 @@ function create(options={}) {
     }
     renderPeerPanel();
   }
-  async function togglePeerMode(enable) {
+  async function togglePeerMode(enable,reconnect=true) {
     if(!peerJS||disposed) return;
     const generation=++peerConsentGeneration;
     peerEnabling=enable;
@@ -13846,7 +13874,7 @@ function create(options={}) {
       if(generation!==peerConsentGeneration) return;
       peerMode=true;peerEnabling=false;renderNetworkLobby();netStatus('PeerJS on for this tab.');
       const last=localRead(peerRetryPreference)==='off'?'':localRead(peerAutoKey),lobby=savedLobbies().find(item=>item.id===last&&item.kind==='guest'&&item.peer);
-      if(lobby&&!networkRoom&&!localLobbyRelay) openPeerRoom(false,lobby);
+      if(reconnect&&lobby&&!networkRoom&&!localLobbyRelay) openPeerRoom(false,lobby);
     } catch(error) {
       if(generation!==peerConsentGeneration) return;
       peerEnabling=false;renderPeerPanel();netStatus(error.message);
@@ -13866,8 +13894,11 @@ function create(options={}) {
     toggle.textContent=peerEnabling?'PeerJS connecting…':offline?'PeerJS offline':peerMode?'PeerJS on':'PeerJS off';
     toggle.title=toggle.disabled?'Internet unavailable · QR and relay remain available':toggle.textContent;
     $('net-peer-session').hidden=!link&&!canInvite;
-    $('net-peer-new-code').hidden=!canInvite||!lobbyAcceptsNew(room);
-    netText('net-peer-new-code',link?.code?'New join code':'Invite via PeerJS');
+    const invite=$('net-peer-new-code');
+    invite.hidden=!peerJS;
+    invite.disabled=peerEnabling||!eligiblePeerInvite(room);
+    invite.title=(room?.players.length||0)>=maxNetworkPlayers?'Lobby is full':'Create a PeerJS join code in this lobby';
+    invite.textContent=peerEnabling?'Connecting PeerJS…':link?.code?'New PeerJS invite':'Invite via PeerJS';
     $('net-peer-close-code').hidden=!link?.code;
     $('net-peer-code').hidden=!link?.inviteReady;
     $('net-peer-copy-code').hidden=!link?.inviteReady;
@@ -15101,7 +15132,7 @@ function create(options={}) {
     });
     onControl('net-presence','change',event=>setPeerPresence(event.target.checked));
     onControl('net-peer-auto','change',event=>localWrite(peerRetryPreference,event.target.checked?'':'off'));
-    onControl('net-peer-new-code','click',()=>enableLobbyPeer(networkRoom,true));
+    onControl('net-peer-new-code','click',requestPeerInvite);
     onControl('net-peer-close-code','click',()=>{peerLinkFor(networkRoom)?.stopInvites();renderPeerPanel();});
     onControl('net-peer-copy-code','click',async()=>{
       try {await navigator.clipboard.writeText($('net-peer-code').textContent);netStatus('Join code copied.');}

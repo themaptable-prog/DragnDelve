@@ -44,6 +44,7 @@ class DelveHud {
     this.root=root;
     this.nodes=new Map(HUD_GROUPS.map(([id])=>[id,document.getElementById(id)]));
     this.offsets=new Map();
+    this.dock=document.getElementById('desktopPowerBar');
     this.defaults=new Map(HUD_GROUPS.filter(([id])=>this.nodes.get(id)?.classList.contains('combat-group'))
       .map(([id,,x,y])=>[id,{x,y}]));
     this.drag=null;
@@ -56,9 +57,14 @@ class DelveHud {
     const frame=this.root.getBoundingClientRect();
     if (!frame.width||!frame.height) return;
     const positions=layout[zoneMode(frame)];
+    const dockHeight=this.dock.offsetHeight;
+    if(dockHeight!==this.dockHeight) {
+      this.dockHeight=dockHeight;
+      this.root.style.setProperty('--desktop-dock-height',dockHeight+'px');
+    }
     for (const [id,node] of this.nodes) {
       const previous=this.offsets.get(id);
-      const anchor=positions[id]||this.defaults.get(id);
+      const anchor=dockHeight&&node.parentElement===this.dock?null:positions[id]||this.defaults.get(id);
       if (!anchor) {
         if (previous) {node.style.translate='';this.offsets.delete(id);}
         continue;

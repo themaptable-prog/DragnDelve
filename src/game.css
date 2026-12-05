@@ -435,3 +435,23 @@ button.combat-power,.combat-pages button {pointer-events:auto}
   border-radius:3px;background:#131c23ee;color:#f2d9a5;pointer-events:none;box-shadow:0 2px 8px #07090da0;font-size:12px}
 .hover-info strong,.hover-info small {display:block}
 .hover-info small {color:#c3d4cd}
+
+#desktopPowerBar {display:contents}
+@media (hover:hover) and (pointer:fine) {
+  .arena-hud[data-desktop-dock="true"] #desktopPowerBar {
+    position:absolute;z-index:4;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom) + 8px);
+    display:flex;justify-content:center;align-items:flex-end;flex-wrap:wrap;gap:6px 9px
+  }
+  .arena-hud[data-desktop-dock="true"] #desktopPowerBar .combat-group {position:relative;inset:auto;translate:none}
+  .arena-hud[data-desktop-dock="true"] #desktopPowerBar .combat-powers {
+    grid-auto-flow:column;grid-template-columns:none;
+  }
+  .arena-hud[data-desktop-dock="true"] #desktopPowerBar .combat-power {
+    --action-width:min(105px,calc((100vw - 70px)/8));min-height:45px;
+  }
+  .arena-hud[data-desktop-dock="true"] .bottom-hud {
+    bottom:calc(env(safe-area-inset-bottom) + var(--desktop-dock-height,0px) + 20px)
+  }
+}
+.save-row {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:stretch}
+.save-row button:last-child {align-content:center}

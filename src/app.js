@@ -2,7 +2,7 @@
 
 const $=id=>document.getElementById(id);
 const basePrefs={mirrored:false,full:true,guide:false,shortcuts:false,music:0.42,sound:0.61,muted:false,hero:0,difficulty:'Easy',dev:false,
-  hudBG:1,hudOpacity:1,heroLight:1,attackLight:1,hideQuick:true,hudFill:false,hideGestures:true,hidePowers:true};
+  hudBG:1,hudOpacity:1,cooldownFeedback:true,cooldownMinimum:2.5,desktopDock:true,heroLight:1,attackLight:1,hideQuick:true,hudFill:false,hideGestures:true,hidePowers:true};
 const STORE='dragndelve.v1.';
 const get=(key,fallback=null)=>{
   try {return JSON.parse(localStorage.getItem(STORE+key)) ?? fallback;} catch {return fallback;}
@@ -33,17 +33,43 @@ function expeditionList() {
 }
 function latestExpedition() {return readExpedition(get('expedition-active'))||expeditionList()[0]||null;}
 function createSaveSlot() {return Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);}
-function saveExpedition(key,checkpoint) {
-  if(!key) return false;
-  const name=saveTitle||readExpedition(key)?.name||'Expedition';
-  if(!put(SAVE_PREFIX+key,{version:GAME_VERSION,name,updated:Date.now(),hero:game?.seats[localPlayer]??localHero,coOp:networked,checkpoint})) return false;
+function writeExpeditionRecord(key,record) {
+  if(!key||!put(SAVE_PREFIX+key,record)) return false;
   put('expedition-index',[...new Set([key,...saveList(get('expedition-index'))])]);
   put('expedition-active',key);return true;
+}
+function saveExpedition(key,checkpoint) {
+  const name=saveTitle||readExpedition(key)?.name||'Expedition';
+  return writeExpeditionRecord(key,{version:GAME_VERSION,name,updated:Date.now(),hero:game?.seats[localPlayer]??localHero,coOp:networked,checkpoint});
+}
+function downloadExpedition(key) {
+  const record=readExpedition(key);
+  if(!record) {showBanner('No saved checkpoint found.');return;}
+  const file=new Blob([serializeSave(record)],{type:'application/octet-stream'});
+  const url=URL.createObjectURL(file),link=document.createElement('a');
+  link.href=url;link.download=saveFileName(record);
+  document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+async function importExpedition(file) {
+  if(!file) return;
+  if(file.size>PORTABLE_SAVE_LIMIT) {showBanner('This save file exceeds 12 MB.');return;}
+  try {
+    const record=parseSave(await file.text());
+    if(!record) {showBanner('Choose a compatible DragNDelve .sav file.');return;}
+    if(!writeExpeditionRecord(createSaveSlot(),record)) {showBanner('This browser could not store the imported save.');return;}
+    updateResume();
+    if(modal==='saves') renderPanel();
+    showBanner('Expedition imported into a new slot.');
+  } catch {showBanner('That save file could not be read.');}
 }
 const prefs={...basePrefs,...get('settings',{})};
 if (![0,1,2,3].includes(prefs.hero)) prefs.hero=0;
 if (!ALLOWED_DIFFICULTIES.includes(prefs.difficulty)) prefs.difficulty='Easy';
 prefs.zones=sanitizeZones(prefs.zones);
+prefs.cooldownFeedback=prefs.cooldownFeedback!==false;
+prefs.cooldownMinimum=saveNumber(prefs.cooldownMinimum,READY_FEEDBACK_MIN,30,2.5);
+prefs.desktopDock=prefs.desktopDock!==false;
 prefs.heroLight=saveNumber(prefs.heroLight,1,1.8,1);
 prefs.attackLight=saveNumber(prefs.attackLight,1,2.2,1);
 
@@ -62,6 +88,8 @@ const worldProfile=()=>prefs.dev?Object.fromEntries(Object.entries(devProfile).f
 
 const view=new DungeonView($('dungeon'));
 view.lightSettings={hero:prefs.heroLight,attack:prefs.attackLight};
+view.cooldownFeedback={enabled:prefs.cooldownFeedback,min:prefs.cooldownMinimum};
+$('arenaHud').dataset.desktopDock=String(prefs.desktopDock);
 const hudLayout=new DelveHud($('arenaHud'));
 hudLayout.opacity(prefs.hudBG,prefs.hudOpacity);
 const audio=new DelveAudio();
@@ -406,8 +434,8 @@ function showParty() {
 }
 function updateResume() {
   const record=latestExpedition(),save=record?.checkpoint;
-  $('resume').disabled=!save;
-  $('resumeDetail').textContent=save?(save.complete?'Expedition won':record.name):'';
+  $('resume').disabled=false;
+  $('resumeDetail').textContent=save?(save.complete?'Expedition won':record.name):'Import a save';
 }
 async function fullScreen(manual=false) {
   if ((!manual&&!prefs.full)||document.fullscreenElement||document.webkitFullscreenElement||initialRequest) return;
@@ -995,13 +1023,14 @@ function refreshInventorySearch() {
 function saveNameField() {
   return '<label class="panel-select">Expedition name <input id="saveTitle" maxlength="60" placeholder="Expedition" value="'+escapeMarkup(draftTitle)+'"></label>';
 }
-function saveChoices() {
+function saveChoices(exportable=false) {
   const records=expeditionList();
   return records.length?'<div class="save-records">'+records.map(record=>{
     const save=record.checkpoint;
     const level=save.complete?'Completed':DUNGEONS[save.dungeon].levels[save.level][0];
-    return '<button data-save-slot="'+record.key+'"><strong>'+escapeMarkup(record.name)+'</strong>'+
-      '<small>'+level+' · '+save.difficulty+' · v'+record.version.replace(/^v/,'')+' · '+(record.coOp?'Co-op':'Solo')+'</small></button>';
+    return '<div class="save-row"><button data-save-slot="'+record.key+'"><strong>'+escapeMarkup(record.name)+'</strong>'+
+      '<small>'+level+' · '+save.difficulty+' · v'+record.version.replace(/^v/,'')+' · '+(record.coOp?'Co-op':'Solo')+'</small></button>'+
+      (exportable?'<button data-export-save="'+record.key+'" aria-label="Export '+escapeMarkup(record.name)+'">Export .sav</button>':'')+'</div>';
   }).join('')+'</div>':'<p>No Waystone saves yet.</p>';
 }
 function desktopMarkup() {
@@ -1034,13 +1063,16 @@ function renderPanel() {
       difficultyOptions(prefs.difficulty)+'</div><div class="panel-actions">'+panelButton('Enter the Broken Keep ↗','start','primary')+'</div>';
   } else if(modal==='saves') {
     title.textContent='Continue expedition';
-    body.innerHTML=saveChoices('solo')+'<div class="panel-actions">'+panelButton('New expedition','new-slot')+'</div>';
+    body.innerHTML=saveChoices(true)+'<div class="panel-actions">'+panelButton('New expedition','new-slot')+
+      panelButton('Import .sav','import-save')+'<input id="saveImport" type="file" accept=".sav" hidden></div>'+
+      '<details><summary>When the game saves</summary><p>Use a Waystone to save the expedition. Starting a run, moving between levels, opening the next dungeon, and claiming the hoard also save. Rematch attempts and eligible rewards, and changes to the co-op equipment lock, update the existing save.</p>'+
+      '<p>Export downloads the latest saved state. On return, the party starts at the saved Waystone.</p></details>';
   } else if(modal==='host-start') {
     title.textContent='Choose a co-op expedition';
     if(game&&!networked) body.innerHTML='<p>Invite the lobby into the expedition you are playing.</p>'+
       '<div class="panel-actions">'+panelButton('Continue current expedition together','host-attach','primary')+
       panelButton('Return to lobby','open-playlink')+'</div>';
-    else body.innerHTML='<h3>Continue from a Waystone</h3>'+saveChoices('coop')+
+    else body.innerHTML='<h3>Continue from a Waystone</h3>'+saveChoices()+
       '<h3>Start a new expedition</h3>'+saveNameField()+'<div class="option-grid">'+difficultyOptions(prefs.difficulty)+'</div>'+
       '<div class="panel-actions">'+panelButton('Start new co-op expedition','host-new','primary')+panelButton('Return to lobby','open-playlink')+'</div>';
   } else if (modal==='coop-config') {
@@ -1062,6 +1094,10 @@ function renderPanel() {
       '<label>Tap skill icons as shortcuts<input type="checkbox" data-pref="shortcuts" '+checked('shortcuts')+'></label>'+
       '<label>HUD background opacity<input type="range" min="0" max="100" value="'+Math.round(prefs.hudBG*100)+'" data-pref="hudBG"></label>'+
       '<label>HUD content opacity<input type="range" min="25" max="100" value="'+Math.round(prefs.hudOpacity*100)+'" data-pref="hudOpacity"></label>'+
+      '<label>Desktop power bar<input type="checkbox" data-pref="desktopDock" '+checked('desktopDock')+'></label>'+
+      '<label>Show cooldown pulses<input type="checkbox" data-pref="cooldownFeedback" '+checked('cooldownFeedback')+'></label>'+
+      '<label>Minimum cooldown for a pulse <output id="cooldownSeconds">'+prefs.cooldownMinimum+' s</output>'+
+      '<input type="range" min="'+READY_FEEDBACK_MIN+'" max="30" step=".5" value="'+prefs.cooldownMinimum+'" aria-label="Minimum cooldown seconds" data-cooldown-min></label>'+
       '<label>Hero light reach<input type="range" min="100" max="180" value="'+Math.round(prefs.heroLight*100)+'" data-pref="heroLight"></label>'+
       '<label>Attack light intensity<input type="range" min="100" max="220" value="'+Math.round(prefs.attackLight*100)+'" data-pref="attackLight"></label>'+
       '<label>Try full screen when entering<input type="checkbox" data-pref="full" '+checked('full')+'></label>'+
@@ -1127,6 +1163,7 @@ function renderPanel() {
         current&&(!networked||lobby.isHost)&&DUNGEONS.some((_,i)=>rematchUnlocked(current,i))?panelButton('Boss rematches','rematches'):'')+
       (prefs.dev?panelButton('Dev menu','dev'):'')+
       (networked&&lobby.isHost?'<div class="settings-list"><label>Lock equipped items in co-op<input data-gear-lock type="checkbox" '+(current?.gearLocked?'checked':'')+'></label></div>':'')+
+      ((!networked||lobby.isHost)&&readExpedition(saveKey)?panelButton('Export saved expedition','export-active-save'):'')+
       (networked?panelButton(lobby.isHost?'Lobby and invites':'Co-op lobby','open-playlink'):panelButton('Invite players into this expedition','coop-config'))+panelButton(networked?'Leave co-op':'Return to title','quit-check','danger')+'</div>';
   } else if (modal==='quit-check') {
     title.textContent='Leave the expedition?';
@@ -1369,6 +1406,7 @@ document.addEventListener('click',e=>{
     put('settings',prefs);renderPanel();return;
   }
   if(modal==='bindings'&&combatEditor.click(d)) return;
+  if(d.exportSave&&modal==='saves') {downloadExpedition(d.exportSave);return;}
   if(d.saveSlot&&['saves','host-start'].includes(modal)) {
     const record=readExpedition(d.saveSlot);
     if(record) {
@@ -1510,6 +1548,8 @@ document.addEventListener('click',e=>{
     openCombatEditor(gearUI.query.hero,modal);return;
   }
   if(action==='inventory'&&current){openGear();setModal('inventory',true,modal);return;}
+  if(action==='import-save'&&modal==='saves') {$('saveImport').click();return;}
+  if(action==='export-active-save'&&modal==='pause'&&(!networked||lobby.isHost)) {downloadExpedition(saveKey);return;}
   if(action==='desktop'&&modal==='settings') {desktopHero=current?localHero:prefs.hero;setModal('desktop',true,'settings');return;}
   if(action==='desktop-reset'&&modal==='desktop') {prefs.desktop[desktopHero]={};put('settings',prefs);renderPanel();return;}
   if(action==='continue') {setModal('saves');return;}
@@ -1553,6 +1593,12 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('input',e=>{
   const node=e.target,key=node.dataset?.pref;
+  if(node.dataset?.cooldownMin!==undefined) {
+    prefs.cooldownMinimum=saveNumber(+node.value,READY_FEEDBACK_MIN,30,2.5);
+    view.cooldownFeedback.min=prefs.cooldownMinimum;
+    $('cooldownSeconds').textContent=prefs.cooldownMinimum+' s';
+    put('settings',prefs);return;
+  }
   if(node.id==='saveTitle') {draftTitle=node.value.slice(0,60);return;}
   if(modal==='bindings'&&combatEditor.adjust(node)) return;
   const tune=node.dataset?.tune;
@@ -1571,12 +1617,20 @@ document.addEventListener('input',e=>{
     if (canTuneWorld()) game?.setTuning(worldProfile());
     renderPanel();
   }
+  if(key==='cooldownFeedback') view.cooldownFeedback.enabled=prefs.cooldownFeedback;
+  if(key==='desktopDock') {
+    $('arenaHud').dataset.desktopDock=String(prefs.desktopDock);
+    hudLayout.paint(prefs.hudLayout);
+  }
   if(key==='heroLight'||key==='attackLight') view.lightSettings={hero:prefs.heroLight,attack:prefs.attackLight};
   if (key==='mirrored'||key==='guide') paintZoneGuides();
   if (key==='hudBG'||key==='hudOpacity') hudLayout.opacity(prefs.hudBG,prefs.hudOpacity);
 });
 document.addEventListener('change',e=>{
   const node=e.target,d=node.dataset;
+  if(node.id==='saveImport') {
+    const file=node.files[0];node.value='';importExpedition(file);return;
+  }
   if (!d) return;
   if(modal==='map'&&d.mapHero!==undefined) {mapHeroView=node.value;drawLocalMap();return;}
   if(modal==='desktop'&&DESKTOP_KEYS.includes(d.desktopKey)) {

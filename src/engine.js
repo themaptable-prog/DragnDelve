@@ -1,6 +1,7 @@
 'use strict';
 
 const FORMATION = [{forward:-66,side:-63},{forward:-66,side:63},{forward:-112,side:0}];
+const READY_FEEDBACK_MIN=1, READY_FEEDBACK_LIFE=1.6;
 const SPAWN_OFFSETS = [[-33,-29],[33,-29],[-33,29],[33,29]];
 const VALID_MODES = new Set(['checkpoint','shop','chest','exit','back','door','switch','chart','secret','trial','trial-cache','trial-ward']);
 const newCampaign = (difficulty,seed=1+Math.floor(Math.random()*4294967294)) => ({
@@ -83,7 +84,7 @@ class Expedition {
   }
 
   loadRealm(dungeon, level, checkpoint='camp0') {
-    const oldCooldowns=this.heroes?.map(h=>h.ultimateCD);
+    const oldCooldowns=this.heroes?.map(h=>({until:h.ultimateCD,span:h.cooldownSpans.ultimate}));
     this.ultimateBursts=[];
     this.serial++;
     const realm=this.data.realms[dungeon*5+level] || {};
@@ -145,7 +146,8 @@ class Expedition {
       const hp=tunedHero(this.tuning,kind,'hp');
       return {kind,x:this.spawn.x+offset[0],y:this.spawn.y+offset[1],radius:15,hp,maxHp:hp,angle:PI/2,
         upgrades:this.data.upgrades[kind],owner:null,leader:null,offset:null,followAt:0,followLocked:false,holding:false,holdOwner:null,
-        afflictions:{},drainAt:0,hits:0,ultimateCD:oldCooldowns?.[kind]||0,ultimateCharge:null,fleet:0,itemCD:{},itemGuard:0,renew:0,status:'up',until:0,lastHurt:-100,guard:0,global:0,cds:[0,0,0],channel:null,pending:[],revive:0,path:null,fixtureContacts:new Set()};
+        afflictions:{},drainAt:0,hits:0,ultimateCD:oldCooldowns?.[kind]?.until||0,
+        cooldownSpans:oldCooldowns?.[kind]?.span?{ultimate:oldCooldowns[kind].span}:{},readyPulses:[],ultimateCharge:null,fleet:0,itemCD:{},itemGuard:0,renew:0,status:'up',until:0,lastHurt:-100,guard:0,global:0,cds:[0,0,0],channel:null,pending:[],revive:0,path:null,fixtureContacts:new Set()};
     });
     for(const hero of this.heroes) this.refreshKit(hero);
     this.syncSeats();
@@ -739,7 +741,7 @@ class Expedition {
     const move=msg.move, kit=hero.kit;
     if(!kit.moves.includes(move)||hero.channel||hero.ultimateCharge||this.t<hero.global||(hero.itemCD[move]||0)>this.t) return;
     const aim=msg.x===undefined?hero.angle:bearing(hero,msg);
-    hero.itemCD[move]=this.t+ITEM_MOVES[move][1];
+    this.startCooldown(hero,'item:'+move,ITEM_MOVES[move][1]);
     hero.global=this.t+.37;
     const stacks=kit.moveCounts[move]||1;
     const power=(35+kit.damage*.70)*stacks*this.value('cast.power')*this.attackCondition(hero);
@@ -860,6 +862,34 @@ class Expedition {
     return {angle,x:clipped.point.x,y:clipped.point.y,valid:distance(hero,clipped.point)>28,raw:destination};
   }
 
+  cooldownDeadline(hero,power) {
+    if(power==='ultimate') return hero.ultimateCD;
+    if(power.startsWith('item:')) return hero.itemCD[power.slice(5)]||0;
+    return hero.cds[+power]||0;
+  }
+
+  startCooldown(hero,power,seconds) {
+    this.collectReadyPulses(hero);
+    const deadline=this.t+seconds;
+    if(power==='ultimate') hero.ultimateCD=deadline;
+    else if(typeof power==='number') hero.cds[power]=deadline;
+    else hero.itemCD[power.slice(5)]=deadline;
+    if(seconds>=READY_FEEDBACK_MIN) hero.cooldownSpans[power]=seconds;
+    else delete hero.cooldownSpans[power];
+  }
+
+  collectReadyPulses(hero) {
+    while(hero.readyPulses.length&&hero.readyPulses[0][0]<this.t-READY_FEEDBACK_LIFE) hero.readyPulses.shift();
+    for(const [power,seconds] of Object.entries(hero.cooldownSpans)) {
+      const deadline=this.cooldownDeadline(hero,power);
+      if(deadline>this.t) continue;
+      delete hero.cooldownSpans[power];
+      if(hero.status==='up'&&(!power.startsWith('item:')||hero.kit.moves.includes(power.slice(5)))) {
+        hero.readyPulses.push([this.t,seconds]);
+      }
+    }
+  }
+
   awardXP(amount) {
     this.data.xp+=amount;
     this.data.stats.xpEarned+=amount;
@@ -900,7 +930,7 @@ class Expedition {
     const boost=[1,1.65,2.6][stage-1];
     const cast={hero:hero.kind,origin,radius,stage,boost,at:this.t+.34};
     this.ultimateBursts.push(cast);
-    hero.ultimateCD=this.t+data.cooldown*[1,1.28,1.65][stage-1];
+    this.startCooldown(hero,'ultimate',data.cooldown*[1,1.28,1.65][stage-1]);
     hero.global=this.t+.48;
     hero.lastCast=this.lastAttack=this.t;
     this.noise(hero,Math.min(radius,650));
@@ -911,7 +941,8 @@ class Expedition {
   cancelUltimate(hero) {
     const charge=hero.ultimateCharge;
     if(!charge) return;
-    if(charge.pulses) hero.ultimateCD=Math.max(hero.ultimateCD,this.t+ULTIMATE_DATA[hero.kind].cooldown*.5);
+    const cooldown=ULTIMATE_DATA[hero.kind].cooldown*.5;
+    if(charge.pulses&&hero.ultimateCD<this.t+cooldown) this.startCooldown(hero,'ultimate',cooldown);
     hero.ultimateCharge=null;
   }
 
@@ -979,7 +1010,7 @@ class Expedition {
       if (hero.owner) this.event('cast',hero.x,hero.y,{hero:hero.kind,slot});
       this.channelTick(hero);
     } else {
-      hero.cds[slot]=this.t+skill.cd/rate;
+      this.startCooldown(hero,slot,skill.cd/rate);
       this.resolve(hero,skill,aim);
       this.event('cast',hero.x,hero.y,{hero:hero.kind,slot});
     }
@@ -990,7 +1021,7 @@ class Expedition {
     if (!hero.channel) return;
     const slot=hero.channel.slot;
     hero.channel=null;
-    hero.cds[slot]=this.t+this.skill(hero,slot).cd/(tunedHero(this.tuning,hero.kind,'rate')*(hero.afflictions.slow?.73:1)*(this.blessed(hero)?this.value('cast.chantSpeed'):1));
+    this.startCooldown(hero,slot,this.skill(hero,slot).cd/(tunedHero(this.tuning,hero.kind,'rate')*(hero.afflictions.slow?.73:1)*(this.blessed(hero)?this.value('cast.chantSpeed'):1)));
     hero.global=Math.max(hero.global,this.t+0.14);
   }
 
@@ -1729,6 +1760,7 @@ class Expedition {
       const item={id:++home.data.inventory.next,type,tier,enhance:0};
       home.data.inventory.items.push(item);home.data.inventory.revision++;
       home.awardXP(xp);home.data.coins+=coins;home.data.materials[dungeon]+=parts;
+      home.saved.stats.xpEarned=Math.max(home.saved.stats.xpEarned||0,home.saved.xp)+xp;
       home.saved.xp+=xp;home.saved.coins+=coins;home.saved.materials[dungeon]+=parts;
       home.saved.inventory.next=Math.max(home.saved.inventory.next,item.id);
       home.saved.inventory.items.push({...item});home.saved.inventory.revision++;
@@ -1807,7 +1839,7 @@ class Expedition {
     }
     this.data.stats.time+=dt;
     for (const [id,claim] of this.dragClaim) if (claim.expires<this.t) this.dragClaim.delete(id);
-    for (const h of this.heroes) this.updateHero(h,dt);
+    for(const h of this.heroes) {this.collectReadyPulses(h);this.updateHero(h,dt);}
     for(const cast of this.ultimateBursts.filter(cast=>cast.at<=this.t)) {
       if(this.rematch?.outcome) break;
       this.resolveUltimate(cast);
@@ -1888,9 +1920,9 @@ class Expedition {
       trials:Object.values(this.trials),pings:Object.values(this.pings).filter(p=>p.until>this.t),gearLocked:this.gearLocked,playerCount:this.online.size,tuning:this.tuning,difficulty:this.data.difficulty,furthest:this.data.furthest,complete:this.data.complete,
       xp:this.data.xp,xpEarned:this.data.stats.xpEarned,coins:this.data.coins,materials:this.data.materials,stats:this.data.stats,checkpoint:this.spawn.id,
       chain:this.t-this.lastHit<this.value('loot.chainTime')?this.chain:0, remaining:Math.max(0,this.value('loot.chainTime')-(this.t-this.lastHit)),mood:this.mood(),
-      heroes:this.heroes.map(({kind,x,y,hp,maxHp,angle,status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed,kit,itemCD,afflictions,hits,ultimateCD,ultimateCharge})=>(
+      heroes:this.heroes.map(({kind,x,y,hp,maxHp,angle,status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed,kit,itemCD,afflictions,hits,ultimateCD,ultimateCharge,readyPulses})=>(
         {kind,x:r(x),y:r(y),hp:r(hp),maxHp,angle:r(angle),status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed,afflictions,hits,kit:{damage:kit.damage,range:kit.range,rate:kit.rate,armor:kit.armor,speed:kit.speed,resist:kit.resist,icons:kit.icons,moves:kit.moves,moveCounts:kit.moveCounts,light:kit.light},itemCD,ultimateCD,ultimateTier:this.ultimateTier(kind),
-          ultimateStart:ultimateCharge?.since})),
+          ultimateStart:ultimateCharge?.since,...(readyPulses.length?{readyPulses}:{})})),
       enemies:enemies.slice(0,88).map(({id,x,y,hp,maxHp,awake,alerted,angle,walk,wind,ward,disrupted,anchor,recharges})=>(
         {id,x:r(x),y:r(y),hp:r(hp),maxHp,awake,alerted,angle:r(angle),walk,wind,ward,disrupted,anchor:anchor?.kind,recharges})),
       crowd:enemies.slice(88,308).map(e=>[e.id,Math.round(e.x),Math.round(e.y),r(e.angle),e.alerted?1:0]),
