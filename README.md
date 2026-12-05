@@ -1,4 +1,4 @@
-# Drag’nDelve v0.1.6
+# Drag’nDelve v0.1.7
 
 A four-hero, torchlit dungeon crawl. Play with three CPU companions or bring up to three friends. The campaign runs through five dungeons and 25 seeded levels, with three named stages per level. Defeat Veyr, the Gold-Eater, and claim the hoard to finish the expedition.
 
@@ -27,13 +27,33 @@ Plant both thumbs briefly, then swipe up to rally followers or down to have them
 
 On a keyboard, move with **WASD** or the **arrow keys**, aim with the pointer, and use **1–3** for skills. Hold the key to sustain a channel. A mouse click aims the frequent attack. **E** interacts, **Q** cycles available CPU heroes, **R** rallies, **M** cycles map views, **P** sends a rally ping in co-op, **F** requests full screen, and **Esc** opens or closes the menu.
 
-## HUD and gesture settings
+## Combat controls
 
-Use **Settings → HUD background opacity** to make HUD panels transparent while keeping their labels and icons. **HUD content opacity** fades the labels and icons as well. Open **Move HUD elements** to reposition the menu buttons, map, party, action rows, prompts, or meters. The two action rows move together. Drag each group in the preview and select **Save layout**. The orientation selector lets you save different portrait and landscape layouts. The group selector makes overlapping items easier to pick.
+Open **Settings → Combat controls**, or **Character → Edit loadout**. Choose a hero and assign a power, a gesture, and a HUD group on each slot card. Tap a field to open its choices. Drag a choice onto any card or tap it to assign it to the current card. The power label identifies the source, the attack shape, and whether it aims, places, charges, or takes effect immediately. Instant powers can also be set to ready before activation. Unslotted equipment powers go to Reserve and appear in Loadout when worn. Identical item powers share one shortcut and increase its effect.
 
-Open **Settings → Edit controls** to assign attack-side gestures for each hero. Choose the hero and assign an ability to each gesture you want to use. Every ability needs at least one binding. Only one of the two double-tap actions can be assigned at a time. The practice pad runs the same recognizer as combat so you can try the draft before saving.
+Gesture choices begin with **Flick, Drag, Tap, Double-tap, Triple-tap,** or **Hold**. If the gesture has a follow-up, choose it on the next panel. Gestures that start with more taps take precedence when you complete the sequence. Briefly waiting for a follow-up is normal. Earlier bindings carry into Loadout and extra bindings on the same power appear as **Also** on the card. Assigning a new gesture replaces those extras. **Assignment options** controls whether already used gestures or powers appear in the choices. If visible, they move to the new slot when assigned.
 
-To try Warrior Smash with a quicker sequence, choose **Warrior → Use tap, then hold for Smash**. Tap once on the attack side, press and hold the second touch, drag to aim, then release. The first tap waits for the follow-up so it doesn’t cast Thrust. Other attack presets and the movement-side gestures remain available.
+In **Practice**, try a stroke in the pad to see the path, distance, and duration. The **Flick ↔ Drag** slider shifts the boundary between the two gestures. The presets give you a quick place to start. **Advanced timing** adjusts the movement threshold, tap deadline, hold threshold, and gaps between successive taps.
+
+### HUD groups
+
+- **Main** holds small cooldown tiles for gesture powers. Hide short cooldowns or make these tiles touchable in **HUD groups**. Use **Fill tiles** to change how cooldowns display.
+- **Reserve** starts with pages for additional powers. **Major** starts with a place for the ultimate and other long-cooldown powers.
+- Each group can be hidden, switched to pages or a power web, or arranged as a row, column, or grid. A group of tiles pages when it exceeds the chosen three or four visible slots.
+- A **power web** holds up to five explicitly assigned powers. The first power is the centre. Tap it to activate or ready it. Drag from it to pick a spoke, then lift over the desired power. Lift in empty space to cancel. In the group list, use the arrows to reorder or tap the target icon beside a power to make it the centre. With a keyboard, focus the centre and press **Down Arrow** to reach the spokes.
+- Open **Settings → Move HUD elements** to position the groups independently for portrait or landscape. HUD background and content opacity remain adjustable in Settings.
+
+### Ultimates
+
+At 2,400 lifetime party XP, every hero unlocks a different ultimate. Use **tap, tap, hold**, or tap its Major tile and then hold on the play area. Release once the meter reaches a threshold.
+
+| Hold time | Effect | Cooldown |
+| --- | --- | --- |
+| 0.6 s | First charge | Base cooldown |
+| 1.8 s | Strong charge | 1.28× base |
+| 4.8 s | Full charge | 1.65× base |
+
+A local aura pulses while you hold, with a total effect up to half the first release. The full charge stays ready while you hold. The release uses the distance to the furthest viewport corner, with gameplay range limits and dungeon walls respected. At the Runeforge, save up XP, coins, and runes to buy whole tiers, up to tier 5. **5** readies the ultimate with a keyboard.
 
 ## Progress
 
@@ -61,7 +81,7 @@ Open **Inventory** from the HUD or press **I**. Everyone shares the same item li
 
 The Warrior can use a sword in each hand. The Priest can use two shields or a great hammer with a shield. The Wizard can equip two wands or two books. To take an equipped item from another hero in multiplayer, the host must turn off **Lock equipped items in co-op** in the expedition menu. The lock starts enabled.
 
-Double-press a hero portrait in the HUD or Inventory to open the **Character** tab. It lists worn equipment and shows current stats before the bracketed equipment-free values. Green marks gains and red marks losses. The three primary actions stay on the bottom row. Equipment actions automatically appear above them in equipment-slot order. Tap an equipment action to use it instantly or to get ready to aim. You can keep moving while you aim. **Edit attack gestures** accepts primary and equipment actions.
+Double-press a hero portrait in the HUD or Inventory to open the **Character** tab. It lists worn equipment and shows current stats before the bracketed equipment-free values. Green marks gains and red marks losses. The character tab shows the current powers and gesture bindings. **Edit loadout** lets you assign powers from the hero, worn equipment, and their ultimate to gestures and HUD slots. You can keep moving while you use the action side or a HUD shortcut.
 
 Drops of the same material pool together. Chests usually contain several gear items, with occasional gear from monsters. At the Runeforge, use **Equipment** to enhance or sell gear. Broken items sell for scraps. The **Exchange** supports several materials in one basket, +1, +10 and +50 buttons, and one **Coins** total.
 
@@ -108,4 +128,4 @@ Generate each stage in order. Rerolling a stage keeps its upstream snapshots and
 
 The shared generator loads in the order declared in **build.py**. **src/dungeon-data.js** holds the generation tables and tile helpers. **src/dungeon-generator.js** exposes the separate stage functions and the game’s complete build. Update the relevant stage file, run **python3 build.py --lab** to rebuild the standalone tester, then run **python3 build.py** to rebuild the game. The lab runs the same generator source without loading the game, PlayLink, sound, or combat.
 
-The update ZIP is a patch for the v1.6 source folder. Extract it over that folder, preserving the **src/** paths. GitHub Pages needs the rebuilt **index.html** at the same path as your previous game so browser saves remain available. Upload **level-lab.html** separately if you want to host the tester on the same site.
+The v0.1.7 update ZIP is a patch for the v0.1.6 game source folder and includes the rebuilt standalone game. The prior Level Lab update can be applied independently. Extract it over that folder, preserving the **src/** paths. GitHub Pages needs the rebuilt **index.html** at the same path as your previous game so browser saves remain available. Upload **level-lab.html** separately if you want to host the tester on the same site.

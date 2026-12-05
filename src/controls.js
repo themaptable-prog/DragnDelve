@@ -37,7 +37,6 @@ function labelsForAbility(bindings,slot) {
   return names.join(' / ');
 }
 
-const ACTION_SLOTS=8;
 function itemAction(id) {
   return typeof id==='string'&&id.startsWith('item:')&&Object.hasOwn(ITEM_MOVES,id.slice(5))?id.slice(5):null;
 }
@@ -46,28 +45,127 @@ function actionId(value) {
 }
 function actionInfo(hero,id,tuning) {
   const item=itemAction(id);
-  if(!item) return Number.isInteger(id)&&id>=0&&id<3?skillStats(hero,id,tuning):null;
+  if(id==='ultimate') return {...ULTIMATE_DATA[hero.kind],cd:ULTIMATE_DATA[hero.kind].cooldown,mode:'ultimate',target:'Charge',source:'Ultimate'};
+  if(!item) {
+    if(!Number.isInteger(id)||id<0||id>2) return null;
+    const skill=skillStats(hero,id,tuning);
+    const target=['fireball','hail','barrier'].includes(skill.mode)?'Placement':
+      ['guard','shield','chant','disrupt'].includes(skill.mode)?'Instant':'Aim';
+    const shape={line:'Line',square:'Square',arrows:'Line',beam:'Line',sweep:'Arc',fireball:'Area',hail:'Area',
+      barrier:'Wall',guard:'Guard',shield:'Guard',chant:'Healing',disrupt:'Area'}[skill.mode];
+    return {...skill,target,shape,source:'Character',icon:HEROES[hero.kind].skills[id].symbol};
+  }
   const shapes={rend:['sweep',118],dash:['line',190],quake:['square',122],salvo:['line',250],
-    nova:['shield',126],ward:['shield',170],mend:['shield',170],renew:['shield',170]};
+    nova:['shield',126],ward:['shield',170],mend:['shield',170],renew:['shield',170],cleanse:['shield',170]};
   const [mode,range]=shapes[item], [name,cd,text]=ITEM_MOVES[item];
-  return {name,cd,text,mode,range,width:23,stage:0,item};
+  const target=needsItemAim(item)?'Aim':'Instant';
+  const shape={rend:'Arc',dash:'Movement',quake:'Square',salvo:'Line',nova:'Area',ward:'Guard',mend:'Healing',renew:'Healing',cleanse:'Cleanse'}[item];
+  return {name,cd,text,mode,range,width:23,stage:0,item,target,shape,source:'Item',icon:ITEM_ACTION_ICONS[item],
+    count:hero.kit?.moveCounts?.[item]||1};
 }
 function availableActions(hero) {
   return [0,1,2,...(hero.kit?.moves||[]).map(id=>'item:'+id)];
 }
-function cleanActionSlots(value) {
-  return HEROES.map((_,i)=>Array.isArray(value?.[i])?Array.from({length:ACTION_SLOTS},(_,n)=>{
-    const id=value[i][n];return [0,1,2].includes(id)||itemAction(id)?id:null;
-  }):null);
+
+const GESTURE_STARTS=[
+  ['flick','Flick',[['flick','Aim and release']]],
+  ['drag','Drag',[['drag','Aim and release']]],
+  ['tap','Tap',[['tap','Use the power'],['tapReady','Ready for tap or aim'],['tapDrag','Drag to aim'],['tapHold','Hold, aim and release']]],
+  ['double','Double-tap',[['double','Use the power'],['doubleAim','Ready for tap or aim'],['doubleDrag','Drag to aim']]],
+  ['triple','Triple-tap',[['triple','Use the power'],['tripleAim','Ready for tap or aim'],['tripleDrag','Drag to aim'],['charge','Hold the third touch to charge']]],
+  ['hold','Hold',[['hold','Hold, then aim if needed']]]
+];
+const GESTURE_KEYS=GESTURE_STARTS.flatMap(([, ,options])=>options.map(([id])=>id));
+const GESTURE_START=Object.fromEntries(GESTURE_STARTS.flatMap(([start,,options])=>options.map(([id])=>[id,start])));
+const GESTURE_LABELS=Object.fromEntries(GESTURE_STARTS.flatMap(([,label,options])=>options.map(([id,follow],i)=>
+  [id,id==='charge'?'Tap, tap, hold':label+(i?' · '+follow:'')])));
+const ULTIMATE_DATA=[
+  {name:'Bastion Break',icon:'◆',color:'#ff9f59',cooldown:65,description:'Crack the floor, stagger foes, shatter props and brace allies.'},
+  {name:'Canopy Storm',icon:'➶',color:'#a5e67e',cooldown:70,description:'Mark foes for arrow volleys, pin them and quicken allies.'},
+  {name:'Astral Convergence',icon:'✦',color:'#a6a1ff',cooldown:75,description:'Collapse orbiting sigils into a burst that slows foes and shields allies.'},
+  {name:'Dawn Sanctuary',icon:'✚',color:'#ffe2a1',cooldown:80,description:'Sanctify the ground, weaken foes and heal and cleanse allies.'}
+];
+const ULTIMATE_BASE=.6, ULTIMATE_STAGES=[.6,1.8,4.8], ULTIMATE_UNLOCK=2400, ULTIMATE_MAX=5;
+const ultimateStage=age=>age>=ULTIMATE_STAGES[2]-1e-6?3:age>=ULTIMATE_STAGES[1]-1e-6?2:age>=ULTIMATE_BASE-1e-6?1:0;
+const ultimateCost=tier=>({xp:450*tier*tier,coins:145*tier*tier,runes:5*tier});
+const CONTROL_GROUPS=[
+  {id:'main',label:'Main',kind:'fixed',layout:'row',size:3,hidden:false},
+  {id:'cycle',label:'Reserve',kind:'cycle',layout:'row',size:3,hidden:false},
+  {id:'major',label:'Major',kind:'fixed',layout:'row',size:3,hidden:false}
+];
+const EXTRA_GROUP_IDS=['extra1','extra2','extra3','extra4'];
+const CONTROL_GROUP_IDS=[...CONTROL_GROUPS.map(g=>g.id),...EXTRA_GROUP_IDS];
+const CONTROL_TIMING={bias:50,motion:11,tapMax:190,hold:320,second:260,third:275};
+const sanitizeControlTiming=value=>Object.fromEntries(Object.entries(CONTROL_TIMING).map(([id,fallback])=>{
+  const [min,max]={bias:[0,100],motion:[5,32],tapMax:[100,350],hold:[180,850],second:[140,490],third:[140,490]}[id];
+  return [id,Number.isFinite(value?.[id])?clamp(value[id],min,max):fallback];
+}));
+function strokeLimits(timing) {
+  return {time:85+timing.bias*2.5,distance:36+timing.bias*1.35};
 }
-function characterActions(hero,slots) {
-  return slots[hero.kind]||Array.from({length:ACTION_SLOTS},(_,i)=>availableActions(hero)[i]??null);
+function strokeGesture(timing,age,distance) {
+  const limit=strokeLimits(timing);
+  return age<=limit.time&&distance<=limit.distance?'flick':'drag';
 }
-function assignAction(layout,action,index) {
-  const slots=layout.slice();
-  if(!Number.isInteger(index)||index<0||index>=ACTION_SLOTS) return slots;
-  const prior=slots.indexOf(action);
-  if(action!==null&&prior>=0&&prior!==index) slots[prior]=slots[index];
-  slots[index]=action;
-  return slots;
+function validPower(id) {return [0,1,2,'ultimate'].includes(id)||!!itemAction(id);}
+function parsePower(value) {return value==='ultimate'?'ultimate':actionId(value);}
+function defaultCombatSlot(power,gesture='') {
+  return {power,gesture,group:power==='ultimate'?'major':itemAction(power)?'cycle':'main',ready:false};
+}
+function cleanCombatProfile(value,legacy) {
+  const groups=CONTROL_GROUPS.map(group=>({...group}));
+  for(const id of EXTRA_GROUP_IDS) if(value?.groups?.some?.(g=>g?.id===id)) {
+    groups.push({id,label:'Group '+id.slice(5),kind:'cycle',layout:'row',size:3,hidden:false});
+  }
+  for(const group of groups) {
+    const old=value?.groups?.find?.(g=>g?.id===group.id);
+    if(old) {
+      if(['fixed','cycle','web'].includes(old.kind)) group.kind=old.kind;
+      if(['row','column','grid'].includes(old.layout)) group.layout=old.layout;
+      group.size=old.size===4?4:3;
+      group.hidden=old.hidden===true;
+    }
+  }
+  let slots;
+  if(Array.isArray(value?.slots)) {
+    slots=[];
+    const powers=new Set(), paths=new Set();
+    for(const row of value.slots.slice(0,24)) {
+      if(!row||row.power!==null&&!validPower(row.power)||powers.has(row.power)) continue;
+      const gesture=GESTURE_KEYS.includes(row.gesture)&&!paths.has(row.gesture)&&(row.gesture!=='charge'||row.power==='ultimate')?row.gesture:'';
+      const slot={power:row.power,gesture,group:groups.some(g=>g.id===row.group)?row.group:'',ready:row.ready===true};
+      if(gesture) paths.add(gesture);
+      if(row.power!==null) powers.add(row.power);
+      const aliases=Array.isArray(row.aliases)?row.aliases.filter(id=>GESTURE_KEYS.includes(id)&&id!=='charge'&&!paths.has(id)):[];
+      if(aliases.length) {slot.aliases=[...new Set(aliases)];slot.aliases.forEach(id=>paths.add(id));}
+      slots.push(slot);
+    }
+  } else {
+    const bindings=legacy||DEFAULT_BINDINGS;
+    slots=[0,1,2,...new Set(Object.values(bindings).filter(itemAction))].map(power=>{
+      const gestures=Object.keys(bindings).filter(id=>bindings[id]===power);
+      const slot=defaultCombatSlot(power,gestures[0]);
+      if(gestures.length>1) slot.aliases=gestures.slice(1);
+      return slot;
+    });
+    if(!legacy) {slots[0].gesture='flick';slots[0].aliases=['tap','drag'];}
+    slots.push(defaultCombatSlot('ultimate','charge'));
+  }
+  return {slots,groups};
+}
+function combatBindings(profile,hero,practice=false) {
+  const allowed=hero?availableActions(hero):[];
+  if(hero&&(practice||hero.ultimateTier)) allowed.push('ultimate');
+  const bindings={};
+  for(const slot of profile.slots) {
+    if(!allowed.includes(slot.power)) continue;
+    for(const key of [slot.gesture,...(slot.aliases||[])]) if(key) bindings[key]=slot.power;
+  }
+  return bindings;
+}
+function groupPowers(profile,hero,id) {
+  const current=[...availableActions(hero),'ultimate'];
+  const placed=new Set(profile.slots.map(slot=>slot.power));
+  const explicit=profile.slots.filter(slot=>slot.group===id&&current.includes(slot.power)).map(slot=>slot.power);
+  return [...explicit,...current.filter(power=>!placed.has(power)&&itemAction(power)&&id==='cycle')];
 }

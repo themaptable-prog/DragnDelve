@@ -29,7 +29,7 @@
         <button data-open="help">Controls</button>
         <button data-open="settings">Settings</button>
         <button data-action="fullscreen">Full screen</button>
-        <span class="build-number" aria-label="Version 0.1.6">v0.1.6</span>
+        <span class="build-number" aria-label="Version 0.1.7">v0.1.7</span>
       </div>
     </div>
     <p class="cover-caption">The Broken Keep</p>
@@ -79,10 +79,19 @@
         <output id="aimHint" class="aim-hint" hidden></output>
         <output id="partyCues" class="party-cues" hidden></output>
         <output id="statusHud" class="status-hud" hidden></output>
-        <div id="actionRows" class="action-rows">
-          <div id="itemMoves" class="item-moves" aria-label="Equipment actions"></div>
-          <div id="skillsHud" class="skills-hud" aria-label="Primary actions"></div>
-        </div>
+      </div>
+      <div id="skillsHud" class="combat-group main-powers" hidden></div>
+      <div id="itemMoves" class="combat-group" hidden></div>
+      <div id="majorMoves" class="combat-group major-powers" hidden></div>
+      <div id="combat-extra1" class="combat-group" hidden></div>
+      <div id="combat-extra2" class="combat-group" hidden></div>
+      <div id="combat-extra3" class="combat-group" hidden></div>
+      <div id="combat-extra4" class="combat-group" hidden></div>
+      <div id="combatWeb" class="combat-web" hidden>
+        <svg aria-hidden="true"></svg><div class="web-spokes"></div>
+      </div>
+      <div id="ultimateCharge" class="ultimate-charge" hidden>
+        <strong></strong><div class="ultimate-track"><i></i><b></b><b></b><b></b></div><small></small>
       </div>
     </div>
     <div id="veil" class="veil" aria-live="polite" hidden>

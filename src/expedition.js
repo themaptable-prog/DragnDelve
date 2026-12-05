@@ -86,7 +86,7 @@ function gearMetrics(item,hero) {
 }
 function kitMetrics(inventory,hero) {
   const kit=inventory.equipped[hero], byId=new Map(inventory.items.map(item=>[item.id,item]));
-  const result={damage:0,range:0,rate:0,armor:0,speed:0,resist:0,runes:[],moves:[],icons:{}};
+  const result={damage:0,range:0,rate:0,armor:0,speed:0,resist:0,runes:[],moves:[],moveCounts:{},icons:{}};
   for (const [slot,id] of Object.entries(kit)) {
     const item=byId.get(id);
     if(!item||!GEAR[item.type]) continue;
@@ -94,7 +94,10 @@ function kitMetrics(inventory,hero) {
     for(const key of Object.keys(metrics)) result[key]+=metrics[key];
     result.icons[slot]=item.type;
     const move=GEAR[item.type][9];
-    if(move&&!result.moves.includes(move)) result.moves.push(move);
+    if(move) {
+      if(!result.moves.includes(move)) result.moves.push(move);
+      result.moveCounts[move]=(result.moveCounts[move]||0)+1;
+    }
     if(item.rune&&RUNE_TYPES[item.rune.type]) result.runes.push(item.rune);
   }
   return result;

@@ -2,11 +2,11 @@
 
 const FORMATION = [{forward:-66,side:-63},{forward:-66,side:63},{forward:-112,side:0}];
 const SPAWN_OFFSETS = [[-33,-29],[33,-29],[-33,29],[33,29]];
-const VALID_MODES = new Set(['checkpoint','shop','chest','exit','back','door','switch','chart','secret']);
+const VALID_MODES = new Set(['checkpoint','shop','chest','exit','back','door','switch','chart','secret','trial','trial-cache','trial-ward']);
 const newCampaign = (difficulty,seed=1+Math.floor(Math.random()*4294967294)) => ({
   seed,
   version:SAVE_VERSION, difficulty, dungeon:0, level:0, furthest:0, complete:false, checkpoint:'camp0',
-  coins:0, xp:0, materials:[0,0,0,0,0], upgrades:HEROES.map(() => [0,0,0]), realms:{}, stats:{kills:0, time:0}
+  coins:0, xp:0, materials:[0,0,0,0,0], upgrades:HEROES.map(() => [0,0,0]), realms:{}, stats:{kills:0, time:0, xpEarned:0}, ultimateRanks:[1,1,1,1]
 });
 
 function isCampaign(value) {
@@ -53,6 +53,11 @@ class Expedition {
         this.data.inventory.equipped[kind][slot==='two'?'weapon':slot]=id;
       }
     }
+    this.data.stats.xpEarned=Math.max(this.data.xp,this.data.stats.xpEarned||0);
+    this.data.ultimateRanks=HEROES.map((_,i)=>{
+      const rank=this.data.ultimateRanks?.[i];
+      return Number.isInteger(rank)?clamp(rank,1,5):1;
+    });
     this.data.seed=(this.data.seed||0)>>>0;
     if(!this.data.seed) {this.data.legacyFloor=save.dungeon*5+save.level;this.data.seed=(Math.random()*4294967295>>>0)||1;}
     if(!this.saved.inventory) this.saved.inventory=structuredClone(this.data.inventory);
@@ -78,6 +83,8 @@ class Expedition {
   }
 
   loadRealm(dungeon, level, checkpoint='camp0') {
+    const oldCooldowns=this.heroes?.map(h=>h.ultimateCD);
+    this.ultimateBursts=[];
     this.serial++;
     const realm=this.data.realms[dungeon*5+level] || {};
     const [, , ,minDensity,maxDensity]=TUNING_FIELDS.get('enemy.count');
@@ -89,6 +96,7 @@ class Expedition {
     this.data.checkpoint=checkpoint;
     this.spawn=this.map.objects.find(o=>o.id===checkpoint) || this.map.objects[0];
     this.opened=new Set(realm.opened || []);
+    this.trials={};this.pings=Object.create(null);this.pingTimes=Object.create(null);
     this.chart=!!realm.chart;
     this.activeTraps={};this.trapRoster={};this.trapRetry={};this.doorMotion={};
     this.keys=new Set(realm.keys || []);this.gems=new Set(realm.gems||[]);
@@ -134,7 +142,7 @@ class Expedition {
       const hp=tunedHero(this.tuning,kind,'hp');
       return {kind,x:this.spawn.x+offset[0],y:this.spawn.y+offset[1],radius:15,hp,maxHp:hp,angle:PI/2,
         upgrades:this.data.upgrades[kind],owner:null,leader:null,offset:null,followAt:0,followLocked:false,holding:false,holdOwner:null,
-        afflictions:{},drainAt:0,itemCD:{},itemGuard:0,renew:0,status:'up',until:0,lastHurt:-100,guard:0,global:0,cds:[0,0,0],channel:null,pending:[],revive:0,path:null,fixtureContacts:new Set()};
+        afflictions:{},drainAt:0,hits:0,ultimateCD:oldCooldowns?.[kind]||0,ultimateCharge:null,fleet:0,itemCD:{},itemGuard:0,renew:0,status:'up',until:0,lastHurt:-100,guard:0,global:0,cds:[0,0,0],channel:null,pending:[],revive:0,path:null,fixtureContacts:new Set()};
     });
     for(const hero of this.heroes) this.refreshKit(hero);
     this.syncSeats();
@@ -158,6 +166,7 @@ class Expedition {
     for (const enemy of this.enemies || []) {
       const fraction=enemy.hp/enemy.maxHp;
       Object.assign(enemy,enemyStats(this.map.enemies[enemy.id],tuning));
+      if(enemy.rank===5&&this.rematch) {enemy.maxHp*=this.rematch.scale;enemy.damage*=this.rematch.scale;}
       enemy.hp=fraction*enemy.maxHp;
     }
   }
@@ -180,7 +189,7 @@ class Expedition {
     this.online=new Set(players);
     for (const id of previous) if (!this.online.has(id)) {
       const hero=this.hero(id);
-      if (hero) this.stopChannel(hero);
+      if (hero) {this.stopChannel(hero);this.cancelUltimate(hero);}
       this.inputs.delete(id); this.shops.delete(id); this.dragClaim.delete(id);
     }
     this.syncSeats();
@@ -202,6 +211,7 @@ class Expedition {
   }
 
   pointWalkable(x,y,enemy=false,ignoreDoor) {
+    if (this.arenaLimits&&!featureWall(this.arenaLimits,x,y)) return false;
     if (!realmPoint(this.map,x,y,null,this.opened,ignoreDoor,this.activeTraps)) return false;
     if (enemy) {
       for (const b of this.barriers) if (b.hp>0 && segmentDistance({x,y},b.a,b.b)<13) return false;
@@ -290,7 +300,7 @@ class Expedition {
   setSeat(player,other,keepPoint=null) {
     const old=this.hero(player);
     if (!old || !other || other.owner || other.status!=='up' || Object.values(this.seats).includes(other.kind)) return false;
-    this.stopChannel(old);
+    this.stopChannel(old);this.cancelUltimate(old);
     this.inputs.delete(player);
     const remote=!keepPoint && (distance(old,other)>this.value('party.tether')*1.18||!this.clear(old,other));
     old.owner=null; old.leader=other.kind; old.holding=remote; old.holdOwner=remote?player:null;old.followLocked=true;
@@ -314,7 +324,7 @@ class Expedition {
     }
     if (msg.type==='unshop') { this.shops.delete(player); return; }
     if (msg.type==='cancel') {
-      this.stopChannel(hero); this.dragClaim.delete(player); this.inputs.delete(player);
+      this.stopChannel(hero); this.cancelUltimate(hero); this.dragClaim.delete(player); this.inputs.delete(player);
       return;
     }
     if (msg.type==='enter' && this.scene==='world' && player===this.hooks.controller?.()) {
@@ -325,6 +335,14 @@ class Expedition {
       return;
     }
     if (this.scene!=='play') return;
+    if(msg.type==='ping') {
+      if(this.t-(this.pingTimes[player]??-10)<1.2||!this.validPoint(msg)||!this.pointWalkable(msg.x,msg.y)) return;
+      const kind=['go','danger','loot','help'].includes(msg.kind)?msg.kind:'go';
+      this.pingTimes[player]=this.t;
+      this.pings[player]={x:msg.x,y:msg.y,kind,hero:hero.kind,until:this.t+12};
+      this.event('key',msg.x,msg.y,{text:HEROES[hero.kind].name+': '+({go:'Rally here',danger:'Danger',loot:'Loot',help:'Help here'})[kind]});
+      return;
+    }
     if (msg.type==='switch') {
       const pick=this.heroes.filter(h=>!h.owner && h.status==='up' && !Object.values(this.seats).includes(h.kind));
       const order=[1,2,3].map(offset=>(hero.kind+offset)%4);
@@ -333,6 +351,11 @@ class Expedition {
       return;
     }
     if (hero.status!=='up') return;
+    if(msg.type==='ultimate-upgrade') {this.upgradeUltimate(player,msg);return;}
+    if(['ultimate-start','ultimate-keep','ultimate-release','ultimate-cancel'].includes(msg.type)) {
+      if(!this.shops.has(player)||msg.type==='ultimate-cancel') this.ultimateCommand(hero,msg);
+      return;
+    }
     if (msg.type==='rally' || msg.type==='holdParty') {
       for (const companion of this.heroes.filter(h=>!h.owner && (h.leader===hero.kind||msg.type==='rally'&&h.holdOwner===player))) {
         companion.holding=msg.type==='holdParty';
@@ -348,7 +371,7 @@ class Expedition {
       if (prop&&distance(hero,prop)<=this.value('party.reach')&&this.clear(hero,prop)) this.touchProp(prop,hero);
       return;
     }
-    if (msg.type==='interact') { this.interact(player,hero,msg); return; }
+    if (msg.type==='interact') { if(!this.rematch) this.interact(player,hero,msg); return; }
     if (msg.type==='gear-lock') {
       if(player===this.hooks.host?.()&&typeof msg.value==='boolean') {
         this.gearLocked=msg.value;this.data.gearLocked=msg.value;
@@ -357,6 +380,7 @@ class Expedition {
       }
       return;
     }
+    if(this.rematch&&['gear','buy','basket','upgrade'].includes(msg.type)) return;
     if (msg.type==='gear') {this.tradeGear(player,hero,msg);return;}
     if (msg.type==='itemCast') {if(!this.shops.has(player)&&(msg.x===undefined||this.validPoint(msg))) this.specialGearMove(hero,msg);return;}
     if (msg.type==='buy' || msg.type==='basket' || msg.type==='upgrade') { this.purchase(player,hero,msg); return; }
@@ -429,6 +453,7 @@ class Expedition {
   interact(player,hero,msg) {
     const obj=typeof msg.id==='string' ? this.map.objects.find(o=>o.id===msg.id) : this.nearestObject(hero);
     if (!obj || !VALID_MODES.has(obj.type) || !this.canInteract(hero,obj)) return;
+    if(obj.type.startsWith('trial')) {this.trialInteraction(player,hero,obj);return;}
     if(obj.type==='chart') {
       this.chart=true;this.opened.add(obj.id);
       this.event('key',obj.x,obj.y,{player,text:'Wall map found · Unexplored rooms are now outlined.'});return;
@@ -455,7 +480,7 @@ class Expedition {
       return;
     }
     if (obj.type==='checkpoint') { this.checkpoint(obj); return; }
-    if (obj.type==='shop') { this.shops.set(player,obj.id); this.stopChannel(hero); return; }
+    if (obj.type==='shop') { this.shops.set(player,obj.id); this.stopChannel(hero);this.cancelUltimate(hero); return; }
     if (obj.type==='chest') {
       this.opened.add(obj.id);
       this.drop(obj,(obj.grade||1)*8+5, (obj.grade||1)*3+4);
@@ -592,13 +617,15 @@ class Expedition {
       this.effect('burst',obj,{radius:155,color:'#a5e9e3'},0.85);
       this.scene='recover'; this.sceneUntil=this.t+1.35; this.prompt='Checkpoint secured';
       this.inputs.clear();
-      for (const hero of this.heroes) this.stopChannel(hero);
+      for (const hero of this.heroes) {this.stopChannel(hero);this.cancelUltimate(hero);}
     }
   }
 
   rollback() {
     this.data=structuredClone(this.saved);
     this.data.tuning=this.tuning;
+    this.data.stats.xpEarned=Math.max(this.data.stats.xpEarned||0,this.data.xp);
+    this.data.ultimateRanks??=[1,1,1,1];
     this.loadRealm(this.saved.dungeon,this.saved.level,this.saved.checkpoint);
     this.prompt='Returning to the Waystone';
     this.sceneUntil=this.t+2.4;
@@ -638,7 +665,8 @@ class Expedition {
     const clearSlots=id=>{ for(const set of inventory.equipped) for(const slot of Object.keys(set)) if(set[slot]===id) delete set[slot]; };
     const forge=this.map.objects.find(o=>o.id===this.shops.get(player));
     const atForge=forge&&distance(hero,forge)<=this.value('party.reach')+20;
-    if(msg.op==='equip') {
+    if(msg.op==='favorite'&&typeof msg.value==='boolean') {item.favorite=msg.value;}
+    else if(msg.op==='equip') {
       const loadout=Object.fromEntries(Object.entries(kit).map(([slot,id])=>[slot,inventory.items.find(i=>i.id===id)]));
       const target=msg.slot===undefined?quickEquipSlot(item,loadout,owner.kind):gearSlot(item,msg.slot,owner.kind);
       if(!target||item.tier<1) return;
@@ -654,13 +682,15 @@ class Expedition {
     } else if(msg.op==='socket'&&gear&&item.tier>0&&!item.rune) {
       const rune=inventory.items.find(i=>i.id===msg.rune&&RUNE_TYPES[i.type]);
       if(!rune) return;
-      item.rune={id:rune.id,type:rune.type,tier:rune.tier};
+      item.rune={id:rune.id,type:rune.type,tier:rune.tier,favorite:rune.favorite};
       inventory.items=inventory.items.filter(i=>i.id!==rune.id);
     } else if(msg.op==='remove'&&item.rune) {
       inventory.items.push({...item.rune,enhance:0});
       delete item.rune;
     } else if(msg.op==='sell'&&atForge) {
-      if(item.rune) return;
+      if(item.favorite||item.rune) {
+        this.event('command',hero.x,hero.y,{player,text:'Remove favourite protection and any rune before selling.'});return;
+      }
       const sale=itemSale(item);this.data.coins+=sale.coins;this.data.materials[sale.material]+=sale.parts;
       clearSlots(item.id);
       inventory.items=inventory.items.filter(i=>i.id!==item.id);
@@ -704,23 +734,25 @@ class Expedition {
 
   specialGearMove(hero,msg) {
     const move=msg.move, kit=hero.kit;
-    if(!kit.moves.includes(move)||hero.channel||this.t<hero.global||(hero.itemCD[move]||0)>this.t) return;
+    if(!kit.moves.includes(move)||hero.channel||hero.ultimateCharge||this.t<hero.global||(hero.itemCD[move]||0)>this.t) return;
     const aim=msg.x===undefined?hero.angle:bearing(hero,msg);
     hero.itemCD[move]=this.t+ITEM_MOVES[move][1];
     hero.global=this.t+.37;
-    const power=(35+kit.damage*.70)*this.value('cast.power')*this.attackCondition(hero);
+    const stacks=kit.moveCounts[move]||1;
+    const power=(35+kit.damage*.70)*stacks*this.value('cast.power')*this.attackCondition(hero);
     const color='#ccddfc';
     if(move==='dash') {
-      const point=polar(hero,aim,138+Math.min(100,kit.speed*260));
+      const point=polar(hero,aim,138+Math.min(100,kit.speed*260+32*(stacks-1)));
       const end=traceLine(hero,point,(x,y)=>this.walkable(x,y,hero.radius,false,true)).point;
       this.move(hero,end.x-hero.x,end.y-hero.y);hero.itemGuard=this.t+.72;
       this.effect('ripple',hero,{radius:62,color},.5);
-    } else if(move==='mend'||move==='renew'||move==='ward') {
+    } else if(['mend','renew','ward','cleanse'].includes(move)) {
       for(const ally of this.heroes) if(ally.status==='up'&&distance(hero,ally)<170&&this.clear(hero,ally)) {
-        if(move==='ward') ally.itemGuard=this.t+2.35;
+        if(move==='cleanse') {ally.afflictions={};ally.pending.forEach(hit=>{delete hit.affliction;});}
+        else if(move==='ward') ally.itemGuard=Math.max(ally.itemGuard,this.t+2.35*stacks);
         else {
-          ally.hp=Math.min(ally.maxHp,ally.hp+ally.maxHp*(move==='mend'?.23:.12));
-          if(move==='renew') ally.renew=this.t+6;
+          ally.hp=Math.min(ally.maxHp,ally.hp+ally.maxHp*stacks*(move==='mend'?.23:.12));
+          if(move==='renew') ally.renew=Math.max(ally.renew,this.t+6*stacks);
         }
       }
       this.effect('bubble',hero,{radius:170,color},.7);
@@ -825,9 +857,108 @@ class Expedition {
     return {angle,x:clipped.point.x,y:clipped.point.y,valid:distance(hero,clipped.point)>28,raw:destination};
   }
 
+  awardXP(amount) {
+    this.data.xp+=amount;
+    this.data.stats.xpEarned+=amount;
+  }
+
+  ultimateTier(kind) {
+    return this.data.stats.xpEarned>=ULTIMATE_UNLOCK?this.data.ultimateRanks[kind]:0;
+  }
+
+  upgradeUltimate(player,msg) {
+    if(this.rematch||!this.shops.has(player)||!this.heroes[msg.hero]) return;
+    const tier=this.ultimateTier(msg.hero);
+    if(!tier||tier>=ULTIMATE_MAX||msg.expected!==tier) return;
+    const cost=ultimateCost(tier);
+    if(this.data.xp<cost.xp||this.data.coins<cost.coins||this.data.materials[4]<cost.runes) return;
+    this.data.xp-=cost.xp;this.data.coins-=cost.coins;this.data.materials[4]-=cost.runes;
+    this.data.ultimateRanks[msg.hero]++;
+    const hero=this.heroes[msg.hero];
+    this.event('shop',hero.x,hero.y,{player,text:ULTIMATE_DATA[msg.hero].name+' upgraded to tier '+(tier+1)});
+  }
+
+  ultimateCommand(hero,msg) {
+    if(msg.type==='ultimate-cancel') {this.cancelUltimate(hero);return;}
+    if(msg.type==='ultimate-start') {
+      if(hero.ultimateCharge||!this.ultimateTier(hero.kind)||hero.channel||hero.global>this.t||hero.ultimateCD>this.t) return;
+      hero.ultimateCharge={since:this.t, expires:this.t+.75, pulses:0, radius:90};
+      return;
+    }
+    const charge=hero.ultimateCharge;
+    if(!charge||this.t>charge.expires) return;
+    if(msg.type==='ultimate-keep') {charge.expires=this.t+.75;return;}
+    const stage=ultimateStage(this.t-charge.since);
+    hero.ultimateCharge=null;
+    if(!stage) return;
+    const data=ULTIMATE_DATA[hero.kind];
+    const origin={x:hero.x,y:hero.y};
+    const radius=Number.isFinite(msg.radius)?clamp(msg.radius,210,1900):540;
+    const boost=[1,1.65,2.6][stage-1];
+    const cast={hero:hero.kind,origin,radius,stage,boost,at:this.t+.34};
+    this.ultimateBursts.push(cast);
+    hero.ultimateCD=this.t+data.cooldown*[1,1.28,1.65][stage-1];
+    hero.global=this.t+.48;
+    hero.lastCast=this.lastAttack=this.t;
+    this.noise(hero,Math.min(radius,650));
+    this.effect('ultimate',origin,{hero:hero.kind,color:data.color,radius,stage,phase:'signal'},.62);
+    this.event('ultimate',hero.x,hero.y,{hero:hero.kind,stage,text:data.name});
+  }
+
+  cancelUltimate(hero) {
+    const charge=hero.ultimateCharge;
+    if(!charge) return;
+    if(charge.pulses) hero.ultimateCD=Math.max(hero.ultimateCD,this.t+ULTIMATE_DATA[hero.kind].cooldown*.5);
+    hero.ultimateCharge=null;
+  }
+
+  tickUltimate(hero) {
+    const charge=hero.ultimateCharge;
+    if(!charge) return;
+    if(this.t>charge.expires) {this.cancelUltimate(hero);return;}
+    const age=this.t-charge.since;
+    if(age<ULTIMATE_BASE) return;
+    hero.lastCast=this.t;
+    if(charge.pulses<7&&age>=ULTIMATE_BASE+charge.pulses*.58) {
+      charge.pulses++;
+      this.resolveUltimate({hero:hero.kind,origin:hero,radius:charge.radius,stage:1,boost:.5/7,aura:true});
+    }
+  }
+
+  resolveUltimate({hero:kind,origin,radius,stage,boost,aura}) {
+    const source=this.heroes[kind],data=ULTIMATE_DATA[kind];
+    const inRange=target=>distance(origin,target)<=radius&&this.clear(origin,target);
+    const tier=this.ultimateTier(kind)||1;
+    const factor=(1+(tier-1)*.31)*boost;
+    const power=(56+source.kit.damage*.85+this.skill(source,0).power*.66)*factor*this.attackCondition(source);
+    this.effect('ultimate',origin,{hero:kind,color:data.color,radius,stage,phase:aura?'aura':'impact'},aura?.65:1.5);
+    for(const foe of this.enemies) {
+      if(foe.hp<=0||!inRange(foe)) continue;
+      this.hitEnemy(foe,power*[1.1,.93,1.34,.53][kind],source);
+      if(this.rematch?.outcome) return;
+      if(foe.hp>0) {
+        foe.disrupted=Math.max(foe.disrupted||0,this.t+Math.min(10,(aura?.85:2.8)*boost+.55));
+        foe.disruptPower=Math.max(foe.disruptPower||0,[.26,.41,.38,.56][kind]*(aura?.5:1));
+        if(kind===0) this.knock(foe,origin,(aura?8:42)*boost);
+        if(kind===1||kind===2) foe.ultimateSlow=Math.max(foe.ultimateSlow||0,this.t+(aura?.56:(kind===1?2.1:3.7)*boost));
+      }
+    }
+    for(const ally of this.heroes) if(ally.status==='up'&&inRange(ally)) {
+      if(kind===1) ally.fleet=Math.max(ally.fleet,this.t+(aura?.7:3*boost));
+      if(kind===0||kind===2) ally.itemGuard=Math.max(ally.itemGuard,this.t+(aura?.48:(kind===2?2.2:1.7)*boost));
+      if(kind===3) {
+        ally.hp=Math.min(ally.maxHp,ally.hp+ally.maxHp*.30*factor);
+        if(!aura) {ally.afflictions={};ally.pending.forEach(hit=>{delete hit.affliction;});}
+      }
+      if(!aura) this.effect('bubble',ally,{radius:31,color:data.color},1.25);
+    }
+    if(kind===0||kind===2) this.hitProps(origin,power*(kind===0?1.5:.63),inRange);
+    if(!aura) this.effect('ultimate',origin,{hero:kind,color:data.color,radius,stage,phase:'residue'},3.4);
+  }
+
   cast(hero,slot,target,channel,quick=false) {
     const skill=this.skill(hero,slot);
-    if (hero.channel || this.t<hero.global || this.t<hero.cds[slot]) { if (hero.owner) this.event('unready',hero.x,hero.y,{player:hero.owner}); return false; }
+    if (hero.channel || hero.ultimateCharge || this.t<hero.global || this.t<hero.cds[slot]) { if (hero.owner) this.event('unready',hero.x,hero.y,{player:hero.owner}); return false; }
     const aim=this.aim(hero,skill,target,quick);
     if (['barrier','hail','fireball'].includes(skill.mode) && !aim.valid) return false;
     hero.angle=aim.angle;
@@ -1041,9 +1172,14 @@ class Expedition {
     this.effect('number',enemy,{text:String(amount),color:blocked<1?'#a9cbda':'#fff1cb',dy:enemy.radius},0.58);
     this.event('hit',enemy.x,enemy.y);
     if (enemy.hp>0) return;
+    if(this.rematch) {
+      if(enemy.rank===5) this.finishRematch(true);
+      return;
+    }
+    if(enemy.rank===5&&!this.data.bosses?.includes(this.map.dungeon)) this.data.bosses=[...(this.data.bosses||[]),this.map.dungeon];
     this.chain++;
     this.data.stats.kills++;
-    this.data.xp+=Math.round(([0,5,12,21,118,230][enemy.rank]+this.map.dungeon*2)*this.value('loot.xp')*(1+Math.min(this.value('loot.chainCap'),(this.chain-1)*this.value('loot.chainStep'))));
+    this.awardXP(Math.round(([0,5,12,21,118,230][enemy.rank]+this.map.dungeon*2)*this.value('loot.xp')*(1+Math.min(this.value('loot.chainCap'),(this.chain-1)*this.value('loot.chainStep')))));
     this.drop(enemy,[0,4,10,17,39,67][enemy.rank]+this.map.dungeon, [0,1,2,4,7,12][enemy.rank]);
     if(Math.random()<[0,.035,.18,.48,.95,1][enemy.rank]) {
       this.loot.push({id:++this.uid,x:enemy.x,y:enemy.y,kind:-4,qty:1,born:this.t,until:this.t+4.5+enemy.rank*1.65,
@@ -1109,12 +1245,13 @@ class Expedition {
   applyDamage(hero,dmg,affliction) {
     if (hero.status!=='up' || this.protected(hero)) return;
     hero.hp=Math.max(0,hero.hp-dmg);
+    hero.hits++;
     hero.lastHurt=this.t;
     if(affliction&&hero.hp>0) this.applyAffliction(hero,affliction);
     this.effect('number',hero,{text:'−'+dmg,color:'#ff9290',dy:24},0.63);
     this.event('hurt',hero.x,hero.y,{hero:hero.kind});
     if (hero.hp>0) return;
-    this.stopChannel(hero);
+    this.stopChannel(hero);this.cancelUltimate(hero);
     hero.pending=[];
     hero.status=this.data.difficulty==='Easy'?'stunned':'fallen';
     hero.until=this.t+this.value('party.stun'); hero.revive=0;
@@ -1141,6 +1278,7 @@ class Expedition {
       if (hero.revive>=this.value('party.revive')) {hero.hp=hero.maxHp*this.value('party.reviveHealth'); hero.status='up'; hero.revive=0; this.event('heal',hero.x,hero.y);}
       return;
     }
+    this.tickUltimate(hero);
     for(const [key,until] of Object.entries(hero.afflictions)) if(until<=this.t) delete hero.afflictions[key];
     if(hero.afflictions.drain&&this.t>=hero.drainAt) {
       hero.drainAt=this.t+.8;
@@ -1164,7 +1302,7 @@ class Expedition {
       if (input && input.expire>=this.t) {
         if (Math.hypot(input.x,input.y)>0.12) {
           if ((hero.lastCast||-100)<this.t-0.8 && !hero.channel) hero.angle=Math.atan2(input.y,input.x);
-          this.move(hero,input.x*this.value('party.speed')*(1+hero.kit.speed)*(hero.afflictions.slow?.66:1)*dt,input.y*this.value('party.speed')*(1+hero.kit.speed)*(hero.afflictions.slow?.66:1)*dt);
+          this.move(hero,input.x*this.value('party.speed')*(1+hero.kit.speed+(hero.fleet>this.t?.23:0))*(hero.afflictions.slow?.66:1)*dt,input.y*this.value('party.speed')*(1+hero.kit.speed+(hero.fleet>this.t?.23:0))*(hero.afflictions.slow?.66:1)*dt);
           hero.walk=this.t+0.1;
         }
       }
@@ -1195,7 +1333,7 @@ class Expedition {
     let followed=false;
     if (!formationHold && distance(hero,dest)>24) {
       const point=this.course(hero,dest);
-      if (point) followed=this.advance(hero,point,this.value('party.speed')*(1+hero.kit.speed)*(hero.afflictions.slow?.66:1),dt);
+      if (point) followed=this.advance(hero,point,this.value('party.speed')*(1+hero.kit.speed+(hero.fleet>this.t?.23:0))*(hero.afflictions.slow?.66:1),dt);
     }
     const threats=this.enemies.filter(e=>e.hp>0 && e.alerted && distance(e,hero)<375 && this.clear(hero,e));
     if (!threats.length || this.t<hero.global || hero.channel) return;
@@ -1272,7 +1410,8 @@ class Expedition {
       return;
     }
     const shield=this.heroes.find(h=>h.kind===2 && h.channel?.slot===1 && h.status==='up' && distance(h,enemy)<this.skill(h,1).range);
-    const speed=enemy.speed*(shield?1-Math.min(0.68,this.skill(shield,1).power*1.12):1);
+    const speed=enemy.speed*(shield?1-Math.min(0.68,this.skill(shield,1).power*1.12):1)*
+      (enemy.ultimateSlow>this.t?(enemy.rank>=4?.74:.44):1);
     if (enemy.rank===5 && this.bossRecharge(enemy,dt,speed)) return;
     const barrier=this.barriers.find(b=>b.hp>0 && segmentDistance(enemy,b.a,b.b)<enemy.radius+32 &&
       segmentDistance(b,target,enemy)<83);
@@ -1493,7 +1632,7 @@ class Expedition {
     const curse=AFFLICTIONS[key];
     if(!curse) return;
     const active=hero.afflictions[key]>this.t;
-    hero.afflictions[key]=this.t+curse.duration;
+    hero.afflictions[key]=this.t+curse.duration*(1-Math.min(.65,hero.kit.resist||0));
     if(!active) {
       if(key==='drain') hero.drainAt=this.t+.8;
       this.effect('number',hero,{text:curse.label,color:curse.color,dy:36},.86);
@@ -1535,6 +1674,128 @@ class Expedition {
     }
   }
 
+  startRematch(dungeon) {
+    if(this.rematch||!rematchUnlocked(this.data,dungeon)) return null;
+    const attempt=rematchCount(this.data,dungeon)+1;
+    this.data.rematches={...this.data.rematches,[dungeon]:attempt};
+    this.saved.rematches={...this.saved.rematches,[dungeon]:attempt};
+    this.hooks.save?.(this.saved);
+    return this.makeRematch(dungeon,attempt);
+  }
+
+  makeRematch(dungeon,attempt) {
+    const arena=new Expedition({...this.data,dungeon,level:4,furthest:Math.max(this.data.furthest,dungeon),
+      checkpoint:'camp0',realms:{},complete:false},this.seats,{...this.hooks,save:undefined});
+    arena.homeExpedition=this;
+    arena.rematch={dungeon,attempt,scale:attempt>=3?2:1,rewards:attempt<3,outcome:''};
+    for(const id of Object.keys(this.seats)) this.command(id,{type:'cancel'});
+    this.shops.clear();
+    arena.setOnline([...this.online]);
+    arena.t=this.t;arena.uid=this.uid;arena.serial=this.serial+1;
+    arena.prepareRematch();
+    return arena;
+  }
+
+  prepareRematch() {
+    const room=this.map.rooms.at(-1);
+    this.arenaLimits={x:room.x-room.rx*TILE+18,y:room.y-room.ry*TILE+18,w:room.rx*TILE*2-36,h:room.ry*TILE*2-36};
+    const champion=this.enemies.find(foe=>foe.rank===5);
+    for(const foe of this.enemies) {
+      if(foe!==champion) {foe.hp=0;continue;}
+      foe.maxHp*=this.rematch.scale;foe.damage*=this.rematch.scale;foe.hp=foe.maxHp;
+    }
+    for(const hero of this.heroes) {
+      const [x,y]=SPAWN_OFFSETS[hero.kind];
+      hero.x=room.x+x;hero.y=room.y-room.ry*TILE*.57+y;
+    }
+    this.opened=new Set(this.map.objects.map(object=>object.id));
+    this.updateGates();
+    this.scene='recover';this.sceneUntil=this.t+1.55;
+    this.prompt=DUNGEONS[this.map.dungeon].boss+' · Rematch '+this.rematch.attempt;
+  }
+
+  finishRematch(success) {
+    if(this.rematch.outcome) return;
+    this.rematch.outcome=success?'victory':'defeat';
+    this.scene='rematch-result';
+    if(success&&this.rematch.rewards) {
+      const home=this.homeExpedition,dungeon=this.rematch.dungeon;
+      const xp=180+90*dungeon,coins=60+25*dungeon,parts=14+4*dungeon;
+      const type=Object.keys(GEAR)[(dungeon*3+this.rematch.attempt)%Object.keys(GEAR).length];
+      const tier=Math.min(30,5+dungeon*5+this.rematch.attempt);
+      const item={id:++home.data.inventory.next,type,tier,enhance:0};
+      home.data.inventory.items.push(item);home.data.inventory.revision++;
+      home.awardXP(xp);home.data.coins+=coins;home.data.materials[dungeon]+=parts;
+      home.saved.xp+=xp;home.saved.coins+=coins;home.saved.materials[dungeon]+=parts;
+      home.saved.inventory.next=Math.max(home.saved.inventory.next,item.id);
+      home.saved.inventory.items.push({...item});home.saved.inventory.revision++;
+      home.hooks.save?.(home.saved);
+      this.rematch.reward={xp,coins,parts,material:dungeon,item};
+    }
+  }
+
+  trialInteraction(player,hero,obj) {
+    const root=obj.trial||obj.id, spec=this.map.encounters.find(trial=>trial.id===root);
+    if(!spec||this.opened.has(root)) return;
+    let trial=this.trials[root];
+    if(obj.type==='trial') {
+      if(trial) {this.event('command',hero.x,hero.y,{player,text:ENCOUNTER_TYPES[spec.kind][1]});return;}
+      trial={id:root,player,x:spec.start.x,y:spec.start.y,deadline:this.t+8.5};
+      this.trials[root]=trial;
+      if(spec.kind==='hunt'||spec.kind==='wards') {
+        const alive=spec.ids.map(id=>this.enemies[id]).filter(e=>e.hp>0);
+        if(!alive.length&&(spec.kind==='hunt'||!spec.pillars.length)) {this.completeTrial(spec,hero);return;}
+        const lead=alive[0];
+        if(spec.kind==='hunt') {trial.target=lead.id;lead.ward=this.t+2;lead.hearing=this.t+10;}
+        for(const e of alive) {e.alerted=true;e.hearing=this.t+5;}
+      }
+      this.event('command',hero.x,hero.y,{player,text:ENCOUNTER_TYPES[spec.kind][1]});
+      return;
+    }
+    if(!trial) {this.event('command',hero.x,hero.y,{player,text:'Start the encounter at its rune.'});return;}
+    if(obj.type==='trial-cache'&&this.t<=trial.deadline) this.completeTrial(spec,hero);
+    if(obj.type==='trial-ward') {
+      this.opened.add(obj.id);
+      this.event('command',obj.x,obj.y,{player,text:'Ward pillar disabled'});
+    }
+  }
+
+  completeTrial(spec,hero) {
+    this.opened.add(spec.id);
+    if(spec.kind==='timed') this.opened.add(spec.id+'-cache');
+    for(const pillar of spec.pillars||[]) this.opened.add(pillar);
+    delete this.trials[spec.id];
+    this.drop(spec.end,35+this.map.dungeon*9,8+this.map.dungeon*2);
+    this.lootGear({...spec.end,type:'chest'},2,hero);
+    this.event('victory',spec.end.x,spec.end.y,{text:'Side encounter cleared'});
+  }
+
+  updateTrials(dt) {
+    for(const spec of this.map.encounters) {
+      const trial=this.trials[spec.id];
+      if(!trial) continue;
+      const nearby=this.heroes.find(h=>h.status==='up'&&distance(h,trial)<143&&this.clear(h,trial));
+      if(spec.kind==='timed'&&this.t>trial.deadline) {
+        delete this.trials[spec.id];
+        this.event('command',spec.start.x,spec.start.y,{player:trial.player,text:'The cache resealed. Tap the start rune to retry.'});
+      }
+      if(spec.kind==='escort'&&nearby) {
+        const target=distance(trial,spec.end);
+        if(target<8) {this.completeTrial(spec,nearby);continue;}
+        if(!this.enemies.some(e=>e.hp>0&&e.alerted&&distance(e,trial)<63&&this.clear(e,trial))) {
+          const next=polar(trial,bearing(trial,spec.end),Math.min(target,dt*73));
+          if(this.pointWalkable(next.x,next.y)) {trial.x=next.x;trial.y=next.y;}
+        }
+      }
+      if(spec.kind==='hunt'||spec.kind==='wards') {
+        const remaining=spec.ids.map(id=>this.enemies[id]).filter(e=>e.hp>0);
+        const protectedByPillar=spec.kind==='wards'&&spec.pillars.some(id=>!this.opened.has(id));
+        if(protectedByPillar) for(const e of remaining) e.ward=Math.max(e.ward,this.t+.22);
+        if(!remaining.length&&!protectedByPillar) this.completeTrial(spec,nearby||this.hero(trial.player));
+      }
+    }
+  }
+
   step(dt) {
     this.t+=dt;
     if (this.scene!=='play') {
@@ -1544,7 +1805,13 @@ class Expedition {
     this.data.stats.time+=dt;
     for (const [id,claim] of this.dragClaim) if (claim.expires<this.t) this.dragClaim.delete(id);
     for (const h of this.heroes) this.updateHero(h,dt);
-    this.updateTraps();
+    for(const cast of this.ultimateBursts.filter(cast=>cast.at<=this.t)) {
+      if(this.rematch?.outcome) break;
+      this.resolveUltimate(cast);
+    }
+    this.ultimateBursts=this.ultimateBursts.filter(cast=>cast.at>this.t);
+    if(!this.rematch) this.updateTraps();
+    if(this.rematch&&this.heroes.every(h=>h.status!=='up')) {this.finishRematch(false);return;}
     if (this.data.difficulty!=='Easy' && this.heroes.every(h=>h.status==='fallen')) { this.rollback(); return; }
     this.threatSlots.clear();
     for(const enemy of this.enemies) if(enemy.hp>0&&enemy.rank<4&&enemy.wind) {
@@ -1552,12 +1819,15 @@ class Expedition {
       this.threatSlots.set(kind,(this.threatSlots.get(kind)||0)+1);
     }
     for (const enemy of this.enemies) this.enemyBehavior(enemy,dt);
+    if(this.rematch?.outcome) return;
     this.updateProjectiles(dt);
     this.updateFields();
+    if(this.rematch?.outcome) return;
     this.fields=this.fields.filter(f=>f.until>this.t);
     this.effects=this.effects.filter(f=>f.until>this.t);
     this.barriers=this.barriers.filter(b=>b.until>this.t && b.hp>0);
     this.collectLoot(dt);
+    if(!this.rematch) this.updateTrials(dt);
     for (const room of this.map.rooms) {
       if (!this.explored.has(room.i) && this.heroes.some(h=>h.status==='up' && h.owner && distance(h,room)<175)) this.explored.add(room.i);
     }
@@ -1601,11 +1871,14 @@ class Expedition {
     }
     return {
       t:this.t,serial:this.serial,scene:this.scene,prompt:this.prompt, dungeon:this.map.dungeon,level:this.map.level,next:this.nextDungeon??null,
-      density:this.map.density,seed:this.map.seed,chart:this.chart,traps:{...this.activeTraps},doorsMoving:{...this.doorMotion},gems:[...this.gems],inventoryRev:this.data.inventory.revision,gearLocked:this.gearLocked,playerCount:this.online.size,tuning:this.tuning,difficulty:this.data.difficulty,furthest:this.data.furthest,complete:this.data.complete,
-      xp:this.data.xp,coins:this.data.coins,materials:this.data.materials,stats:this.data.stats,checkpoint:this.spawn.id,
+      density:this.map.density,seed:this.map.seed,chart:this.chart,traps:{...this.activeTraps},doorsMoving:{...this.doorMotion},gems:[...this.gems],inventoryRev:this.data.inventory.revision,bosses:this.data.bosses||[],rematches:this.data.rematches||{},
+      rematch:this.rematch||null,clearedTraps:this.map.traps.filter(trap=>!trap.enemies.some(id=>this.enemies[id]?.hp>0)).map(trap=>trap.id),
+      trials:Object.values(this.trials),pings:Object.values(this.pings).filter(p=>p.until>this.t),gearLocked:this.gearLocked,playerCount:this.online.size,tuning:this.tuning,difficulty:this.data.difficulty,furthest:this.data.furthest,complete:this.data.complete,
+      xp:this.data.xp,xpEarned:this.data.stats.xpEarned,coins:this.data.coins,materials:this.data.materials,stats:this.data.stats,checkpoint:this.spawn.id,
       chain:this.t-this.lastHit<this.value('loot.chainTime')?this.chain:0, remaining:Math.max(0,this.value('loot.chainTime')-(this.t-this.lastHit)),mood:this.mood(),
-      heroes:this.heroes.map(({kind,x,y,hp,maxHp,angle,status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed,kit,itemCD,afflictions})=>(
-        {kind,x:r(x),y:r(y),hp:r(hp),maxHp,angle:r(angle),status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed,afflictions,kit:{damage:kit.damage,range:kit.range,rate:kit.rate,armor:kit.armor,speed:kit.speed,icons:kit.icons,moves:kit.moves},itemCD})),
+      heroes:this.heroes.map(({kind,x,y,hp,maxHp,angle,status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed,kit,itemCD,afflictions,hits,ultimateCD,ultimateCharge})=>(
+        {kind,x:r(x),y:r(y),hp:r(hp),maxHp,angle:r(angle),status,until,walk,upgrades,cds,global,guard,channel,owner,leader,holding,revive,aimed,afflictions,hits,kit:{damage:kit.damage,range:kit.range,rate:kit.rate,armor:kit.armor,speed:kit.speed,resist:kit.resist,icons:kit.icons,moves:kit.moves,moveCounts:kit.moveCounts},itemCD,ultimateCD,ultimateTier:this.ultimateTier(kind),
+          ultimateStart:ultimateCharge?.since})),
       enemies:enemies.slice(0,88).map(({id,x,y,hp,maxHp,awake,alerted,angle,walk,wind,ward,disrupted,anchor,recharges})=>(
         {id,x:r(x),y:r(y),hp:r(hp),maxHp,awake,alerted,angle:r(angle),walk,wind,ward,disrupted,anchor:anchor?.kind,recharges})),
       crowd:enemies.slice(88,308).map(e=>[e.id,Math.round(e.x),Math.round(e.y),r(e.angle),e.alerted?1:0]),
@@ -1621,13 +1894,24 @@ class Expedition {
   }
 
   transfer() {
+    if(this.rematch) return {rematch:this.rematch,home:this.homeExpedition.transfer(),t:this.t,serial:this.serial,uid:this.uid,
+      hp:this.enemies.find(foe=>foe.rank===5).hp,heroes:this.heroes.map(({x,y,hp,status,until,hits,ultimateCD})=>({x,y,hp,status,until,hits,ultimateCD}))};
     this.recordRealm();
     return {data:this.data,saved:this.saved,seats:this.seats,t:this.t,serial:this.serial,uid:this.uid,next:this.nextDungeon??null,
-      scene:this.scene,prompt:this.prompt,heroes:this.heroes.map(h=>({x:h.x,y:h.y,hp:h.hp,status:h.status,until:h.until,
-        offset:h.offset,leader:h.leader,holding:h.holding,holdOwner:h.holdOwner})),map:[this.map.dungeon,this.map.level,this.spawn.id]};
+      scene:this.scene,prompt:this.prompt,trials:this.trials,heroes:this.heroes.map(h=>({x:h.x,y:h.y,hp:h.hp,status:h.status,until:h.until,
+        offset:h.offset,leader:h.leader,holding:h.holding,holdOwner:h.holdOwner,ultimateCD:h.ultimateCD})),map:[this.map.dungeon,this.map.level,this.spawn.id]};
   }
 
   static restore(packet,hooks) {
+    if(packet.rematch&&packet.home) {
+      const home=Expedition.restore(packet.home,hooks);
+      const arena=home.makeRematch(packet.rematch.dungeon,packet.rematch.attempt);
+      arena.rematch=packet.rematch;arena.uid=packet.uid;arena.serial=packet.serial;arena.t=packet.t;
+      arena.enemies.find(foe=>foe.rank===5).hp=packet.hp;
+      packet.heroes.forEach((hero,i)=>Object.assign(arena.heroes[i],hero));
+      arena.scene=arena.rematch.outcome?'rematch-result':'play';
+      return arena;
+    }
     const world=new Expedition(packet.data,packet.seats,hooks);
     world.saved=structuredClone(packet.saved);
     world.t=packet.t; world.uid=packet.uid; world.serial=packet.serial;
@@ -1636,6 +1920,7 @@ class Expedition {
       world.scene=packet.scene; world.prompt=packet.prompt; world.nextDungeon=packet.next;
     } else {
       packet.heroes.forEach((hero,i)=>Object.assign(world.heroes[i],hero));
+      world.trials=structuredClone(packet.trials||{});
       world.sceneUntil=world.t+0.65;
     }
     return world;

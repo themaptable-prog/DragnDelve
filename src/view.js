@@ -153,6 +153,17 @@ class DungeonView {
     }
     for (const obj of map.objects) if (visible(obj,190)) {
       if (obj.type==='door'||obj.type==='secret') continue;
+      if(obj.type.startsWith('trial')) {
+        if(open.has(obj.id)||state.rematch) continue;
+        const active=state.trials.some(trial=>trial.id===(obj.trial||obj.id));
+        const color=obj.type==='trial-ward'?'#d59df1':obj.type==='trial-cache'?'#f3c473':'#8bdac9';
+        const pulse=(Math.sin(time*4+obj.y)+1)*.5;
+        c.fillStyle='#29262a';c.fillRect(obj.x-13,obj.y-6,26,12);
+        c.fillStyle=color;c.fillRect(obj.x-7,obj.y-8,14,active?8:4);
+        c.fillRect(obj.x-3,obj.y-13-pulse*3,6,6);
+        sources.push({...obj,radius:active?112:68,color,strength:.40+pulse*.16});
+        continue;
+      }
       if(obj.type==='chart') {
         c.fillStyle='#58432f';c.fillRect(obj.x-15,obj.y-22,30,24);
         c.fillStyle='#e8c58d';c.fillRect(obj.x-11,obj.y-19,22,16);
@@ -182,7 +193,21 @@ class DungeonView {
       c.fillStyle=map.theme.wall;c.fillRect(wall,door.y0,door.w,height);
       c.fillStyle='#514749';c.fillRect(wall+(door.side<0?door.w-2:0),door.y0,2,height);
     }
-    for(const trap of map.traps) if(state.traps?.[trap.id]!==undefined&&visible(trap,410)) {
+    if(state.rematch) {
+      const room=map.rooms.at(-1);
+      c.save();c.strokeStyle='#bf8d62';c.lineWidth=3;c.setLineDash([7,9]);
+      c.strokeRect(room.x-room.rx*TILE+18,room.y-room.ry*TILE+18,room.rx*TILE*2-36,room.ry*TILE*2-36);
+      c.restore();
+    }
+    for(const trap of state.rematch?[]:map.traps) if(visible(trap,410)) {
+      if(state.traps?.[trap.id]===undefined) {
+        if(state.clearedTraps?.includes(trap.id)) continue;
+        c.save();c.strokeStyle='#92718e';c.globalAlpha=.57;c.lineWidth=3;c.setLineDash([5,13]);
+        for(const wall of trap.walls) {
+          c.beginPath();c.moveTo(wall.x+4,wall.y+4);c.lineTo(wall.x+wall.w-4,wall.y+wall.h-4);c.stroke();
+        }
+        c.restore();continue;
+      }
       for(const wall of trap.walls) {
         const glow=.68+Math.sin(time*8+wall.x)*.14;
         c.globalAlpha=glow;c.fillStyle='#d887ef';c.fillRect(wall.x,wall.y,wall.w,wall.h);c.globalAlpha=1;
@@ -190,6 +215,13 @@ class DungeonView {
       }
       const captive=this.position(state.heroes[state.traps[trap.id]]);
       if(captive) sources.push({...captive,radius:220,color:'#e2a8fc',strength:.43});
+    }
+    for(const trial of state.trials) {
+      if(!visible(trial)||map.encounters.find(spec=>spec.id===trial.id)?.kind!=='escort') continue;
+      const y=trial.y+Math.sin(time*7)*5;
+      c.fillStyle='#eaffc9';c.fillRect(trial.x-5,y-5,10,10);
+      c.fillStyle='#8ee4a2';c.fillRect(trial.x-8,y-2,16,4);
+      sources.push({x:trial.x,y,radius:136,color:'#a7e8a6',strength:.62});
     }
     for (const b of state.barriers) if (visible(b,130)) this.barrier(c,b);
     for(const gem of map.gems) if(visible(gem)&&!state.gems.includes(gem.id)&&state.heroes.some(h=>distance(h,gem)<310&&seen(h,gem))) {
@@ -205,7 +237,7 @@ class DungeonView {
     }
     const entities=[...enemies.filter(e=>visible(e,75)).map(e=>({entry:e,hero:false})),
       ...state.heroes.filter(e=>visible(e,75)).map(e=>({entry:e,hero:true}))].sort((a,b)=>a.entry.y-b.entry.y);
-    for (const enemy of state.enemies) if (enemy.wind && visible(enemy,425)) this.telegraph(c,enemy,time);
+    for (const enemy of state.enemies) if (enemy.wind && visible(enemy,425)) this.telegraph(c,enemy,time,map.enemies[enemy.id].affliction);
     for (const {hero:isHero,entry} of entities) {
       if (isHero) this.hero(c,entry,local===entry.kind,time,state.drag);
       else this.enemy(c,entry,map.enemies[entry.id],map.dungeon,time);
@@ -216,13 +248,18 @@ class DungeonView {
         sources.push({...spot,radius:(member.kind===2?225:208)*tuned(this.tuning,'env.heroLight'),
           color:HEROES[member.kind].light,strength:member.kind===local?0.97:0.74});
         this.aura(c,member,time);
+        if(member.ultimateStart!==undefined) {
+          const source={...spot,color:ULTIMATE_DATA[member.kind].color,radius:90,hero:member.kind,stage:1,phase:'charge',start:time-.36,until:time+.45};
+          this.ultimateEffect(c,source,time);
+          sources.push({...source,radius:144,strength:.43});
+        }
       }
     }
     for (const p of state.projectiles) if (visible(p,95)) {
       this.projectile(c,p);
       if (p.type!=='arrow'||p.tier>=1) sources.push({...p,radius:p.type==='fireball'?119:68,color:p.color,strength:0.54});
     }
-    for (const e of state.effects) if (e.kind!=='number' && visible(e,245)) {
+    for (const e of state.effects) if (e.kind!=='number' && visible(e,e.kind==='ultimate'?e.radius:245)) {
       this.effect(c,e,time);
       if (e.kind!=='target'&&e.kind!=='ripple') {
         const strength=clamp((e.until-time)/(e.until-e.start),0,1)*0.83;
@@ -248,6 +285,24 @@ class DungeonView {
       if(!isHero&&state.heroes.some(h=>h.status==='up'&&distance(h,entry)<530&&seen(h,entry))) {
         this.enemySignal(c,entry,map.enemies[entry.id],time,false);
       }
+    }
+    for(const trial of state.trials) if(Number.isInteger(trial.target)) {
+      const foe=state.enemies.find(entry=>entry.id===trial.target);
+      if(foe&&visible(foe)&&seen(hero,foe)) {
+        const spot=this.position(foe);
+        c.save();c.strokeStyle='#eac079';c.lineWidth=2;c.beginPath();
+        c.arc(spot.x,spot.y,20+2*Math.sin(time*5),0,PI*2);c.stroke();c.restore();
+      }
+    }
+    for(const ping of state.pings) if(visible(ping)) {
+      const colors={go:'#8bdfa8',danger:'#ff938c',loot:'#f5ce84',help:'#c5a7ff'};
+      c.save();c.strokeStyle=colors[ping.kind];c.lineWidth=2.6;
+      c.globalAlpha=.69+Math.sin(time*7)*.22;c.beginPath();c.arc(ping.x,ping.y,15+3*Math.sin(time*7),0,PI*2);c.stroke();c.restore();
+    }
+    if(state.waypoint&&visible(state.waypoint)) {
+      const {x,y}=state.waypoint;
+      c.save();c.strokeStyle='#9edefd';c.lineWidth=2.4;c.beginPath();
+      c.moveTo(x,y-12);c.lineTo(x+12,y);c.lineTo(x,y+12);c.lineTo(x-12,y);c.closePath();c.stroke();c.restore();
     }
     if (preview && hero.status==='up') this.preview(c,hero,preview,(x,y)=>!!clear(x,y));
   }
@@ -613,11 +668,12 @@ class DungeonView {
     c.globalAlpha=1;c.fillStyle='#fff1bf'; c.fillRect(-3,-3,p.type==='fireball'?7:5,6);c.restore();
   }
 
-  telegraph(c,e,t) {
+  telegraph(c,e,t,affliction) {
     const a=tunedAttack(this.tuning,e.wind.type);
     const alpha=clamp((t-e.wind.start)/(e.wind.until-e.wind.start),0,1);
     const p=this.position(e);
-    c.save();c.strokeStyle='#ff926b';c.fillStyle='#f04c4a';
+    const curse=AFFLICTIONS[affliction];
+    c.save();c.strokeStyle=curse?.color||'#ff926b';c.fillStyle=curse?.color||'#f04c4a';
     c.globalAlpha=0.37+alpha*0.49;c.lineWidth=2;c.setLineDash([5,5]);
     c.beginPath();
     if (a.type==='arc') {c.moveTo(p.x,p.y);c.arc(p.x,p.y,a.range,e.wind.angle-a.angle,e.wind.angle+a.angle);c.closePath();}
@@ -631,6 +687,7 @@ class DungeonView {
     const alpha=clamp((e.until-t)/(e.until-e.start),0,1);
     const travel=1-alpha;
     c.save();c.fillStyle=e.color;c.strokeStyle=e.color;c.globalAlpha=alpha;c.lineWidth=2+(e.tier||0);
+    if(e.kind==='ultimate') {c.restore();this.ultimateEffect(c,e,t);return;}
     if (e.kind==='number') {
       c.font='bold 15px monospace';c.textAlign='center';c.lineWidth=3;c.strokeStyle='#191521';
       c.strokeText(e.text,e.x,e.y-(e.dy||13)-travel*27);c.fillText(e.text,e.x,e.y-(e.dy||13)-travel*27);
@@ -670,6 +727,38 @@ class DungeonView {
         const size=2+(i%5)*0.75;c.fillRect(p.x,p.y,size,size);
       }
     }
+    c.restore();
+  }
+
+  ultimateEffect(c,e,t) {
+    const progress=clamp((t-e.start)/(e.until-e.start),0,1);
+    const charge=e.phase==='charge',signal=e.phase==='signal',residue=e.phase==='residue';
+    const faint=residue?.28:charge?.37:.76;
+    const spread=signal?Math.max(.18,progress):residue?.94:Math.min(1,.22+progress*1.6);
+    const radius=e.radius*spread;
+    const total=charge?7:residue?21:16+e.stage*6;
+    c.save();c.translate(e.x,e.y);c.strokeStyle=e.color;c.fillStyle=e.color;
+    c.globalAlpha=(1-progress)*faint;c.lineWidth=charge?1.5:2+e.stage;
+    for(let i=0;i<total;i++) {
+      const angle=i*2.39996, arm=radius*Math.sqrt((i+1)/total);
+      c.save();c.rotate(angle);c.translate(arm,0);
+      c.beginPath();
+      if(e.hero===0) {
+        c.moveTo(-arm*.62,0);c.lineTo(-13,7);c.lineTo(0,-3);c.lineTo(19,-9);
+      } else if(e.hero===1) {
+        const fall=signal?26:Math.max(0,23-progress*52);
+        c.moveTo(-fall-13,-12);c.lineTo(8,7);c.lineTo(1,7);c.moveTo(8,7);c.lineTo(7,0);
+      } else if(e.hero===2) {
+        c.rotate(t*.75+angle);c.moveTo(0,-13);c.lineTo(10,0);c.lineTo(0,13);c.lineTo(-10,0);c.closePath();
+        c.moveTo(-5,-6);c.lineTo(4,6);
+      } else {
+        c.moveTo(-12,0);c.lineTo(12,0);c.moveTo(0,-12);c.lineTo(0,12);
+        c.moveTo(16,0);c.arc(0,0,16,0,PI*2);
+      }
+      c.stroke();c.restore();
+    }
+    c.globalAlpha=(1-progress)*faint*.42;
+    for(const ring of [1,.67]) {c.beginPath();c.arc(0,0,radius*ring,0,PI*2);c.stroke();}
     c.restore();
   }
 

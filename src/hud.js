@@ -11,8 +11,13 @@ const HUD_GROUPS = [
   ['heroPick','Hero picker',0.50,0.56,192,75],
   ['objectHint','Interaction prompt',0.50,0.86,149,31],
   ['aimHint','Aim prompt',0.50,0.77,123,31],
-  ['skillsHud','Abilities',0.50,1,237,37],
-  ['itemMoves','Item abilities',0.72,0.91,155,28]
+  ['skillsHud','Main powers',0.50,1,237,44],
+  ['itemMoves','Reserve powers',0.50,0.88,282,52],
+  ['majorMoves','Major powers',0.02,0.70,112,48],
+  ['combat-extra1','Group 1',0.98,0.56,120,52],
+  ['combat-extra2','Group 2',0.02,0.52,120,52],
+  ['combat-extra3','Group 3',0.98,0.40,120,52],
+  ['combat-extra4','Group 4',0.02,0.35,120,52]
 ];
 const HUD_EDGE=8;
 function cleanHudLayout(value) {
@@ -39,6 +44,8 @@ class DelveHud {
     this.root=root;
     this.nodes=new Map(HUD_GROUPS.map(([id])=>[id,document.getElementById(id)]));
     this.offsets=new Map();
+    this.defaults=new Map(HUD_GROUPS.filter(([id])=>this.nodes.get(id)?.classList.contains('combat-group'))
+      .map(([id,,x,y])=>[id,{x,y}]));
     this.drag=null;
   }
   opacity(background,content) {
@@ -51,27 +58,29 @@ class DelveHud {
     const positions=layout[zoneMode(frame)];
     for (const [id,node] of this.nodes) {
       const previous=this.offsets.get(id);
-      if (!positions[id]) {
+      const anchor=positions[id]||this.defaults.get(id);
+      if (!anchor) {
         if (previous) {node.style.translate='';this.offsets.delete(id);}
         continue;
       }
       const box=node.getBoundingClientRect();
       if (!box.width||!box.height) continue;
-      const at=hudPixels(positions[id],frame,box);
+      const at=hudPixels(anchor,frame,box);
       const x=at.x+frame.left-box.left+(previous?.x||0),y=at.y+frame.top-box.top+(previous?.y||0);
       if (previous&&Math.abs(x-previous.x)<0.5&&Math.abs(y-previous.y)<0.5) continue;
       node.style.translate=x+'px '+y+'px';
       this.offsets.set(id,{x,y});
     }
   }
-  preview(stage,canvas,orientation,draft) {
+  preview(stage,canvas,orientation,draft,groups=HUD_GROUPS) {
+    this.groups=groups;
     this.stage=stage;
     this.editorMode=orientation;
     this.draft=draft;
     this.drag=null;
     const screen=this.root.getBoundingClientRect(), edit=stage.getBoundingClientRect();
     const sx=screen.width?edit.width/screen.width:0.82,sy=screen.height?edit.height/screen.height:0.82;
-    for (const [id,label,x,y,w,h] of HUD_GROUPS) {
+    for (const [id,label,x,y,w,h] of groups) {
       const card=stage.querySelector('[data-hud-group="'+id+'"]');
       const box=this.nodes.get(id).getBoundingClientRect();
       card.style.width=Math.min(edit.width-16,Math.max(68,(box.width||w)*sx))+'px';
@@ -100,7 +109,7 @@ class DelveHud {
   }
   focus(id) {
     let selected;
-    for (const [key] of HUD_GROUPS) {
+    for (const [key] of this.groups) {
       const card=this.stage.querySelector('[data-hud-group="'+key+'"]');
       card.classList.toggle('selected',key===id);
       if (key===id) selected=card;

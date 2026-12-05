@@ -127,6 +127,12 @@ class DelveAudio {
     const note=(p,l,v,type='sine',drop=0,offset=0)=>this.tone(this.sound,at+offset,p,l,v*qty,type,0.018,2000,drop);
     const noise=(l,v,f)=>this.hiss(this.sound,at,l,v*qty,f);
     switch (e.type) {
+      case 'ultimate': {
+        const pitches=[[36,48,55],[57,64,74],[48,55,72],[55,67,79]][e.hero];
+        if(e.hero<2) noise(.61,.24,e.hero===0?390:1850);
+        pitches.forEach((pitch,index)=>note(pitch,.9+e.stage*.14,.18-index*.032,e.hero===0?'triangle':'sine',.35,index*.105));
+        break;
+      }
       case 'cast':
         if (e.hero===0||e.hero===3&&e.slot===0) {noise(0.19,0.30,790);note(53,0.19,0.2,'triangle',0.55);}
         else if (e.hero===2) {note(63,0.28,0.14,'triangle',1.48);note(72,0.21,0.075,'sine',0.75);}

@@ -12,7 +12,7 @@ GENERATOR_FILES = (
 )
 GAME_FILES = (
     "content.js", "tuning.js", "expedition.js", "additions.js", "engine.js",
-    "view.js", "audio.js", "zones.js", "controls.js", "input.js", "hud.js", "app.js",
+    "view.js", "audio.js", "zones.js", "controls.js", "input.js", "hud.js", "combat-ui.js", "app.js",
 )
 
 
