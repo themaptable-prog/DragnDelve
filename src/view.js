@@ -288,7 +288,8 @@ class DungeonView {
     light.globalCompositeOperation='lighter';
     sources.sort((a,b)=>b.strength-a.strength);
     const brightness=tuned(this.tuning,'env.lightPower');
-    for (const source of sources.slice(0,25)) this.castLight(light,{...source,strength:Math.min(1,source.strength*brightness)},clear);
+    this.hoverLights=sources.slice(0,25).map(source=>({...source,strength:Math.min(1,source.strength*brightness)}));
+    for(const source of this.hoverLights) this.castLight(light,source,clear);
     c.setTransform(1,0,0,1,0,0);
     c.globalCompositeOperation='multiply';c.drawImage(this.lightCanvas,0,0);
     c.globalCompositeOperation='source-over';
@@ -851,6 +852,57 @@ class DungeonView {
       c.moveTo(p.x,p.y);c.lineTo(point.x,point.y);
     }
     c.stroke();c.globalAlpha=0.13;c.fill();c.restore();
+  }
+
+  inspectAt(x,y,state,map) {
+    if(!this.hoverLights?.length) return null;
+    const cursor=this.screenPoint(x,y), opened=new Set(state.opened), candidates=[];
+    const add=(point,radius,name,description='',hit=point,door=null)=>{
+      const d=distance(cursor,hit);
+      if(d<=radius&&name) candidates.push({point,name,description,score:d/radius,door});
+    };
+    for(const hero of state.heroes) {
+      const point=this.position(hero), type=HEROES[hero.kind];
+      add(point,25,type.name,hero.status==='up'?(hero.owner?'Player':'Companion'):hero.status==='stunned'?'Stunned':'Fallen',
+        {x:point.x,y:point.y-12});
+    }
+    for(const enemy of state.enemies) {
+      const base=map.enemies[enemy.id],point=this.position(enemy);
+      if(base) add(point,clamp((base.radius||21)+5,25,70),base.name,'',{x:point.x,y:point.y-9});
+    }
+    for(const obj of map.objects) {
+      if(obj.type==='secret'||obj.type.startsWith('trial')&&(opened.has(obj.id)||state.rematch)) continue;
+      const isDoor=obj.type==='door';
+      const details={checkpoint:'Interact to save the expedition here.',shop:'Upgrade powers, trade materials, and enhance equipment.',
+        chart:opened.has(obj.id)?'This floor is marked on the map.':'Interact to reveal this floor.',
+        chest:opened.has(obj.id)?'Opened.':'Interact to open.',switch:'Interact to open the rune gate.'};
+      const point=isDoor?{x:clamp(cursor.x,obj.x,obj.x+obj.w),y:clamp(cursor.y,obj.y,obj.y+obj.h)}:obj;
+      const label=details[obj.type]||(isDoor?(opened.has(obj.id)?'Open':obj.key?'Requires a key or switch.':'Closed'):'');
+      add(point,isDoor?12:29,obj.name,label,isDoor?point:{x:point.x,y:point.y-10},isDoor?obj.id:null);
+    }
+    for(const prop of state.props) {
+      const type=map.props[prop.id]?.type, shape=FIXTURE[type];
+      if(!shape) continue;
+      const water=type==='fountain'||type==='pool';
+      const name=type[0].toUpperCase()+type.slice(1);
+      add(prop,shape.radius,shape.hp&&prop.hp<=0?'Broken '+name.toLowerCase():name,
+        water?'Ripples when touched. Decorative.':'',type==='fountain'?{x:prop.x,y:prop.y-7}:prop);
+    }
+    const torchNames={candle:'Candle',hanging:'Hanging torch',hearth:'Hearth',brazier:'Brazier',wall:'Wall torch'};
+    for(const torch of map.torches) add(torch,16,torchNames[torch.type]||'Torch','',{x:torch.x,y:torch.y-4});
+    for(const item of state.loot) {
+      const name=item.kind>=0?MATERIALS[item.kind]:({'-1':'Coins','-2':'Iron key','-4':'Healing orb'})[item.kind]||
+        (item.item?gearName(item.item):'Equipment');
+      add(item,14,name);
+    }
+    for(const gem of map.gems) if(!state.gems.includes(gem.id)) add(gem,13,'Gate gem');
+    for(const anchor of map.anchors) add(anchor,25,anchor.kind==='heal'?'Healing anchor':'Recharge anchor','Empowers the floor guardian.');
+    candidates.sort((a,b)=>a.score-b.score);
+    return candidates.find(({point,door})=>this.hoverLights.some(source=>{
+      const reach=1-distance(source,point)/source.radius;
+      return reach*source.strength>.065&&
+        traceLine(source,point,(px,py)=>realmPoint(map,px,py,state.gates,opened,door,state.traps)).clear;
+    }))||null;
   }
 
   hitAt(x,y,state,map,kind,localTuning) {

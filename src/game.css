@@ -427,3 +427,11 @@ button.combat-power,.combat-pages button {pointer-events:auto}
 .map-objects i,.map-objects b {font-style:normal;font-weight:500}
 .map-objects i {color:#d2a6ff}
 .map-objects b {color:#8ce8e2}
+
+.slot-heading {display:flex;align-items:center;justify-content:space-between;min-height:24px;padding-left:5px;color:#b8c5bc;font-size:10px}
+.control-workbench .slot-remove {min-height:34px;min-width:34px;padding:0;color:#dfb9a8;background:#181d22;font-size:18px}
+.control-workbench .slot-remove:hover {border-color:#e2a291;color:#f4cbba}
+.hover-info {position:absolute;z-index:8;inset:0 auto auto 0;width:max-content;max-width:min(240px,80vw);padding:5px 8px;border:1px solid #7e7762;
+  border-radius:3px;background:#131c23ee;color:#f2d9a5;pointer-events:none;box-shadow:0 2px 8px #07090da0;font-size:12px}
+.hover-info strong,.hover-info small {display:block}
+.hover-info small {color:#c3d4cd}

@@ -26,7 +26,7 @@ class DelveInput {
       canvas.addEventListener('auxclick',e=>e.preventDefault());
       window.addEventListener('mouseup',e=>this.desktopEnd(this.mouseSkills,e.button));
       window.addEventListener('mousemove',e=>{
-        if(e.target===canvas||this.mouseSkills.size) this.mouse={x:e.clientX,y:e.clientY,valid:true};
+        if(this.api.gameUI?.()||e.target===canvas||this.mouseSkills.size) this.mouse={x:e.clientX,y:e.clientY,valid:true};
       });
       window.addEventListener('keydown',e=>this.keydown(e));
       window.addEventListener('keyup',e=>this.keyup(e));
@@ -511,7 +511,7 @@ class DelveInput {
       const now=performance.now(), press={slot,heroKind:c.kind,sent:now};
       if(this.beginCharge(press,now,c)) store.set(key,press);
     } else {
-      const point=skill.target==='Instant'||!this.mouse.valid?{}:this.view.screenPoint(this.mouse.x,this.mouse.y);
+      const point=!this.mouse.valid?{}:this.view.screenPoint(this.mouse.x,this.mouse.y);
       this.execute(slot,{...point,channel:!!skill.duration,quick:false});
       if(skill.duration) store.set(key,{slot,heroKind:c.kind});
     }
@@ -545,27 +545,37 @@ class DelveInput {
     if(e.altKey||e.metaKey||e.ctrlKey) return;
     const key=e.key.toLowerCase();
     if(key==='escape') {if(!e.repeat) this.api.escape();return;}
+    if(key==='tab'&&this.api.gameUI?.()) {
+      e.preventDefault();
+      if(!e.repeat) this.api.map();
+      return;
+    }
+    if((key==='pageup'||key==='pagedown')&&this.api.menuScroll?.(key==='pageup'?-1:1)) {
+      e.preventDefault();return;
+    }
     const c=this.context();
     const source=e.composedPath?.()[0]||e.target;
     if(source?.isContentEditable||/INPUT|SELECT|TEXTAREA/.test(source?.tagName||'')) return;
+    if(!e.repeat&&(key==='i'||key==='c')&&this.api.inventory?.(key==='c'?'character':'inventory')) {
+      e.preventDefault();return;
+    }
     if(!c) {if(key==='m'&&!e.repeat&&this.api.map()) e.preventDefault();return;}
     if(DESKTOP_MOVE.includes(key)) {
       e.preventDefault();this.keys.add(key);return;
     }
     const binding=this.api.desktop?.(c.hero)??{' ':0,'1':0,'2':1,'3':2};
     const slot=binding[key];
-    const command=['e','q','r','f','p','i','m'].includes(key);
+    const command=['e','q','r','f','p','m'].includes(key);
     if(slot===undefined&&!command) return;
     e.preventDefault();
     if(e.repeat) return;
     this.api.unlock();
-    if(slot!==undefined) this.desktopStart(this.keySkills,e.code||key,slot,c);
+    if(slot!==undefined) {this.clearAbility();this.desktopStart(this.keySkills,e.code||key,slot,c);}
     if(key==='e') this.send('interact');
     if(key==='q') this.send('switch');
     if(key==='r') this.send('rally');
     if(key==='f') this.api.full();
     if(key==='p') this.api.ping?.(this.mouse.valid?this.view.screenPoint(this.mouse.x,this.mouse.y):null);
-    if(key==='i') this.api.inventory?.();
     if(key==='m') this.api.map();
   }
 

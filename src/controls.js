@@ -112,6 +112,10 @@ function parsePower(value) {return value==='ultimate'?'ultimate':actionId(value)
 function defaultCombatSlot(power,gesture='') {
   return {power,gesture,group:power==='ultimate'?'major':itemAction(power)?'cycle':'main',ready:false};
 }
+const isSlotId=value=>typeof value==='string'&&/^slot-[1-9]\d{0,7}$/.test(value);
+function addCombatSlot(profile,power,gesture='') {
+  profile.slots.push({...defaultCombatSlot(power,gesture),id:'slot-'+profile.nextSlot++});
+}
 function cleanCombatProfile(value,legacy) {
   const groups=CONTROL_GROUPS.map(group=>({...group}));
   for(const id of EXTRA_GROUP_IDS) if(value?.groups?.some?.(g=>g?.id===id)) {
@@ -133,7 +137,7 @@ function cleanCombatProfile(value,legacy) {
     for(const row of value.slots.slice(0,24)) {
       if(!row||row.power!==null&&!validPower(row.power)||powers.has(row.power)) continue;
       const gesture=GESTURE_KEYS.includes(row.gesture)&&!paths.has(row.gesture)&&(row.gesture!=='charge'||row.power==='ultimate')?row.gesture:'';
-      const slot={power:row.power,gesture,group:groups.some(g=>g.id===row.group)?row.group:'',ready:row.ready===true};
+      const slot={id:row.id,power:row.power,gesture,group:groups.some(g=>g.id===row.group)?row.group:'',ready:row.ready===true};
       if(gesture) paths.add(gesture);
       if(row.power!==null) powers.add(row.power);
       const aliases=Array.isArray(row.aliases)?row.aliases.filter(id=>GESTURE_KEYS.includes(id)&&id!=='charge'&&!paths.has(id)):[];
@@ -151,7 +155,14 @@ function cleanCombatProfile(value,legacy) {
     if(!legacy) {slots[0].gesture='flick';slots[0].aliases=['tap','drag'];}
     slots.push(defaultCombatSlot('ultimate','charge'));
   }
-  return {slots,groups};
+  const existing=new Set();
+  let nextSlot=Number.isSafeInteger(value?.nextSlot)&&value.nextSlot>0&&value.nextSlot<1e8?value.nextSlot:1;
+  for(const slot of slots) if(isSlotId(slot.id)) nextSlot=Math.max(nextSlot,Number(slot.id.slice(5))+1);
+  for(const slot of slots) {
+    if(!isSlotId(slot.id)||existing.has(slot.id)) slot.id='slot-'+nextSlot++;
+    existing.add(slot.id);
+  }
+  return {slots,groups,nextSlot};
 }
 function combatBindings(profile,hero,practice=false) {
   const allowed=hero?availableActions(hero):[];
@@ -171,14 +182,33 @@ function groupPowers(profile,hero,id) {
 }
 
 const DESKTOP_MOVE=['w','a','s','d','arrowup','arrowleft','arrowdown','arrowright'];
-const DESKTOP_KEYS=[...Array.from('1234567890'),...Array.from('ztxyugjklvbcn'), ' ','mouse0','mouse1','mouse2'];
+const DESKTOP_KEYS=[...Array.from('1234567890'),...Array.from('ztxyugjklvbn'),' ','mouse0','mouse1','mouse2'];
 const desktopLabel=key=>({mouse0:'Left click',mouse1:'Middle click',mouse2:'Right click',' ':'Space'})[key]||key.toUpperCase();
+const validGestureRoute=value=>typeof value==='string'&&value.startsWith('gesture:')&&GESTURE_KEYS.includes(value.slice(8));
+function cleanDesktopBindings(value,profile) {
+  return Object.fromEntries(DESKTOP_KEYS.flatMap(key=>{
+    const old=value?.[key];
+    if(old===null||isSlotId(old)||validGestureRoute(old)) return [[key,old]];
+    if(validPower(old)) return [[key,profile.slots.find(slot=>slot.power===old)?.id??null]];
+    return [];
+  }));
+}
+function defaultDesktopRoute(profile,key) {
+  const index=({'mouse0':0,'mouse2':1,'mouse1':2,' ':0})[key]??'1234567890'.indexOf(key);
+  return profile.slots[index]?.id;
+}
+function desktopRouteSlot(profile,route) {
+  if(isSlotId(route)) return profile.slots.find(slot=>slot.id===route);
+  if(validGestureRoute(route)) {
+    const gesture=route.slice(8);
+    return profile.slots.find(slot=>slot.gesture===gesture||slot.aliases?.includes(gesture));
+  }
+}
 function desktopBindings(profile,hero,custom={}) {
-  const ids=[...availableActions(hero),'ultimate'];
-  const ordered=profile.slots.map(slot=>slot.power).filter(id=>ids.includes(id));
-  const powers=[...new Set([...ordered,...ids])];
-  const defaults={mouse0:0,mouse2:1,mouse1:2,' ':0};
-  powers.forEach((power,i)=>{defaults[String((i+1)%10)]=power;});
-  return Object.fromEntries(DESKTOP_KEYS.map(key=>[key,Object.hasOwn(custom,key)?custom[key]:defaults[key]])
-    .filter(([,id])=>ids.includes(id)));
+  const allowed=[...availableActions(hero),'ultimate'];
+  return Object.fromEntries(DESKTOP_KEYS.flatMap(key=>{
+    const route=Object.hasOwn(custom,key)?custom[key]:defaultDesktopRoute(profile,key);
+    const power=desktopRouteSlot(profile,route)?.power;
+    return allowed.includes(power)?[[key,power]]:[];
+  }));
 }

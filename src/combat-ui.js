@@ -283,6 +283,8 @@ class CombatEditor {
       const gesture=GESTURE_LABELS[slot.gesture]||'No gesture';
       const label=group?' '+group.label:'No HUD';
       return '<article class="combat-slot" data-slot-drop="'+i+'" style="--slot-edge:'+(slotColor[GESTURE_START[slot.gesture]]||'#606457')+'">'+
+        '<div class="slot-heading"><span>Slot '+(i+1)+'</span>'+
+        buttonText(null,'class="slot-remove" data-control-remove-slot="'+i+'" aria-label="Remove slot '+(i+1)+'" title="Remove slot"','×')+'</div>'+
         buttonText(null,'class="slot-power"'+field('power',power),(info?'<em>'+info.icon+'</em> ':'')+power)+
         '<small>'+(info?[info.source,info.shape,info.target,availability.has(slot.power)?'':'Unequipped'].filter(Boolean).join(' · '):'Empty slot')+'</small>'+
         '<div class="slot-fields">'+buttonText(null,field('gesture',gesture),gesture)+
@@ -431,6 +433,10 @@ class CombatEditor {
     else if(data.controlReset!==undefined) {
       if(this.view==='practice') this.settings.timing={...CONTROL_TIMING};
       else {this.settings.profiles[this.kind]=cleanCombatProfile();this.openGroup='main';this.palette=null;}
+    } else if(data.controlRemoveSlot!==undefined) {
+      const i=+data.controlRemoveSlot;
+      if(this.profile.slots[i]) this.profile.slots.splice(i,1);
+      this.palette=null;
     } else if(data.controlAddSlot!==undefined||data.controlAddPower!==undefined) {
       const id=powerId(data.controlAddPower||'');
       if(this.profile.slots.length>=24||id!==null&&this.profile.slots.some(slot=>slot.power===id)) return true;
@@ -438,7 +444,7 @@ class CombatEditor {
           this.profile.slots.filter(slot=>slot.group==='cycle'&&slot.power!==null).length>=5) {
         this.message='Move a power out of Reserve before adding another to its order.';this.render();return true;
       }
-      this.profile.slots.push(defaultCombatSlot(id));
+      addCombatSlot(this.profile,id);
       if(!id&&id!==0) this.palette={index:this.profile.slots.length-1,field:'power',start:null};
     } else if(data.controlAddGroup!==undefined) {
       const id=EXTRA_GROUP_IDS.find(id=>!this.groups.some(g=>g.id===id));

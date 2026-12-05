@@ -44,16 +44,13 @@ const prefs={...basePrefs,...get('settings',{})};
 if (![0,1,2,3].includes(prefs.hero)) prefs.hero=0;
 if (!ALLOWED_DIFFICULTIES.includes(prefs.difficulty)) prefs.difficulty='Easy';
 prefs.zones=sanitizeZones(prefs.zones);
-prefs.desktop=HEROES.map((_,i)=>Object.fromEntries(DESKTOP_KEYS.flatMap(key=>{
-  const id=prefs.desktop?.[i]?.[key];
-  return id===null||validPower(id)?[[key,id]]:[];
-})));
 prefs.heroLight=saveNumber(prefs.heroLight,1,1.8,1);
 prefs.attackLight=saveNumber(prefs.attackLight,1,2.2,1);
 
 prefs.hudLayout=cleanHudLayout(prefs.hudLayout);
 const previousBindings=Array.isArray(prefs.bindings)?checkBindings(prefs.bindings):null;
 prefs.combatProfiles=HEROES.map((_,i)=>cleanCombatProfile(prefs.combatProfiles?.[i],previousBindings?.[i]));
+prefs.desktop=HEROES.map((_,i)=>cleanDesktopBindings(prefs.desktop?.[i],prefs.combatProfiles[i]));
 prefs.combatTiming=sanitizeControlTiming(prefs.combatTiming);
 delete prefs.bindings;
 delete prefs.actionSlots;
@@ -101,7 +98,17 @@ const input=new DelveInput($('dungeon'),view,{
   touchTuning:touchProfile,
   unlock:()=>audio.unlock(),
   map:()=>toggleMap(),
-  inventory:()=>{if(context()) {openGear();setModal('inventory');}},
+  inventory:tab=>{
+    if(modal==='inventory') {gearUI.tab=tab;renderPanel();return true;}
+    if(!context()) return false;
+    openGear(localHero,tab);setModal('inventory');return true;
+  },
+  gameUI:()=>mode==='arena'||mode==='world'&&worldTransition,
+  menuScroll:direction=>{
+    if(!modal||lobby.isOpen) return false;
+    const body=$('panelBody');
+    body.scrollBy(0,direction*body.clientHeight*.86);return true;
+  },
   itemMove:point=>{const hero=current?.heroes[localHero],move=hero?.kit.moves[0];if(move) command({type:'itemCast',move,...point});},
   party:()=>showParty(),
   ping:point=>sendPartyPing(point),
@@ -530,6 +537,7 @@ function setModal(name,reset=true,back=null) {
   }
 }
 function toggleMap() {
+  if(lobby.isOpen||zoneEditor.open) return false;
   if (modal==='map') {closeMap();return true;}
   if (current?.scene==='play'&&mode==='arena'&&!modal) {
     if (miniVisible) {miniVisible=false;drawMiniMap();setModal('map');}
@@ -999,15 +1007,21 @@ function saveChoices() {
 function desktopMarkup() {
   const hero=current?.heroes[desktopHero]||{kind:desktopHero,upgrades:[0,0,0],kit:{moves:[]}};
   const profile=prefs.combatProfiles[desktopHero], custom=prefs.desktop[desktopHero];
-  const defaults=desktopBindings(profile,hero);
-  const powers=[...new Set([...availableActions(hero),'ultimate',...profile.slots.map(slot=>slot.power).filter(validPower),...Object.values(custom).filter(validPower)])];
+  const labelFor=slot=>slot?'Slot '+(profile.slots.indexOf(slot)+1)+' · '+(slot.power!==null?powerName(actionInfo(hero,slot.power)):'Empty'):'Unassigned';
   const rows=DESKTOP_KEYS.map(key=>{
-    const id=custom[key],label=defaults[key]!==undefined?actionInfo(hero,defaults[key]).name:'Unassigned';
+    const route=custom[key],defaultSlot=desktopRouteSlot(profile,defaultDesktopRoute(profile,key));
+    const missing=isSlotId(route)&&!desktopRouteSlot(profile,route);
     return '<label class="panel-select">'+desktopLabel(key)+'<select data-desktop-key="'+key+'" aria-label="'+desktopLabel(key)+'">'+
-      slotOption('default','Default · '+label,id===undefined)+slotOption('','Unassigned',id===null)+
-      powers.map(power=>slotOption(power,powerName(actionInfo(hero,power)),id===power)).join('')+'</select></label>';
+      slotOption('default','Default · '+labelFor(defaultSlot),route===undefined)+
+      slotOption('',missing?'Unassigned · Slot removed':'Unassigned',route===null||missing)+
+      '<optgroup label="Loadout slots">'+profile.slots.map(slot=>slotOption(slot.id,labelFor(slot),route===slot.id)).join('')+'</optgroup>'+
+      '<optgroup label="Follow a touch gesture">'+GESTURE_KEYS.map(gesture=>{
+        const id='gesture:'+gesture, target=desktopRouteSlot(profile,id);
+        return slotOption(id,GESTURE_LABELS[gesture]+' → '+labelFor(target),route===id);
+      }).join('')+'</optgroup></select></label>';
   });
-  return '<p>Move with WASD or the arrow keys. Aim with the mouse. Hold a bound key or button to channel or charge, and release to stop or cast.</p>'+
+  return '<p>Aim with the cursor and press 1–0 for loadout slots 1–10. A key or mouse button can work on a slot directly or follow whichever slot uses a touch gesture.</p>'+
+    '<p>Hold to channel or charge. Release to end the channel or cast a charged ultimate.</p>'+
     '<div class="option-grid">'+heroOptions(desktopHero,'desktop-hero')+'</div><div class="desktop-bindings">'+rows.join('')+'</div>'+
     '<div class="panel-actions">'+panelButton('Reset this hero','desktop-reset')+panelButton('Done','dismiss','primary')+'</div>';
 }
@@ -1078,7 +1092,7 @@ function renderPanel() {
       '<p>To pick a hero, tap the movement zone, then hold the second tap. Aim up for Warrior, right for Ranger, down for Wizard, or left for Priest. Release to switch.</p>'+
       '<p>Double-tap a CPU hero and keep the second tap held to drag them. Pull beyond the formation ring to take control.</p>'+
       '<p>Plant both thumbs and swipe up to rally or down to leave followers holding their ground. Tap both for party status. Double-tap both to cycle the mini-map and full map.</p>'+
-      '<h3>Keyboard and mouse</h3><p>WASD or arrow keys move. Aim with the pointer and use the number keys or mouse buttons. Hold a bound key or button to channel or charge. Remap powers in Settings. E interacts, Q switches, R rallies, M opens the map, P pings in co-op, and F requests full screen.</p>'+
+      '<h3>Keyboard and mouse</h3><p>WASD or arrow keys move. Aim at the cursor and use 1–0 for loadout slots. Configure mouse buttons and extra keys in Settings. Tab cycles maps, I opens Inventory, C opens Character, E interacts, Q switches, R rallies, P pings in co-op, and F requests full screen.</p>'+
       '<div class="panel-actions">'+panelButton('Done','dismiss','primary')+'</div>';
   } else if (modal==='tiers') {
     const {hero:kind,slot}=tierPreview,hero=current.heroes[kind];
@@ -1180,13 +1194,13 @@ function renderShop(body) {
           '<span class="'+(current.materials[idx]<qty?'short-stock':'')+'">'+MATERIALS[idx]+' '+current.materials[idx]+'/'+qty+'</span>').join('')+'</small>')+'</span></button><button data-tier-preview="'+i+'" data-tier-hero="'+shopTab+'">Tiers</button></div>';
     }).join('');
     list+=ultimatePanel(hero,current,true);
-    const chosen=shopQuote?.kind==='upgrade';
-    detail=chosen?HEROES[shopTab].skills[shopQuote.id].name+' · Tier '+(shopQuote.rank+1):'Select an upgrade.';
-    if (chosen) {
-      const price=upgradePrice(HEROES[shopTab].skills[shopQuote.id],shopQuote.rank,current.tuning);
-      payable=hero.upgrades[shopQuote.id]===shopQuote.rank&&current.xp>=price.xp&&
-        price.parts.every(([id,qty])=>current.materials[id]>=qty);
-    }
+    const selected=shopQuote?.id;
+    if(Number.isInteger(selected)) {
+      const skill=HEROES[shopTab].skills[selected],rank=hero.upgrades[selected];
+      const price=upgradePrice(skill,rank,current.tuning);
+      detail=skill.name+' · '+(rank>=SKILL_TIERS?'Mastered':'Tier '+(rank+1));
+      payable=rank<SKILL_TIERS&&current.xp>=price.xp&&price.parts.every(([id,qty])=>current.materials[id]>=qty);
+    } else detail='Select an upgrade.';
   }
   body.innerHTML=stock+'<div class="option-grid">'+tabs+'</div><div class="shop-list">'+list+'</div>'+
     '<div class="shop-confirm"><p>'+detail+'</p><button class="primary" data-action="purchase" '+
@@ -1397,7 +1411,7 @@ document.addEventListener('click',e=>{
     renderPanel();return;
   }
   if (d.upgrade!==undefined&&modal==='shop'&&shopTab<4) {
-    shopQuote={kind:'upgrade',id:+d.upgrade,rank:current.heroes[shopTab].upgrades[+d.upgrade]};
+    shopQuote={kind:'upgrade',id:+d.upgrade};
     renderPanel();return;
   }
   if(d.itemMove&&context()) {command({type:'itemCast',move:d.itemMove});return;}
@@ -1530,13 +1544,11 @@ document.addEventListener('click',e=>{
     setTimeout(()=>{if(pendingCart?.receipt===receipt) {pendingCart=null;if(modal==='shop') renderPanel();}},1800);
     renderPanel();return;
   }
-  if (action==='purchase'&&modal==='shop'&&shopQuote) {
-    const quote=shopQuote;shopQuote=null;
-    if (quote.kind==='buy') command({type:'buy',material:quote.id,quantity:quote.quantity,
-      price:exchangePrice(quote.quantity,current.dungeon,current.tuning)});
-    else command({type:'upgrade',hero:shopTab,slot:quote.id,expected:quote.rank,
-      price:upgradePrice(HEROES[shopTab].skills[quote.id],quote.rank,current.tuning)});
-    renderPanel();
+  if(action==='purchase'&&modal==='shop'&&shopTab<4&&shopQuote) {
+    const {id}=shopQuote,rank=current.heroes[shopTab].upgrades[id];
+    if(rank>=SKILL_TIERS) return;
+    command({type:'upgrade',hero:shopTab,slot:id,expected:rank,price:upgradePrice(HEROES[shopTab].skills[id],rank,current.tuning)});
+    if(game&&(!networked||lobby.isHost)) adopt(game.snapshot());
   }
 });
 document.addEventListener('input',e=>{
@@ -1569,7 +1581,7 @@ document.addEventListener('change',e=>{
   if(modal==='map'&&d.mapHero!==undefined) {mapHeroView=node.value;drawLocalMap();return;}
   if(modal==='desktop'&&DESKTOP_KEYS.includes(d.desktopKey)) {
     if(node.value==='default') delete prefs.desktop[desktopHero][d.desktopKey];
-    else prefs.desktop[desktopHero][d.desktopKey]=node.value?parsePower(node.value):null;
+    else if(!node.value||isSlotId(node.value)||validGestureRoute(node.value)) prefs.desktop[desktopHero][d.desktopKey]=node.value||null;
     put('settings',prefs);return;
   }
   if(d.gearLock!==undefined&&networked&&lobby.isHost) {command({type:'gear-lock',value:node.checked});return;}
@@ -1591,6 +1603,31 @@ document.addEventListener('fullscreenchange',()=>{
     } else button.textContent=active?'Exit full screen':'Full screen';
   }
 });
+
+let hoverPoint=null, nextInspect=0;
+const dungeonCanvas=$('dungeon'), hoverInfo=$('hoverInfo');
+dungeonCanvas.addEventListener('pointermove',e=>{
+  if(e.pointerType==='mouse') {hoverPoint={x:e.clientX,y:e.clientY};nextInspect=0;}
+}, {passive:true});
+dungeonCanvas.addEventListener('pointerleave',()=>{
+  hoverPoint=null;hoverInfo.hidden=true;
+}, {passive:true});
+function paintInspect(now) {
+  if(!hoverPoint||!context()) {hoverInfo.hidden=true;return;}
+  if(now<nextInspect) return;
+  nextInspect=now+85;
+  const {x,y}=hoverPoint;
+  const hit=view.inspectAt(x,y,current,map);
+  hoverInfo.hidden=!hit;
+  if(!hit) return;
+  const label=hoverInfo.querySelector('strong'),detail=hoverInfo.querySelector('small');
+  if(label.textContent!==hit.name) label.textContent=hit.name;
+  if(detail.textContent!==hit.description) detail.textContent=hit.description;
+  detail.hidden=!hit.description;
+  const left=x+15+hoverInfo.offsetWidth>view.w?Math.max(4,x-hoverInfo.offsetWidth-10):x+15;
+  const top=y+17+hoverInfo.offsetHeight>view.h?Math.max(4,y-hoverInfo.offsetHeight-10):y+17;
+  hoverInfo.style.transform='translate('+left+'px,'+top+'px)';
+}
 
 let accumulator=0;
 function frame(now) {
@@ -1626,6 +1663,7 @@ function frame(now) {
     }
     if (now-(hud.last||0)>105) {hud.last=now;hud(now);if(modal==='map'&&networked) drawLocalMap();}
   }
+  paintInspect(now);
   $('damageFlash').style.opacity=networked?Math.max(0,(damageUntil-now)/390)*.62:0;
   bindingTester?.tick(now);
   const mood=modal==='shop'?'shop':current?.scene==='recover'?'recover':
