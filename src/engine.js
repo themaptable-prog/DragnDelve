@@ -239,7 +239,7 @@ class Expedition {
     return shape.solid && (!shape.hp||prop.hp>0) && Math.hypot(x-prop.x,y-prop.y)<shape.radius+radius*0.73;
   }
 
-  move(unit,x,y,enemy=false) {
+  move(unit,x,y,enemy=false,straight=false) {
     const before={x:unit.x,y:unit.y};
     const r=Math.min(unit.radius || 14,enemy ? 33 : 20);
     const pass=(x,y)=>this.walkable(x,y,r,enemy) && !this.props.some(p=>
@@ -247,6 +247,11 @@ class Expedition {
     const steps=Math.max(1,Math.ceil(Math.max(Math.abs(x),Math.abs(y))/(TILE/4)));
     const dx=x/steps,dy=y/steps;
     for (let i=0;i<steps;i++) {
+      if (straight) {
+        if (!pass(unit.x+dx,unit.y+dy)) break;
+        unit.x+=dx;unit.y+=dy;
+        continue;
+      }
       const horizontal=dx!==0&&pass(unit.x+dx,unit.y);
       if (horizontal) unit.x+=dx;
       const vertical=dy!==0&&pass(unit.x,unit.y+dy);
@@ -321,6 +326,12 @@ class Expedition {
   command(player, msg) {
     const hero=this.hero(player);
     if (!hero || !this.online.has(player) || !msg || typeof msg.type!=='string') return;
+    if(msg.type==='moveTarget') {
+      if(this.scene==='play'&&hero.status==='up'&&this.validPoint(msg)) {
+        this.inputs.set(player,{target:{x:msg.x,y:msg.y},expire:this.t+(msg.fixed===true?120:.45)});
+      }
+      return;
+    }
     if (msg.type==='move') {
       if (![msg.x,msg.y].every(Number.isFinite)) return;
       const magnitude=Math.hypot(msg.x,msg.y);
@@ -1304,7 +1315,7 @@ class Expedition {
     if (hero.status==='fallen') {
       if (this.data.difficulty!=='Medium') return;
       const reviver=this.heroes.find(h=>h.status==='up' && h.owner && distance(h,hero)<32 &&
-        Math.hypot(this.inputs.get(h.owner)?.x||0,this.inputs.get(h.owner)?.y||0)<0.13 && (h.lastCast||-100)<this.t-0.24 && !h.channel);
+        !this.inputs.get(h.owner)?.target&&Math.hypot(this.inputs.get(h.owner)?.x||0,this.inputs.get(h.owner)?.y||0)<0.13 && (h.lastCast||-100)<this.t-0.24 && !h.channel);
       if (!reviver) {hero.revive=0; return;}
       if (hero.reviver!==reviver.kind) hero.revive=0;
       hero.reviver=reviver.kind;
@@ -1333,11 +1344,19 @@ class Expedition {
         input=d>5?{x:(point.x-hero.x)/d,y:(point.y-hero.y)/d,expire:this.t+1}:null;
       }
       if (claim && !claim.promoted) input=null;
-      if (input && input.expire>=this.t) {
-        if (Math.hypot(input.x,input.y)>0.12) {
-          if ((hero.lastCast||-100)<this.t-0.8 && !hero.channel) hero.angle=Math.atan2(input.y,input.x);
-          this.move(hero,input.x*this.value('party.speed')*(1+hero.kit.speed+(hero.fleet>this.t?.23:0))*(hero.afflictions.slow?.66:1)*dt,input.y*this.value('party.speed')*(1+hero.kit.speed+(hero.fleet>this.t?.23:0))*(hero.afflictions.slow?.66:1)*dt);
-          hero.walk=this.t+0.1;
+      if(input&&input.expire>=this.t) {
+        const velocity=this.value('party.speed')*(1+hero.kit.speed+(hero.fleet>this.t?.23:0))*(hero.afflictions.slow?.66:1);
+        if(input.target) {
+          const angle=bearing(hero,input.target), gap=distance(hero,input.target);
+          const point=polar(hero,angle,Math.min(gap,velocity*dt));
+          if(gap<=2||!this.move(hero,point.x-hero.x,point.y-hero.y,false,true)) this.inputs.delete(hero.owner);
+          else {
+            hero.walk=this.t+.1;
+            if((hero.lastCast||-100)<this.t-.8&&!hero.channel) hero.angle=angle;
+          }
+        } else if(Math.hypot(input.x,input.y)>.12) {
+          if((hero.lastCast||-100)<this.t-.8&&!hero.channel) hero.angle=Math.atan2(input.y,input.x);
+          this.move(hero,input.x*velocity*dt,input.y*velocity*dt);hero.walk=this.t+.1;
         }
       }
     } else {

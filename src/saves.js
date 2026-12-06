@@ -1,6 +1,6 @@
 'use strict';
 
-const GAME_VERSION='0.1.10';
+const GAME_VERSION='0.1.11';
 const SAVE_PREFIX='expedition.';
 const saveObject=value=>value&&typeof value==='object'&&!Array.isArray(value)?value:{};
 const saveInt=(value,min,max,fallback=min)=>Number.isSafeInteger(value)&&value>=min&&value<=max?value:fallback;

@@ -67,18 +67,30 @@ function availableActions(hero) {
   return [0,1,2,...(hero.kit?.moves||[]).map(id=>'item:'+id)];
 }
 
-const GESTURE_STARTS=[
-  ['flick','Flick',[['flick','Aim and release']]],
-  ['drag','Drag',[['drag','Aim and release']]],
-  ['tap','Tap',[['tap','Use the power'],['tapReady','Ready for tap or aim'],['tapDrag','Drag to aim'],['tapHold','Hold, aim and release']]],
-  ['double','Double-tap',[['double','Use the power'],['doubleAim','Ready for tap or aim'],['doubleDrag','Drag to aim']]],
-  ['triple','Triple-tap',[['triple','Use the power'],['tripleAim','Ready for tap or aim'],['tripleDrag','Drag to aim'],['charge','Hold the third touch to charge']]],
-  ['hold','Hold',[['hold','Hold, then aim if needed']]]
-];
-const GESTURE_KEYS=GESTURE_STARTS.flatMap(([, ,options])=>options.map(([id])=>id));
-const GESTURE_START=Object.fromEntries(GESTURE_STARTS.flatMap(([start,,options])=>options.map(([id])=>[id,start])));
-const GESTURE_LABELS=Object.fromEntries(GESTURE_STARTS.flatMap(([,label,options])=>options.map(([id,follow],i)=>
-  [id,id==='charge'?'Tap, tap, hold':label+(i?' · '+follow:'')])));
+const TAP_ROWS=[['tap','Tap'],['double','Double tap'],['triple','Triple tap']];
+const GESTURE_ENDINGS=['tap','hold','flick','drag'];
+const gesturePath=(count,end)=>end==='tap'?TAP_ROWS[count-1]?.[0]:
+  count?TAP_ROWS[count-1]?.[0]+end[0].toUpperCase()+end.slice(1):null;
+const TOUCH_PATHS=TAP_ROWS.flatMap(([prefix,label],i)=>GESTURE_ENDINGS.map(end=>({
+  id:gesturePath(i+1,end),count:i+1,end,label:label+(end==='tap'?'':', then '+end)
+})));
+const GESTURE_META=Object.fromEntries(TOUCH_PATHS.map(path=>[path.id,path]));
+const GESTURE_STARTS=TAP_ROWS.map(([prefix,label],i)=>[prefix,label,TOUCH_PATHS.filter(p=>p.count===i+1).map(p=>[p.id,p.label])]);
+const GESTURE_KEYS=TOUCH_PATHS.map(path=>path.id);
+const GESTURE_START=Object.fromEntries(TOUCH_PATHS.map(path=>[path.id,TAP_ROWS[path.count-1][0]]));
+const GESTURE_LABELS=Object.fromEntries(TOUCH_PATHS.map(path=>[path.id,path.label]));
+const oldGesture=id=>({flick:'tapFlick',drag:'tapDrag',hold:'tapHold',tapReady:'tapDrag',doubleAim:'doubleDrag',tripleAim:'tripleDrag',charge:'tripleHold'})[id]||id;
+const powerTarget=(kind,power)=>power===null?null:actionInfo({kind,upgrades:[0,0,0]},power)?.target;
+function allowsTouch(kind,power,id) {
+  if(!id) return true;
+  const end=GESTURE_META[id]?.end,target=powerTarget(kind,power);
+  if(!end) return false;
+  if(power===null) return true;
+  if(target==='Charge') return end==='hold';
+  if(target==='Instant') return end==='tap'||end==='hold';
+  return end==='flick'||end==='drag';
+}
+const REPEAT_MODES=['press','hold','toggle'];
 const ULTIMATE_DATA=[
   {name:'Bastion Break',icon:'◆',color:'#ff9f59',cooldown:65,description:'Crack the floor, stagger foes, shatter props and brace allies.'},
   {name:'Canopy Storm',icon:'➶',color:'#a5e67e',cooldown:70,description:'Mark foes for arrow volleys, pin them and quicken allies.'},
@@ -95,9 +107,9 @@ const CONTROL_GROUPS=[
 ];
 const EXTRA_GROUP_IDS=['extra1','extra2','extra3','extra4'];
 const CONTROL_GROUP_IDS=[...CONTROL_GROUPS.map(g=>g.id),...EXTRA_GROUP_IDS];
-const CONTROL_TIMING={bias:50,motion:11,tapMax:190,hold:320,second:260,third:275};
+const CONTROL_TIMING={bias:50,motion:11,tapMax:190,hold:320,second:260,third:275,fourth:290};
 const sanitizeControlTiming=value=>Object.fromEntries(Object.entries(CONTROL_TIMING).map(([id,fallback])=>{
-  const [min,max]={bias:[0,100],motion:[5,32],tapMax:[100,350],hold:[180,850],second:[140,490],third:[140,490]}[id];
+  const [min,max]={bias:[0,100],motion:[5,32],tapMax:[100,350],hold:[180,850],second:[140,490],third:[140,490],fourth:[140,490]}[id];
   return [id,Number.isFinite(value?.[id])?clamp(value[id],min,max):fallback];
 }));
 function strokeLimits(timing) {
@@ -110,13 +122,13 @@ function strokeGesture(timing,age,distance) {
 function validPower(id) {return [0,1,2,'ultimate'].includes(id)||!!itemAction(id);}
 function parsePower(value) {return value==='ultimate'?'ultimate':actionId(value);}
 function defaultCombatSlot(power,gesture='') {
-  return {power,gesture,group:power==='ultimate'?'major':itemAction(power)?'cycle':'main',ready:false};
+  return {power,gesture,group:power==='ultimate'?'major':itemAction(power)?'cycle':'main',ready:false,repeat:'press'};
 }
 const isSlotId=value=>typeof value==='string'&&/^slot-[1-9]\d{0,7}$/.test(value);
 function addCombatSlot(profile,power,gesture='') {
   profile.slots.push({...defaultCombatSlot(power,gesture),id:'slot-'+profile.nextSlot++});
 }
-function cleanCombatProfile(value,legacy) {
+function cleanCombatProfile(value,legacy,kind=0) {
   const groups=CONTROL_GROUPS.map(group=>({...group}));
   for(const id of EXTRA_GROUP_IDS) if(value?.groups?.some?.(g=>g?.id===id)) {
     groups.push({id,label:'Group '+id.slice(5),kind:'cycle',layout:'row',size:3,hidden:false});
@@ -130,30 +142,32 @@ function cleanCombatProfile(value,legacy) {
       group.hidden=old.hidden===true;
     }
   }
-  let slots;
-  if(Array.isArray(value?.slots)) {
-    slots=[];
-    const powers=new Set(), paths=new Set();
-    for(const row of value.slots.slice(0,24)) {
-      if(!row||row.power!==null&&!validPower(row.power)||powers.has(row.power)) continue;
-      const gesture=GESTURE_KEYS.includes(row.gesture)&&!paths.has(row.gesture)&&(row.gesture!=='charge'||row.power==='ultimate')?row.gesture:'';
-      const slot={id:row.id,power:row.power,gesture,group:groups.some(g=>g.id===row.group)?row.group:'',ready:row.ready===true};
-      if(gesture) paths.add(gesture);
-      if(row.power!==null) powers.add(row.power);
-      const aliases=Array.isArray(row.aliases)?row.aliases.filter(id=>GESTURE_KEYS.includes(id)&&id!=='charge'&&!paths.has(id)):[];
-      if(aliases.length) {slot.aliases=[...new Set(aliases)];slot.aliases.forEach(id=>paths.add(id));}
-      slots.push(slot);
+  const defaults=[0,1,2,'ultimate'].map((power,i)=>{
+    const target=powerTarget(kind,power);
+    const gesture=power==='ultimate'?'tripleHold':target==='Instant'?(i===1?'tap':'double'):
+      i===0?'tapFlick':i===1?'tapDrag':'doubleDrag';
+    const slot=defaultCombatSlot(power,gesture);
+    if(i===0&&target!=='Instant'&&powerTarget(kind,1)==='Instant') slot.aliases=['tapDrag'];
+    return slot;
+  });
+  const source=Array.isArray(value?.slots)?value.slots:defaults;
+  const slots=[], powers=new Set(), paths=new Set();
+  for(const row of source.slice(0,24)) {
+    if(!row||row.power!==null&&!validPower(row.power)||powers.has(row.power)) continue;
+    const migrated=[row.gesture,...(Array.isArray(row.aliases)?row.aliases:[])].map(oldGesture);
+    if(Array.isArray(value?.slots)&&value.touchVersion!==2) {
+      const previous=Object.entries(legacy||{}).filter(([,power])=>power===row.power).map(([id])=>oldGesture(id));
+      migrated.push(...previous);
+      if(migrated.some(Boolean)) migrated.push(defaults.find(s=>s.power===row.power)?.gesture);
     }
-  } else {
-    const bindings=legacy||DEFAULT_BINDINGS;
-    slots=[0,1,2,...new Set(Object.values(bindings).filter(itemAction))].map(power=>{
-      const gestures=Object.keys(bindings).filter(id=>bindings[id]===power);
-      const slot=defaultCombatSlot(power,gestures[0]);
-      if(gestures.length>1) slot.aliases=gestures.slice(1);
-      return slot;
-    });
-    if(!legacy) {slots[0].gesture='flick';slots[0].aliases=['tap','drag'];}
-    slots.push(defaultCombatSlot('ultimate','charge'));
+    const choices=[...new Set(migrated)].filter(id=>id&&allowsTouch(kind,row.power,id)&&!paths.has(id));
+    const [gesture='',...aliases]=choices;
+    const slot={id:row.id,power:row.power,gesture,group:groups.some(g=>g.id===row.group)?row.group:'',ready:row.ready===true,
+      repeat:REPEAT_MODES.includes(row.repeat)?row.repeat:'press'};
+    if(choices.length) choices.forEach(id=>paths.add(id));
+    if(row.power!==null) powers.add(row.power);
+    if(aliases.length) slot.aliases=aliases;
+    slots.push(slot);
   }
   const existing=new Set();
   let nextSlot=Number.isSafeInteger(value?.nextSlot)&&value.nextSlot>0&&value.nextSlot<1e8?value.nextSlot:1;
@@ -162,7 +176,7 @@ function cleanCombatProfile(value,legacy) {
     if(!isSlotId(slot.id)||existing.has(slot.id)) slot.id='slot-'+nextSlot++;
     existing.add(slot.id);
   }
-  return {slots,groups,nextSlot};
+  return {slots,groups,nextSlot,touchVersion:2};
 }
 function combatBindings(profile,hero,practice=false) {
   const allowed=hero?availableActions(hero):[];
@@ -182,20 +196,47 @@ function groupPowers(profile,hero,id) {
 }
 
 const DESKTOP_MOVE=['w','a','s','d','arrowup','arrowleft','arrowdown','arrowright'];
-const DESKTOP_KEYS=[...Array.from('1234567890'),...Array.from('ztxyugjklvbn'),' ','mouse0','mouse1','mouse2'];
-const desktopLabel=key=>({mouse0:'Left click',mouse1:'Middle click',mouse2:'Right click',' ':'Space'})[key]||key.toUpperCase();
+const DESKTOP_SLOT_KEYS=[...'1234567890qerftg'];
+const DESKTOP_ACTIONS={
+  'direction:up':'Move up','direction:down':'Move down','direction:left':'Move left','direction:right':'Move right',
+  'cursor':'Move to cursor','auto':'Cycle autofire','interact':'Interact','switch':'Switch hero',
+  'rally':'Rally party','fullscreen':'Toggle full screen','ping':'Ping location',
+  'character':'Open Character','inventory':'Open Inventory','back':'Game menu / back',
+  'full-map':'Open full map','map-cycle':'Cycle map views','page-up':'Scroll menu up','page-down':'Scroll menu down'
+};
+const DESKTOP_NAV=new Set(['character','inventory','back','full-map','map-cycle','page-up','page-down']);
+const mouseSource=(button,gesture)=>'mouse'+button+(gesture==='tap'?'':':'+gesture);
+const DESKTOP_MOUSE=[0,1,2].flatMap(button=>TOUCH_PATHS.map(path=>mouseSource(button,path.id)));
+const desktopKey=key=>typeof key==='string'&&([...key].length===1||DESKTOP_MOVE.includes(key)||/^f(?:[1-9]|1[0-2])$/.test(key)||
+  ['enter','escape','tab','backspace','delete','insert','home','end','pageup','pagedown'].includes(key));
+const validDesktopSource=key=>desktopKey(key)||DESKTOP_MOUSE.includes(key);
 const validGestureRoute=value=>typeof value==='string'&&value.startsWith('gesture:')&&GESTURE_KEYS.includes(value.slice(8));
+const validDesktopTarget=id=>isSlotId(id)||validGestureRoute(id)||Object.hasOwn(DESKTOP_ACTIONS,id);
+function desktopLabel(key) {
+  if(key===' ') return 'Space';
+  if(!key?.startsWith('mouse')) return key?.toUpperCase()||'';
+  const [button,gesture='tap']=key.split(':');
+  const name={mouse0:'Left',mouse1:'Middle',mouse2:'Right'}[button];
+  return name+' · '+GESTURE_LABELS[gesture].replace(/^Triple tap/,'Triple click').replace(/^Double tap/,'Double click').replace(/^Tap/,'Click');
+}
 function cleanDesktopBindings(value,profile) {
-  return Object.fromEntries(DESKTOP_KEYS.flatMap(key=>{
-    const old=value?.[key];
-    if(old===null||isSlotId(old)||validGestureRoute(old)) return [[key,old]];
-    if(validPower(old)) return [[key,profile.slots.find(slot=>slot.power===old)?.id??null]];
-    return [];
+  return Object.fromEntries(Object.entries(value&&typeof value==='object'?value:{}).flatMap(([key,old])=>{
+    if(!validDesktopSource(key)) return [];
+    if(old===null) return [[key,null]];
+    const raw=typeof old==='object'?old.target:old;
+    const target=typeof raw==='string'&&raw.startsWith('gesture:')?'gesture:'+oldGesture(raw.slice(8)):
+      validPower(raw)?profile.slots.find(slot=>slot.power===raw)?.id:raw;
+    if(!validDesktopTarget(target)) return [];
+    return [[key,{target,mode:REPEAT_MODES.includes(old?.mode)?old.mode:'press'}]];
   }));
 }
-function defaultDesktopRoute(profile,key) {
-  const index=({'mouse0':0,'mouse2':1,'mouse1':2,' ':0})[key]??'1234567890'.indexOf(key);
-  return profile.slots[index]?.id;
+function defaultDesktopBindings(profile) {
+  const controls={w:'direction:up',arrowup:'direction:up',s:'direction:down',arrowdown:'direction:down',
+    a:'direction:left',arrowleft:'direction:left',d:'direction:right',arrowright:'direction:right',' ':'interact',p:'ping',
+    c:'character',i:'inventory',escape:'back',m:'full-map',tab:'map-cycle',pageup:'page-up',pagedown:'page-down'};
+  DESKTOP_SLOT_KEYS.forEach((key,i)=>{if(profile.slots[i]) controls[key]=profile.slots[i].id;});
+  for(const [key,i] of [['mouse0',0],['mouse2',1],['mouse1',2]]) if(profile.slots[i]) controls[key]=profile.slots[i].id;
+  return Object.fromEntries(Object.entries(controls).map(([key,target])=>[key,{target,mode:'press'}]));
 }
 function desktopRouteSlot(profile,route) {
   if(isSlotId(route)) return profile.slots.find(slot=>slot.id===route);
@@ -204,11 +245,13 @@ function desktopRouteSlot(profile,route) {
     return profile.slots.find(slot=>slot.gesture===gesture||slot.aliases?.includes(gesture));
   }
 }
-function desktopBindings(profile,hero,custom={}) {
-  const allowed=[...availableActions(hero),'ultimate'];
-  return Object.fromEntries(DESKTOP_KEYS.flatMap(key=>{
-    const route=Object.hasOwn(custom,key)?custom[key]:defaultDesktopRoute(profile,key);
-    const power=desktopRouteSlot(profile,route)?.power;
-    return allowed.includes(power)?[[key,power]]:[];
-  }));
+function desktopAssignments(profile,custom={}) {
+  return Object.fromEntries(Object.entries({...defaultDesktopBindings(profile),...custom}).filter(([,value])=>value));
 }
+function desktopBindings(profile,hero,custom={}) {
+  const available=[...availableActions(hero),'ultimate'];
+  return Object.fromEntries(Object.entries(desktopAssignments(profile,custom)).map(([key,binding])=>
+    [key,{...binding,power:desktopRouteSlot(profile,binding.target)?.power}])
+    .filter(([,binding])=>Object.hasOwn(DESKTOP_ACTIONS,binding.target)||available.includes(binding.power)));
+}
+function isDesktopInput() {return matchMedia('(pointer:fine) and (hover:hover)').matches;}

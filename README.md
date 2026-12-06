@@ -1,4 +1,4 @@
-# Drag’nDelve v0.1.10
+# Drag’nDelve v0.1.11
 
 A four-hero, torchlit dungeon crawl. Play with three CPU companions or bring up to three friends. The campaign runs through five dungeons and 25 seeded levels, with three named stages per level. Defeat Veyr, the Gold-Eater, and claim the hoard to finish the expedition.
 
@@ -12,30 +12,38 @@ Use the **Full screen** controls on the title, overworld, or in-game menu. The g
 
 Start movement gestures on the left edge and attack gestures on the right edge. Open **Settings → Edit touch zones** to drag either box into position, resize it using the corner grips, or draw a replacement in empty space on that side. Save the layout and rotate the device to edit the other orientation. **Movement side** swaps the two roles and **Show touch zones in play** displays their outlines. Touches keep their role until lifted.
 
-| Gesture | Movement zone | Attack zone |
-| --- | --- | --- |
-| Drag | Walk. Drag farther to increase speed. Keep your thumb offset to keep walking. | Aim the frequent attack and lift to use it. A short flick aims and fires quickly. |
-| Tap | Use the nearby interaction shown at the bottom of the screen. | Use the frequent attack in your last aim direction or facing. |
-| Double-tap | Cycle to the next available CPU hero. | Ready the third ability, then place it, aim it or activate it with the next action touch. |
-| Hold still | Stand still and steady your followers. | Defend. Drag the Ranger’s preview to place Barrier. |
+| Movement gesture | Result |
+| --- | --- |
+| Drag | Walk. Drag farther to increase speed. Keep your thumb offset to keep walking. |
+| Tap | Use a nearby interaction. |
+| Double-tap | Cycle to the next available CPU hero. |
+| Hold still | Stand still and steady your followers. |
+
+For combat, tap the attack zone one, two, or three times. Each tap count can be used directly or followed by a separate hold, flick, or drag. Instant powers accept taps or holds. Aim and placement powers accept flicks or drags. Charged powers use a hold. A direct tap waits briefly when it could also be the start of a longer assigned sequence.
 
 Tap the movement zone, then hold the second tap to open the hero picker. Aim **up** for Warrior, **right** for Ranger, **down** for Wizard, or **left** for Priest. Release to take control of an available hero. You can also tap a CPU portrait.
 
-Double-tap a CPU character and hold the second tap to drag them. Release inside the ring to set their position relative to your facing. The formation turns with you. Pull a companion beyond the ring and deliberately keep dragging to take over mid-gesture. The Ranger sustains Quick Shot by aiming and keeping the action thumb down. Hold and steer the Wizard’s Force Stream with the action thumb after arming it. The other thumb can keep the party moving.
+Double-tap a CPU character and hold the second tap to drag them. Release inside the ring to set their position relative to your facing. The formation turns with you. Pull a companion beyond the ring and deliberately keep dragging to take over mid-gesture. Sustain Quick Shot or Force Stream by keeping the final aiming drag down and steering it. The other thumb can keep the party moving.
 
 Plant both thumbs briefly, then swipe up to rally followers or down to have them hold their ground. Followers can hold while you go elsewhere or switch to a different hero. Tap both to see party status. Double-tap both to cycle the mini-map and full map. The map shows branches off explored rooms and carries the dungeon, level, and stage names. Optional skill shortcuts and corner hints are in Settings.
 
-On desktop, move with **WASD** or the **arrow keys**. Aim at the cursor and press **1–0** to cast from loadout slots 1–10. Clicks aim at the cursor too. Left, right, and middle click default to slots 1, 2, and 3 respectively. Under **Settings → Keyboard and mouse**, bind a key or mouse button to a loadout slot, or let it follow whichever slot uses a specified touch gesture. Hold to channel or charge and release to end or cast.
+## Keyboard and mouse
 
-**Tab** and **M** cycle mini-map, full map, and closed. **I** opens Inventory and **C** opens Character. **Page Up** and **Page Down** scroll game panels. **E** interacts, **Q** switches heroes, **R** rallies, **P** pings in co-op, **F** requests full screen, and **Esc** opens or closes the menu.
+Move with **WASD** or the **arrow keys**. Aim at the cursor and press **1–0**, then **Q, E, R, F, T, G**, for slots 1–16. Left, right, and middle click default to slots 1, 2, and 3. Each mouse button supports single, double, and triple clicks, with a separate follow-up hold, flick, or drag for each click count.
+
+**C** opens Character, **I** opens Inventory, **Esc** opens the game menu or goes back, **M** opens the full map, and **Tab** cycles the map views. **Space** interacts, **P** pings in co-op, and **Page Up** and **Page Down** scroll menus.
+
+Open **Settings → Keyboard and mouse**, pick an action or slot, then add a key or mouse input. An input can also follow the slot that uses a touch gesture. Enable **Show touch gestures on desktop** to see or add those routes, including routes that have no power assigned yet. Power hints on desktop show keyboard shortcuts by default.
+
+Assign an input to **Move to cursor** to walk toward the selected point. **Once** walks toward where you clicked or pressed. **While held** follows the moving cursor until release. **Toggle** follows it until the input is used again. A wall stops movement along that line, and manual movement takes over immediately.
 
 ## Combat controls
 
 Open **Settings → Combat controls**, or **Character → Edit loadout**. Choose a hero and assign a power, a gesture, and a HUD group on each slot card. Tap a field to open its choices. Drag a choice onto any card or tap it to assign it to the current card. The power label identifies the source, the attack shape, and whether it aims, places, charges, or takes effect immediately. Use **×** on a slot to remove it, then save. Number keys follow the visible slot order. Custom bindings to a particular slot stay with that slot when the order changes. Instant powers can also be set to ready before activation. Unslotted equipment powers go to Reserve and appear in Loadout when worn. Identical item powers share one shortcut and increase its effect.
 
-Gesture choices begin with **Flick, Drag, Tap, Double-tap, Triple-tap,** or **Hold**. If the gesture has a follow-up, choose it on the next panel. Gestures that start with more taps take precedence when you complete the sequence. Briefly waiting for a follow-up is normal. Earlier bindings carry into Loadout and extra bindings on the same power appear as **Also** on the card. Assigning a new gesture replaces those extras. **Assignment options** controls whether already used gestures or powers appear in the choices. If visible, they move to the new slot when assigned.
+Pick the tap count, then choose a follow-up from the compatible options. **Assignment options** controls whether used gestures or powers appear in the choices. If visible, they move to the newly assigned slot when selected. In **Practice**, try a stroke on the pad to see the gesture, distance, and duration. Adjust **Flick ↔ Drag** to set the boundary between the two. **Advanced timing** adjusts the movement threshold, tap deadline, hold threshold, and gaps between touches.
 
-In **Practice**, try a stroke in the pad to see the path, distance, and duration. The **Flick ↔ Drag** slider shifts the boundary between the two gestures. The presets give you a quick place to start. **Advanced timing** adjusts the movement threshold, tap deadline, hold threshold, and gaps between successive taps.
+Use **While held** or **Toggle** on a compatible touch drag or hold, or on a desktop power binding, to repeat after cooldown. Held or toggled aim follows the cursor on desktop. On touch, aim follows the drag or the last aimed stroke. **Autofire powers** in the game menu manages the selection separately for each hero during the expedition. **Cycle autofire** switches between all available powers, off, and the last selection. It uses normal cooldowns and charge times.
 
 ### HUD groups
 
@@ -49,7 +57,7 @@ When a cooldown finishes, the character shows a ring and spark. Completions with
 
 ### Ultimates
 
-At 2,400 lifetime party XP, every hero unlocks a different ultimate. Use **tap, tap, hold**, or tap its Major tile and then hold on the play area. Release once the meter reaches a threshold.
+At 2,400 lifetime party XP, every hero unlocks a different ultimate. Use **three taps, then hold on a fourth touch**, or tap its Major tile and then hold on the play area. Release once the meter reaches a threshold.
 
 | Hold time | Effect | Cooldown |
 | --- | --- | --- |
@@ -148,4 +156,4 @@ Generate each stage in order. Rerolling a stage keeps its upstream snapshots and
 
 The shared generator loads in the order declared in **build.py**. **src/dungeon-data.js** holds the generation tables and tile helpers. **src/dungeon-generator.js** exposes the separate stage functions and the game’s complete build. Update the relevant stage file, run **python3 build.py --lab** to rebuild the standalone tester, then run **python3 build.py** to rebuild the game. The lab runs the same generator source without loading the game, PlayLink, sound, or combat.
 
-The v0.1.10 update ZIP is a patch for the v0.1.9 game source folder and includes the rebuilt standalone game. The prior Level Lab update can be applied independently. Extract it over that folder, preserving the **src/** paths. GitHub Pages needs the rebuilt **index.html** at the same path as your previous game so browser saves remain available. Upload **level-lab.html** separately if you want to host the tester on the same site.
+The v0.1.11 update ZIP is a patch for the v0.1.10 game source folder and includes the rebuilt standalone game. The prior Level Lab update can be applied independently. Extract it over that folder, preserving the **src/** paths. GitHub Pages needs the rebuilt **index.html** at the same path as your previous game so browser saves remain available. Upload **level-lab.html** separately if you want to host the tester on the same site.

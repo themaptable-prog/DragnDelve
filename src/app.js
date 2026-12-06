@@ -2,7 +2,7 @@
 
 const $=id=>document.getElementById(id);
 const basePrefs={mirrored:false,full:true,guide:false,shortcuts:false,music:0.42,sound:0.61,muted:false,hero:0,difficulty:'Easy',dev:false,
-  hudBG:1,hudOpacity:1,cooldownFeedback:true,cooldownMinimum:2.5,desktopDock:true,heroLight:1,attackLight:1,hideQuick:true,hudFill:false,hideGestures:true,hidePowers:true};
+  hudBG:1,hudOpacity:1,cooldownFeedback:true,cooldownMinimum:2.5,desktopDock:true,showDesktopGestures:false,heroLight:1,attackLight:1,hideQuick:true,hudFill:false,hideGestures:true,hidePowers:true};
 const STORE='dragndelve.v1.';
 const get=(key,fallback=null)=>{
   try {return JSON.parse(localStorage.getItem(STORE+key)) ?? fallback;} catch {return fallback;}
@@ -75,7 +75,7 @@ prefs.attackLight=saveNumber(prefs.attackLight,1,2.2,1);
 
 prefs.hudLayout=cleanHudLayout(prefs.hudLayout);
 const previousBindings=Array.isArray(prefs.bindings)?checkBindings(prefs.bindings):null;
-prefs.combatProfiles=HEROES.map((_,i)=>cleanCombatProfile(prefs.combatProfiles?.[i],previousBindings?.[i]));
+prefs.combatProfiles=HEROES.map((_,i)=>cleanCombatProfile(prefs.combatProfiles?.[i],previousBindings?.[i],i));
 prefs.desktop=HEROES.map((_,i)=>cleanDesktopBindings(prefs.desktop?.[i],prefs.combatProfiles[i]));
 prefs.combatTiming=sanitizeControlTiming(prefs.combatTiming);
 delete prefs.bindings;
@@ -96,6 +96,7 @@ const audio=new DelveAudio();
 audio.volume(prefs.music,prefs.sound,prefs.muted);
 
 let game=null, current=null, map=null, modal=null, lobby=null, mode='home', networked=false;
+let desktopTarget=null;
 let saveKey='solo', saveTitle='', draftTitle='', desktopHero=0, session=null, localPlayer='solo', mapKey='', bannerUntil=0, toastUntil=0, partyUntil=0;
 let lastEvent=0, sceneKey='', localHero=0, resumePrepped=null, initialRequest=false, lastFrame=performance.now();
 let shopTab=0,cart=[0,0,0,0,0],pendingCart=null, shopQuote=null, shopKey='', worldPick=0, worldKey='', worldActive=0, worldTransition=false, armedSlot=null;
@@ -115,7 +116,20 @@ const input=new DelveInput($('dungeon'),view,{
   zones:()=>prefs.zones,
   bindings:kind=>combatBindings(prefs.combatProfiles[kind],current?.heroes[kind]),
   combatTiming:()=>prefs.combatTiming,
+  touchRepeat:(kind,power)=>prefs.combatProfiles[kind].slots.find(slot=>slot.power===power)?.repeat,
+  canAutoAim:(skill,c,point)=>{
+    if(skill.target!=='Placement') return true;
+    const check=target=>realmPoint(c.map,target.x,target.y,c.state.gates,c.state.opened,undefined,c.state.traps);
+    const destination=point.x===undefined?polar(c.hero,c.hero.angle,skill.mode==='barrier'?109:skill.range):
+      polar(c.hero,bearing(c.hero,point),Math.min(distance(c.hero,point),skill.range));
+    const resolved=aimTrace(c.hero,destination,skill.mode,(x,y)=>check({x,y}));
+    return distance(c.hero,resolved.point)>28;
+  },
   desktop:hero=>desktopBindings(prefs.combatProfiles[hero.kind],hero,prefs.desktop[hero.kind]),
+  desktopMenus:()=>{
+    const kind=current?.heroes[localHero]?.kind??prefs.hero;
+    return desktopAssignments(prefs.combatProfiles[kind],prefs.desktop[kind]);
+  },
   readyPreference:(kind,power)=>prefs.combatProfiles[kind].slots.find(slot=>slot.power===power)?.ready,
   ultimateRadius:hero=>{
     const box=$('dungeon').getBoundingClientRect();
@@ -126,6 +140,7 @@ const input=new DelveInput($('dungeon'),view,{
   touchTuning:touchProfile,
   unlock:()=>audio.unlock(),
   map:()=>toggleMap(),
+  fullMap:()=>shortcutFullMap(),
   inventory:tab=>{
     if(modal==='inventory') {gearUI.tab=tab;renderPanel();return true;}
     if(!context()) return false;
@@ -158,6 +173,7 @@ const input=new DelveInput($('dungeon'),view,{
 });
 const combatHud=new CombatHud($('arenaHud'),$('combatWeb'),{
   canUse:()=>!!context(),use:power=>input.shortcut(power),armed:()=>armedSlot,
+  auto:hero=>input.autoEntries({kind:hero.kind,hero}).map(entry=>entry.power),
   desktop:hero=>desktopBindings(prefs.combatProfiles[hero.kind],hero,prefs.desktop[hero.kind])
 });
 const combatEditor=new CombatEditor($('panelBody'),()=>renderPanel(),kind=>current?.heroes[kind]);
@@ -172,7 +188,7 @@ function updateCharge(elapsed) {
 }
 function openCombatEditor(kind,back) {
   combatEditor.begin({
-    profiles:prefs.combatProfiles,timing:prefs.combatTiming,hideGestures:prefs.hideGestures,hidePowers:prefs.hidePowers,
+    profiles:prefs.combatProfiles,timing:prefs.combatTiming,showTouch:showTouchControls(),hideGestures:prefs.hideGestures,hidePowers:prefs.hidePowers,
     hideQuick:prefs.hideQuick,hudFill:prefs.hudFill,shortcuts:prefs.shortcuts
   },kind);
   setModal('bindings',true,back);
@@ -391,7 +407,7 @@ function hooks() {
   };
 }
 function begin(save,seats,make=false) {
-  current=null;map=null;mapKey='';sceneKey='';lastEvent=0;nextSnapshot=0;lastProjection=0;
+  input.autoByHero.clear();current=null;map=null;mapKey='';sceneKey='';lastEvent=0;nextSnapshot=0;lastProjection=0;
   miniVisible=false;waypoint=null;mapPing='';damageUntil=0;input.reset(false);setModal(null,false);show('arena');
   game=new Expedition({...save,tuning:worldProfile()},seats,hooks());
   if (make) game.checkpoint(game.spawn,true);
@@ -408,7 +424,7 @@ function startSolo(difficulty,hero,resume=false,record=resume?latestExpedition()
   begin(record?.checkpoint||newCampaign(difficulty),{solo:hero},!record);
 }
 function goHome() {
-  input.reset(false);networked=false;session=null;game=null;current=null;map=null;mapKey='';sceneKey='';localPlayer='solo';
+  input.reset(false);input.autoByHero.clear();networked=false;session=null;game=null;current=null;map=null;mapKey='';sceneKey='';localPlayer='solo';
   lastEvent=0;miniVisible=false;waypoint=null;damageUntil=0;setModal(null,false);show('home');updateResume();
 }
 function show(next) {
@@ -564,6 +580,14 @@ function setModal(name,reset=true,back=null) {
     if (name!==was) $('panelBody').scrollTop=0;
   }
 }
+function shortcutFullMap() {
+  if(lobby.isOpen||zoneEditor.open) return false;
+  if(modal==='map') {closeMap();return true;}
+  if(current?.scene!=='play'||mode!=='arena'||modal) return false;
+  miniVisible=false;drawMiniMap();setModal('map');return true;
+}
+function showTouchControls() {return !isDesktopInput()||prefs.showDesktopGestures===true;}
+
 function toggleMap() {
   if(lobby.isOpen||zoneEditor.open) return false;
   if (modal==='map') {closeMap();return true;}
@@ -678,7 +702,7 @@ function drawMiniMap() {
   drawMap($('miniCanvas'),room.i);
 }
 function paintZoneGuides() {
-  const visible=prefs.guide&&mode==='arena'&&current?.scene==='play';
+  const visible=prefs.guide&&showTouchControls()&&mode==='arena'&&current?.scene==='play';
   const layout=visible?prefs.zones[zoneMode($('dungeon').getBoundingClientRect())]:null;
   for (const side of ZONE_SIDES) {
     const node=$('zone-guide-'+side);
@@ -729,17 +753,31 @@ function hud(now) {
     $('bossHp').style.setProperty('--fraction',boss.hp/boss.maxHp);
   }
   combatHud.paint(hero,current.t,current.tuning,prefs.combatProfiles[hero.kind],prefs);
+  const auto=input.autoState(hero.kind), autoButton=$('autoCycle');
+  autoButton.dataset.mode=auto.mode;
+  autoButton.textContent={custom:'Auto '+auto.selected.size,all:'Auto all',off:'Auto off'}[auto.mode];
+  autoButton.setAttribute('aria-label','Autofire '+auto.mode+' · click to cycle');
   const obj=current.scene==='play'&&hero.status==='up'&&!modal?map.objects.filter(o=>o.type!=='secret').map(o=>[o,interactionPoint(map,o,hero)])
     .filter(([o,point])=>!current.opened.includes(o.id)&&distance(hero,point)<=tuned(current.tuning,'party.reach')&&
       traceLine(hero,point,(x,y)=>realmPoint(map,x,y,current.gates,current.opened,o.type==='door'?o.id:undefined,current.traps)).clear)
     .sort((a,b)=>distance(hero,a[1])-distance(hero,b[1]))[0]?.[0]:null;
   $('objectHint').hidden=!obj;
-  if (obj) $('objectHint').textContent=obj.type==='door'?(current.keys.includes(obj.key)?'Unlock iron door · Tap / E':'Locked iron door · Find the keykeeper'):obj.name+' · Tap / E';
+  if (obj) {
+    const key=isDesktopInput()?Object.entries(desktopBindings(prefs.combatProfiles[hero.kind],hero,prefs.desktop[hero.kind]))
+      .find(([source,binding])=>desktopKey(source)&&binding.target==='interact')?.[0]:'Tap';
+    const hint=key?' · '+(key==='Tap'?key:desktopLabel(key)):'';
+    $('objectHint').textContent=obj.type==='door'?(current.keys.includes(obj.key)?'Unlock iron door'+hint:'Locked iron door · Find the keykeeper'):obj.name+hint;
+  }
   $('aimHint').hidden=armedSlot===null||modal||current.scene!=='play';
   if (!$('aimHint').hidden) {
     const s=actionInfo(hero,armedSlot,current.tuning);
-    if(s) $('aimHint').textContent=s.name+(s.target==='Charge'?' · Hold to charge':s.mode==='beam'?' · Aim and hold':
-      s.target==='Instant'?' · Touch to use':s.target==='Placement'?' · Tap to place or drag to aim':' · Aim and release');
+    if(s) {
+      const hint=isDesktopInput()?(s.target==='Charge'?'Click and hold to charge':s.duration?'Click and hold to channel':
+        s.target==='Instant'?'Click to use':'Aim at the cursor and click'):
+        (s.target==='Charge'?'Hold to charge':s.duration?'Aim and hold':s.target==='Instant'?'Touch to use':
+          s.target==='Placement'?'Tap to place or drag to aim':'Aim and release');
+      $('aimHint').textContent=s.name+' · '+hint;
+    }
   }
   renderPartyCues(hero);
   const afflictions=Object.keys(hero.afflictions).filter(id=>hero.afflictions[id]>current.t);
@@ -928,12 +966,17 @@ function characterScreenMarkup(hero,page) {
     return '<div class="gear-detail"><small>'+label+'</small>'+(equip?
       '<span class="item-line">'+gearIcon(equip.type)+gearName(equip)+'</span>':blocked?'Two-handed weapon':'Empty')+'</div>';
   }).join('')+'</div>';
-  const label=power=>prefs.combatProfiles[k].slots.filter(slot=>slot.power===power).flatMap(slot=>[slot.gesture,...(slot.aliases||[])])
-    .filter(Boolean).map(key=>GESTURE_LABELS[key]).join(' / ')||'Unassigned';
-  const rows=HEROES[k].skills.map((skill,slot)=>'<div><span>'+skill.name+' · '+label(slot)+
+  const desktop=isDesktopInput()?desktopBindings(prefs.combatProfiles[k],hero,prefs.desktop[k]):{};
+  const label=power=>{
+    const keys=Object.entries(desktop).filter(([,binding])=>binding.power===power).map(([key])=>desktopLabel(key));
+    if(showTouchControls()) keys.push(...prefs.combatProfiles[k].slots.filter(slot=>slot.power===power)
+      .flatMap(slot=>[slot.gesture,...(slot.aliases||[])]).filter(Boolean).map(key=>GESTURE_LABELS[key]));
+    return keys.length?' · '+keys.join(' / '):'';
+  };
+  const rows=HEROES[k].skills.map((skill,slot)=>'<div><span>'+skill.name+label(slot)+
     '</span><button data-tier-preview="'+slot+'" data-tier-hero="'+k+'">Preview tiers</button></div>');
   const extra=equipmentActions(hero).map(move=>'<div><span>'+ITEM_ACTION_ICONS[move]+' '+powerName(actionInfo(hero,'item:'+move))+
-    '</span><small>'+(needsItemAim(move)?'Tap, then aim':'Tap to use')+'</small></div>');
+    '</span><small>'+(label('item:'+move).slice(3)||(needsItemAim(move)?'Aimed':'Instant'))+'</small></div>');
   return summary+gear+'<h3>Primary actions</h3><div class="action-list">'+rows.join('')+'</div>'+
     '<h3>Equipment actions</h3>'+(extra.length?'<div class="action-list">'+extra.join('')+'</div>':'<p>Equip an item with an action to fill this row.</p>')+
     ultimatePanel(hero,current)+
@@ -1033,27 +1076,61 @@ function saveChoices(exportable=false) {
       (exportable?'<button data-export-save="'+record.key+'" aria-label="Export '+escapeMarkup(record.name)+'">Export .sav</button>':'')+'</div>';
   }).join('')+'</div>':'<p>No Waystone saves yet.</p>';
 }
+function desktopHeroModel() {
+  return current?.heroes[desktopHero]||{kind:desktopHero,upgrades:[0,0,0],kit:{moves:[]}};
+}
 function desktopMarkup() {
-  const hero=current?.heroes[desktopHero]||{kind:desktopHero,upgrades:[0,0,0],kit:{moves:[]}};
-  const profile=prefs.combatProfiles[desktopHero], custom=prefs.desktop[desktopHero];
+  const hero=desktopHeroModel(), profile=prefs.combatProfiles[desktopHero], custom=prefs.desktop[desktopHero];
+  const assigned=Object.entries(desktopAssignments(profile,custom));
   const labelFor=slot=>slot?'Slot '+(profile.slots.indexOf(slot)+1)+' · '+(slot.power!==null?powerName(actionInfo(hero,slot.power)):'Empty'):'Unassigned';
-  const rows=DESKTOP_KEYS.map(key=>{
-    const route=custom[key],defaultSlot=desktopRouteSlot(profile,defaultDesktopRoute(profile,key));
-    const missing=isSlotId(route)&&!desktopRouteSlot(profile,route);
-    return '<label class="panel-select">'+desktopLabel(key)+'<select data-desktop-key="'+key+'" aria-label="'+desktopLabel(key)+'">'+
-      slotOption('default','Default · '+labelFor(defaultSlot),route===undefined)+
-      slotOption('',missing?'Unassigned · Slot removed':'Unassigned',route===null||missing)+
-      '<optgroup label="Loadout slots">'+profile.slots.map(slot=>slotOption(slot.id,labelFor(slot),route===slot.id)).join('')+'</optgroup>'+
-      '<optgroup label="Follow a touch gesture">'+GESTURE_KEYS.map(gesture=>{
-        const id='gesture:'+gesture, target=desktopRouteSlot(profile,id);
-        return slotOption(id,GESTURE_LABELS[gesture]+' → '+labelFor(target),route===id);
-      }).join('')+'</optgroup></select></label>';
-  });
-  return '<p>Aim with the cursor and press 1–0 for loadout slots 1–10. A key or mouse button can work on a slot directly or follow whichever slot uses a touch gesture.</p>'+
-    '<p>Hold to channel or charge. Release to end the channel or cast a charged ultimate.</p>'+
-    '<div class="option-grid">'+heroOptions(desktopHero,'desktop-hero')+'</div><div class="desktop-bindings">'+rows.join('')+'</div>'+
+  const row=(target,label,power)=>{
+    const choices=assigned.filter(([,binding])=>binding.target===target);
+    const modeControl=target==='cursor'||isSlotId(target)||validGestureRoute(target);
+    return '<div class="desktop-assignment"><div><strong>'+label+'</strong>'+
+      (validPower(power)?'<label><input data-desktop-auto="'+power+'" type="checkbox" '+(input.autoState(desktopHero).selected.has(power)?'checked':'')+'> Selected autofire</label>':'')+
+      '</div><div class="desktop-chips">'+choices.map(([key,binding])=>
+        '<span class="desktop-chip"><kbd>'+escapeMarkup(desktopLabel(key))+'</kbd>'+
+        (modeControl?'<select data-desktop-mode="'+escapeMarkup(key)+'" aria-label="Behaviour for '+escapeMarkup(desktopLabel(key))+'">'+
+          REPEAT_MODES.map(mode=>slotOption(mode,{press:'Once',hold:'While held',toggle:'Toggle'}[mode],binding.mode===mode)).join('')+'</select>':'')+
+        '<button data-desktop-remove="'+escapeMarkup(key)+'" aria-label="Remove '+escapeMarkup(desktopLabel(key))+'">×</button></span>').join('')+
+      panelButton('Add input','desktop-add').replace('data-action="desktop-add"','data-desktop-target="'+target+'"')+'</div></div>';
+  };
+  const gestures=TOUCH_PATHS.filter(({id})=>desktopRouteSlot(profile,'gesture:'+id)||
+    assigned.some(([,value])=>value.target==='gesture:'+id)||desktopTarget==='gesture:'+id);
+  const editor=desktopTarget&&validDesktopTarget(desktopTarget)?'<fieldset id="desktopAddInput"><legend>Add an input</legend>'+
+    '<label>Keyboard <input id="desktopKeyCapture" readonly placeholder="Press a key" aria-label="Press a key to bind" autocomplete="off"></label>'+
+    '<label>Mouse <select data-desktop-mouse><option value="">Choose a mouse input</option>'+
+    [0,1,2].map(button=>'<optgroup label="'+['Left button','Middle button','Right button'][button]+'">'+
+      TOUCH_PATHS.map(path=>slotOption(mouseSource(button,path.id),desktopLabel(mouseSource(button,path.id)),false)).join('')+'</optgroup>').join('')+
+    '</select></label>'+panelButton('Cancel','desktop-cancel')+'</fieldset>':'';
+  return '<p>Assign inputs from each action’s row. Once acts one time. While held follows the cursor or repeats after cooldown. Toggle keeps going until you use that input again.</p>'+
+    '<div class="option-grid">'+heroOptions(desktopHero,'desktop-hero')+'</div>'+editor+
+    '<h3>Movement and commands</h3><div class="desktop-controls">'+
+    Object.entries(DESKTOP_ACTIONS).map(([target,label])=>row(target,label)).join('')+'</div>'+
+    '<h3>Attack and power slots</h3><div class="desktop-controls">'+profile.slots.map(slot=>row(slot.id,labelFor(slot),slot.power)).join('')+'</div>'+
+    (showTouchControls()?'<h3>Follow touch assignments</h3><div class="desktop-controls">'+
+      gestures.map(({id,label})=>row('gesture:'+id,label+' · '+labelFor(desktopRouteSlot(profile,'gesture:'+id)))).join('')+
+      '</div><label>Add a gesture target <select data-desktop-extra><option value="">Choose a gesture</option>'+
+      TOUCH_PATHS.filter(({id})=>!gestures.find(path=>path.id===id)).map(path=>slotOption('gesture:'+path.id,path.label,false)).join('')+
+      '</select></label>':'')+
     '<div class="panel-actions">'+panelButton('Reset this hero','desktop-reset')+panelButton('Done','dismiss','primary')+'</div>';
 }
+function assignDesktopSource(source) {
+  if(!validDesktopSource(source)||!validDesktopTarget(desktopTarget)) return;
+  prefs.desktop[desktopHero][source]={target:desktopTarget,mode:'press'};
+  desktopTarget=null;put('settings',prefs);renderPanel();
+}
+function openDesktopAssignment(target) {
+  if(!validDesktopTarget(target)) return;
+  desktopTarget=target;renderPanel();
+  $('desktopKeyCapture').focus({preventScroll:true});
+  $('desktopAddInput').scrollIntoView({block:'nearest'});
+}
+document.addEventListener('keydown',e=>{
+  if(e.target.id!=='desktopKeyCapture'||modal!=='desktop') return;
+  e.preventDefault();e.stopPropagation();
+  if(!e.repeat&&!e.ctrlKey&&!e.altKey&&!e.metaKey) assignDesktopSource(e.key.toLowerCase());
+});
 function renderPanel() {
   const title=$('panelTitle'), body=$('panelBody');
   if (!modal) return;
@@ -1082,18 +1159,27 @@ function renderPanel() {
       'Host a lobby to show your invite. On the second device, choose Join and scan the invite. Scan the reply back on the host. Once everyone is ready, the host chooses an expedition.')+
       '</p><h3>Preferred hero</h3><div class="option-grid">'+heroOptions(prefs.hero)+'</div>'+
       '<div class="panel-actions">'+panelButton('Open lobby','open-playlink','primary')+'</div>';
+  } else if(modal==='autofire') {
+    title.textContent='Autofire powers';
+    const hero=current.heroes[localHero], state=input.autoState(localHero);
+    body.innerHTML='<p>Choose which powers fire in the Selected mode. The HUD button cycles Selected → All → Off → Selected.</p>'+
+      '<div class="settings-list">'+[...availableActions(hero),...(hero.ultimateTier?['ultimate']:[])].map(power=>
+        '<label>'+powerName(actionInfo(hero,power,current.tuning))+'<input type="checkbox" data-live-auto="'+power+'" '+(state.selected.has(power)?'checked':'')+'></label>'
+      ).join('')+'</div><div class="panel-actions">'+panelButton('Done','dismiss','primary')+'</div>';
   } else if(modal==='desktop') {
     title.textContent='Keyboard and mouse';
     body.innerHTML=desktopMarkup();
   } else if (modal==='settings') {
     title.textContent='Settings';
     const checked=k=>prefs[k]?'checked':'';
+    const touch=showTouchControls();
     body.innerHTML='<div class="settings-list">'+
-      '<label>Movement side<select data-pref="mirrored"><option value="false" '+(!prefs.mirrored?'selected':'')+'>Left</option><option value="true" '+(prefs.mirrored?'selected':'')+'>Right</option></select></label>'+
-      '<label>Show touch zones in play<input type="checkbox" data-pref="guide" '+checked('guide')+'></label>'+
-      '<label>Tap skill icons as shortcuts<input type="checkbox" data-pref="shortcuts" '+checked('shortcuts')+'></label>'+
+      (touch?'<label>Movement side<select data-pref="mirrored"><option value="false" '+(!prefs.mirrored?'selected':'')+'>Left</option><option value="true" '+(prefs.mirrored?'selected':'')+'>Right</option></select></label>'+
+      '<label>Show touch zones in play<input type="checkbox" data-pref="guide" '+checked('guide')+'></label>':'')+
+      '<label>Use skill icons as shortcuts<input type="checkbox" data-pref="shortcuts" '+checked('shortcuts')+'></label>'+
       '<label>HUD background opacity<input type="range" min="0" max="100" value="'+Math.round(prefs.hudBG*100)+'" data-pref="hudBG"></label>'+
       '<label>HUD content opacity<input type="range" min="25" max="100" value="'+Math.round(prefs.hudOpacity*100)+'" data-pref="hudOpacity"></label>'+
+      '<label>Show touch gestures on desktop<input type="checkbox" data-pref="showDesktopGestures" '+checked('showDesktopGestures')+'></label>'+
       '<label>Desktop power bar<input type="checkbox" data-pref="desktopDock" '+checked('desktopDock')+'></label>'+
       '<label>Show cooldown pulses<input type="checkbox" data-pref="cooldownFeedback" '+checked('cooldownFeedback')+'></label>'+
       '<label>Minimum cooldown for a pulse <output id="cooldownSeconds">'+prefs.cooldownMinimum+' s</output>'+
@@ -1105,7 +1191,7 @@ function renderPanel() {
       '<label>Sound effects<input type="range" min="0" max="100" value="'+Math.round(prefs.sound*100)+'" data-pref="sound" aria-label="Sound effects volume"></label>'+
       '<label>Mute all audio<input type="checkbox" data-pref="muted" '+checked('muted')+'></label>'+
       '<label>Dev tools<input type="checkbox" data-pref="dev" '+checked('dev')+'></label></div>'+
-      '<div class="panel-actions">'+panelButton('Edit touch zones','zones')+panelButton('Keyboard and mouse','desktop')+panelButton('Combat controls','bindings')+panelButton('Move HUD elements','hud-layout')+
+      '<div class="panel-actions">'+(touch?panelButton('Edit touch zones','zones'):'')+panelButton('Keyboard and mouse','desktop')+panelButton('Combat controls','bindings')+panelButton('Move HUD elements','hud-layout')+
       (prefs.dev?panelButton('Dev menu','dev'):'')+
       panelButton('Full screen','fullscreen')+'</div>';
   } else if (modal==='hud-layout') {
@@ -1119,16 +1205,9 @@ function renderPanel() {
     renderDev(body,modal==='dev-advanced');
   } else if (modal==='help') {
     title.textContent='Controls';
-    body.innerHTML='<p>Start a drag in either side zone. The gesture keeps its job until you lift. Move, resize, or swap the zones in Settings.</p>'+
-      '<table class="control-table"><thead><tr><th>Gesture</th><th>Movement side</th><th>Attack side</th></tr></thead><tbody>'+
-      '<tr><td>Drag</td><td>Walk. Hold the offset to keep moving.</td><td>Aim and release your assigned ability.</td></tr>'+
-      '<tr><td>Tap</td><td>Interact nearby.</td><td>Quick cast, or start a longer assigned gesture.</td></tr>'+
-      '<tr><td>Double-tap</td><td>Cycle to the next available CPU hero.</td><td>Cast or prepare your assigned ability.</td></tr>'+
-      '<tr><td>Hold still</td><td>Keep CPU followers in formation.</td><td>Use the assigned hold ability.</td></tr></tbody></table>'+
-      '<p>To pick a hero, tap the movement zone, then hold the second tap. Aim up for Warrior, right for Ranger, down for Wizard, or left for Priest. Release to switch.</p>'+
-      '<p>Double-tap a CPU hero and keep the second tap held to drag them. Pull beyond the formation ring to take control.</p>'+
-      '<p>Plant both thumbs and swipe up to rally or down to leave followers holding their ground. Tap both for party status. Double-tap both to cycle the mini-map and full map.</p>'+
-      '<h3>Keyboard and mouse</h3><p>WASD or arrow keys move. Aim at the cursor and use 1–0 for loadout slots. Configure mouse buttons and extra keys in Settings. Tab cycles maps, I opens Inventory, C opens Character, E interacts, Q switches, R rallies, P pings in co-op, and F requests full screen.</p>'+
+    body.innerHTML='<h3>Keyboard and mouse</h3><p>WASD or arrow keys move. Aim at the cursor and use 1–0, Q, E, R, F, T, or G for power slots. Space interacts. M opens the full map, Tab cycles maps, I opens Inventory, and C opens Character.</p>'+
+      (showTouchControls()?'<h3>Touch</h3><p>Use the movement zone to walk and interact. On the attack side, tap one, two, or three times. For a combo, make a separate follow-up hold, flick, or drag. Drag can repeat while held or toggle repeat.</p>'+
+      '<p>On the movement side, double-tap to cycle heroes or tap then hold to pick one. Swipe up with both thumbs to rally or down to leave followers holding.</p>':'')+
       '<div class="panel-actions">'+panelButton('Done','dismiss','primary')+'</div>';
   } else if (modal==='tiers') {
     const {hero:kind,slot}=tierPreview,hero=current.heroes[kind];
@@ -1158,7 +1237,7 @@ function renderPanel() {
   } else if (modal==='pause') {
     title.textContent=networked?'Expedition menu':'Expedition paused';
     body.innerHTML='<div class="panel-actions">'+panelButton('Resume','dismiss','primary')+
-      panelButton('Controls','help')+panelButton('Settings','settings')+panelButton('Inventory','inventory')+panelButton(document.fullscreenElement?'Exit full screen':'Full screen','fullscreen')+
+      panelButton('Controls','help')+panelButton('Autofire powers','autofire')+panelButton('Settings','settings')+panelButton('Inventory','inventory')+panelButton(document.fullscreenElement?'Exit full screen':'Full screen','fullscreen')+
       (current?.rematch?(!networked||lobby.isHost?panelButton('Leave rematch','return-rematch'):''):
         current&&(!networked||lobby.isHost)&&DUNGEONS.some((_,i)=>rematchUnlocked(current,i))?panelButton('Boss rematches','rematches'):'')+
       (prefs.dev?panelButton('Dev menu','dev'):'')+
@@ -1415,7 +1494,11 @@ document.addEventListener('click',e=>{
     }
     return;
   }
-  if(d.desktopHero!==undefined&&modal==='desktop') {desktopHero=+d.desktopHero;renderPanel();return;}
+  if(modal==='desktop') {
+    if(d.desktopHero!==undefined) {desktopHero=+d.desktopHero;desktopTarget=null;renderPanel();return;}
+    if(d.desktopTarget) {openDesktopAssignment(d.desktopTarget);return;}
+    if(validDesktopSource(d.desktopRemove)) {prefs.desktop[desktopHero][d.desktopRemove]=null;put('settings',prefs);renderPanel();return;}
+  }
 
   if(d.ultimateBuy!==undefined&&modal==='shop'&&current) {
     command({type:'ultimate-upgrade',hero:+d.ultimateBuy,expected:+d.expected});return;
@@ -1510,8 +1593,8 @@ document.addEventListener('click',e=>{
   }
   if(action==='bindings'&&modal==='settings') {openCombatEditor(current?localHero:prefs.hero,'settings');return;}
   if(action==='bindings-save'&&modal==='bindings') {
-    const {profiles,timing,...settings}=combatEditor.settings;
-    prefs.combatProfiles=profiles.map(profile=>cleanCombatProfile(profile));
+    const {profiles,timing,showTouch,...settings}=combatEditor.settings;
+    prefs.combatProfiles=profiles.map((profile,kind)=>cleanCombatProfile(profile,null,kind));
     prefs.combatTiming=sanitizeControlTiming(timing);
     Object.assign(prefs,settings);
     put('settings',prefs);input.reset();combatHud.key='';dismissPanel();return;
@@ -1550,8 +1633,11 @@ document.addEventListener('click',e=>{
   if(action==='inventory'&&current){openGear();setModal('inventory',true,modal);return;}
   if(action==='import-save'&&modal==='saves') {$('saveImport').click();return;}
   if(action==='export-active-save'&&modal==='pause'&&(!networked||lobby.isHost)) {downloadExpedition(saveKey);return;}
-  if(action==='desktop'&&modal==='settings') {desktopHero=current?localHero:prefs.hero;setModal('desktop',true,'settings');return;}
-  if(action==='desktop-reset'&&modal==='desktop') {prefs.desktop[desktopHero]={};put('settings',prefs);renderPanel();return;}
+  if(action==='desktop'&&modal==='settings') {desktopTarget=null;desktopHero=current?localHero:prefs.hero;setModal('desktop',true,'settings');return;}
+  if(action==='autofire'&&current&&modal==='pause') {setModal('autofire',true,'pause');return;}
+  if(action==='desktop-cancel'&&modal==='desktop') {desktopTarget=null;renderPanel();return;}
+  if(action==='auto-cycle'&&context()) {input.cycleAuto(localHero);hud(performance.now());return;}
+  if(action==='desktop-reset'&&modal==='desktop') {desktopTarget=null;prefs.desktop[desktopHero]={};put('settings',prefs);renderPanel();return;}
   if(action==='continue') {setModal('saves');return;}
   if(action==='new-slot') {draftTitle='';setModal('new',true,'saves');return;}
   if(action==='start') {startSolo(prefs.difficulty,prefs.hero);return;}
@@ -1624,6 +1710,11 @@ document.addEventListener('input',e=>{
   }
   if(key==='heroLight'||key==='attackLight') view.lightSettings={hero:prefs.heroLight,attack:prefs.attackLight};
   if (key==='mirrored'||key==='guide') paintZoneGuides();
+  if (key==='showDesktopGestures') {
+    paintZoneGuides();
+    renderPanel();
+    document.querySelector('[data-pref="showDesktopGestures"]')?.focus({preventScroll:true});
+  }
   if (key==='hudBG'||key==='hudOpacity') hudLayout.opacity(prefs.hudBG,prefs.hudOpacity);
 });
 document.addEventListener('change',e=>{
@@ -1633,10 +1724,24 @@ document.addEventListener('change',e=>{
   }
   if (!d) return;
   if(modal==='map'&&d.mapHero!==undefined) {mapHeroView=node.value;drawLocalMap();return;}
-  if(modal==='desktop'&&DESKTOP_KEYS.includes(d.desktopKey)) {
-    if(node.value==='default') delete prefs.desktop[desktopHero][d.desktopKey];
-    else if(!node.value||isSlotId(node.value)||validGestureRoute(node.value)) prefs.desktop[desktopHero][d.desktopKey]=node.value||null;
-    put('settings',prefs);return;
+  if(modal==='autofire'&&d.liveAuto!==undefined) {
+    const power=parsePower(d.liveAuto);
+    if(validPower(power)) input.setAutoPower(localHero,power,node.checked);
+    return;
+  }
+  if(modal==='desktop') {
+    if(d.desktopMouse!==undefined) {assignDesktopSource(node.value);return;}
+    if(d.desktopExtra!==undefined) {openDesktopAssignment(node.value);return;}
+    if(d.desktopAuto!==undefined) {
+      const power=parsePower(d.desktopAuto);
+      if(validPower(power)) input.setAutoPower(desktopHero,power,node.checked);
+      return;
+    }
+    if(validDesktopSource(d.desktopMode)&&REPEAT_MODES.includes(node.value)) {
+      const binding=desktopAssignments(prefs.combatProfiles[desktopHero],prefs.desktop[desktopHero])[d.desktopMode];
+      if(binding) {prefs.desktop[desktopHero][d.desktopMode]={...binding,mode:node.value};put('settings',prefs);}
+      return;
+    }
   }
   if(d.gearLock!==undefined&&networked&&lobby.isHost) {command({type:'gear-lock',value:node.checked});return;}
   if(gearActive()&&['search','filter','sort'].includes(d.gearFilter)) {
@@ -1652,7 +1757,7 @@ document.addEventListener('fullscreenchange',()=>{
   const active=!!document.fullscreenElement;
   for (const button of document.querySelectorAll('[data-action="fullscreen"]')) {
     if (button.closest('.hud-tools')) {
-      button.title=active?'Exit full screen':'Full screen (F)';
+      button.title=active?'Exit full screen':'Full screen';
       button.setAttribute('aria-label',active?'Exit full screen':'Full screen');
     } else button.textContent=active?'Exit full screen':'Full screen';
   }

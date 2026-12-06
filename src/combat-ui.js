@@ -30,14 +30,18 @@ class CombatHud {
     card.dataset.power=String(id);
     card.style.setProperty('--skill',info.color||HEROES[hero.kind].light);
     if(!passive) card.type='button';
-    card.innerHTML='<i></i><kbd class="power-key" hidden></kbd><em aria-hidden="true">'+info.icon+'</em><b>'+powerName(info)+'</b><small></small>';
+    card.innerHTML='<i></i><kbd class="power-key" hidden></kbd><em aria-hidden="true">'+info.icon+'</em><b>'+powerName(info)+'</b><small></small><small class="power-touch" hidden></small>';
     return card;
   }
 
   activate(id) {if(this.api.canUse()) this.api.use(id);}
 
   paint(hero,time,tuning,profile,settings) {
-    const mapped=new Set(Object.values(combatBindings(profile,hero,true)));
+    const desktop=isDesktopInput(), touch=!desktop||settings.showDesktopGestures;
+    const bindings=touch?combatBindings(profile,hero,true):{};
+    const keys=desktop?Object.entries(this.api.desktop?.(hero)||{}).filter(([key,binding])=>desktopKey(key)&&validPower(binding.power)):[];
+    const auto=new Set(this.api.auto?.(hero)||[]);
+    const mapped=new Set([...Object.values(bindings),...keys.map(([,binding])=>binding.power)]);
     const groups=profile.groups.map(group=>({...group,ids:group.hidden?[]:groupPowers(profile,hero,group.id).filter(id=>
       !(group.id==='main'&&group.kind!=='web'&&settings.hideQuick&&mapped.has(id)&&actionInfo(hero,id,tuning).cd<=QUICK_COOLDOWN))}));
     const key=JSON.stringify([hero.kind,groups,mapped.size,[...mapped],hero.ultimateTier||0,settings.hudFill,settings.shortcuts,hero.kit.moveCounts]);
@@ -53,14 +57,18 @@ class CombatHud {
         this.paintGroup(node,group,hero,tuning,mapped,settings.shortcuts);
       }
     }
-    const keys=Object.entries(this.api.desktop?.(hero)||{}).filter(([key])=>/^\d$/.test(key));
     for(const card of this.root.querySelectorAll('.combat-power')) {
       const id=parsePower(card.dataset.power),{power,active,wait,locked}=this.status(id,hero,time,tuning);
       const armed=this.api.armed()===id;
-      const hint=keys.find(([,power])=>power===id)?.[0];
+      const hint=keys.find(([,binding])=>binding.power===id)?.[0];
+      const gesture=Object.keys(bindings).find(key=>bindings[key]===id);
+      const touchHint=card.querySelector('.power-touch');
+      touchHint.hidden=!gesture;
+      if(gesture&&touchHint.textContent!==GESTURE_LABELS[gesture]) touchHint.textContent=GESTURE_LABELS[gesture];
+      card.classList.toggle('automatic',auto.has(id));
       const keycap=card.querySelector('kbd');
       keycap.hidden=hint===undefined;
-      if(hint!==undefined&&keycap.textContent!==hint) keycap.textContent=hint;
+      if(hint!==undefined&&keycap.textContent!==desktopLabel(hint)) keycap.textContent=desktopLabel(hint);
       const small=card.querySelector('small');
       const label=locked?'Locked':active?'Active':armed?'Ready to use':wait>0?(wait>9?Math.ceil(wait):wait.toFixed(1))+'s':'Ready';
       if(small.textContent!==label) small.textContent=label;
@@ -84,7 +92,7 @@ class CombatHud {
       const [centre,...spokes]=shown, button=this.card(centre,hero,tuning);
       button.classList.add('web-centre');
       button.setAttribute('aria-expanded','false');
-      button.title=spokes.length?'Tap to use. Drag to another power.':'Tap to use';
+      button.title=spokes.length?'Activate, or drag to another power.':'Activate power';
       button.onclick=e=>{if(e.detail===0) this.activate(centre);};
       button.onkeydown=e=>{
         if(e.key==='ArrowDown'&&spokes.length) {
@@ -208,7 +216,7 @@ function ultimatePanel(hero,state,atForge=false) {
   const price=ultimateCost(tier);
   const canBuy=atForge&&tier&&tier<ULTIMATE_MAX&&state.xp>=price.xp&&state.coins>=price.coins&&state.materials[4]>=price.runes;
   return '<div class="ultimate-detail" style="--sigil:'+color+'"><h3>'+icon+' '+name+'</h3><p>'+description+'</p>'+
-    (tier?'<p>Tier '+tier+' of '+ULTIMATE_MAX+' · Tap, tap, hold. Release after 0.6, 1.8 or 4.8 seconds to cast.</p>':
+    (tier?'<p>Tier '+tier+' of '+ULTIMATE_MAX+' · Hold the assigned input to charge. Release after 0.6, 1.8 or 4.8 seconds to cast.</p>':
       '<p>Unlocks at '+ULTIMATE_UNLOCK.toLocaleString()+' lifetime party XP. '+Math.min(state?.xpEarned||0,ULTIMATE_UNLOCK).toLocaleString()+' earned.</p>')+
     (atForge&&tier&&tier<ULTIMATE_MAX?'<button data-ultimate-buy="'+hero.kind+'" data-expected="'+tier+'" '+(canBuy?'':'disabled')+
       '>Upgrade · '+price.xp+' XP · '+price.coins+' coins · '+price.runes+' runes</button>':'')+'</div>';
@@ -225,7 +233,8 @@ const TIMING_FIELDS=[
   ['tapMax','Tap ends','Longest touch that still counts as a tap',100,350,5],
   ['hold','Hold starts','How long a still touch takes to become a hold',180,850,5],
   ['second','Second touch','Time allowed to start the next tap',140,490,5],
-  ['third','Third touch','Time allowed to start the third touch',140,490,5]
+  ['third','Third touch','Time allowed to start the third touch',140,490,5],
+  ['fourth','Fourth touch','Time allowed after a triple tap',140,490,5]
 ];
 const paletteNames={power:'Power',gesture:'Gesture',group:'HUD group'};
 const slotColor={flick:'#e6b76a',drag:'#83d1bf',tap:'#e3a5bb',double:'#b6a1de',triple:'#e7c980',hold:'#a1c4e8'};
@@ -262,7 +271,7 @@ class CombatEditor {
 
   markup() {
     return '<div class="control-workbench" style="--hero-ink:'+HEROES[this.kind].light+'">'+
-      '<nav class="control-nav" aria-label="Combat controls">'+[['loadout','Loadout'],['practice','Practice'],['groups','HUD groups']].map(([id,label])=>
+      '<nav class="control-nav" aria-label="Combat controls">'+[['loadout','Loadout'],...(this.settings.showTouch?[['practice','Practice']]:[]),['groups','HUD groups']].map(([id,label])=>
         buttonText(null,'data-control-view="'+id+'" aria-pressed="'+(id===this.view)+'"',label)).join('')+'</nav>'+
       '<div class="control-heroes" aria-label="Hero">'+HEROES.map((h,i)=>buttonText(h.color,
         'data-control-hero="'+i+'" aria-pressed="'+(i===this.kind)+'"',h.name)).join('')+'</div>'+
@@ -287,21 +296,24 @@ class CombatEditor {
         buttonText(null,'class="slot-remove" data-control-remove-slot="'+i+'" aria-label="Remove slot '+(i+1)+'" title="Remove slot"','×')+'</div>'+
         buttonText(null,'class="slot-power"'+field('power',power),(info?'<em>'+info.icon+'</em> ':'')+power)+
         '<small>'+(info?[info.source,info.shape,info.target,availability.has(slot.power)?'':'Unequipped'].filter(Boolean).join(' · '):'Empty slot')+'</small>'+
-        '<div class="slot-fields">'+buttonText(null,field('gesture',gesture),gesture)+
+        '<div class="slot-fields">'+(this.settings.showTouch?buttonText(null,field('gesture',gesture),gesture):'')+
         buttonText(null,field('group',label),(group?groupMark[group.id]||'◇':'')+label)+'</div>'+
-        (slot.aliases?.length?'<small class="slot-alias">Also '+slot.aliases.map(key=>GESTURE_LABELS[key]).join(', ')+'</small>':'')+
+        (this.settings.showTouch&&slot.aliases?.length?'<small class="slot-alias">Also '+slot.aliases.map(key=>GESTURE_LABELS[key]).join(', ')+'</small>':'')+
+        (this.settings.showTouch&&slot.power!==null&&slot.power!=='ultimate'&&[slot.gesture,...(slot.aliases||[])].some(id=>['drag','hold'].includes(GESTURE_META[id]?.end))?
+          '<label class="slot-ready">Hold or drag behaviour <select data-control-repeat="'+i+'">'+REPEAT_MODES.map(mode=>
+            slotOption(mode,{press:'Once',hold:'Autofire while held',toggle:'Toggle autofire'}[mode],slot.repeat===mode)).join('')+'</select></label>':'')+
         (info?.target==='Instant'?'<label class="slot-ready"><input data-control-ready="'+i+'" type="checkbox" '+(slot.ready?'checked':'')+
           '> Ready first when pressed</label>':'')+'</article>';
     }).map((row,i)=>row+(this.palette?.index===i?this.paletteMarkup():'')).join('');
     const equipped=new Set([...availableActions(this.hero),'ultimate']);
     const unslotted=this.list.filter(id=>equipped.has(id)&&!this.profile.slots.some(slot=>slot.power===id));
-    return '<p>Give each power a gesture, a HUD group, or both. Tap a field to see its choices.</p>'+
+    return (this.settings.showTouch?'<p>Use tap or hold for instant powers, flick or drag for aimed powers. Follow-up motions start after the last tap.</p>':'<p>Assign powers and HUD groups. Edit keys and mouse actions under Keyboard and mouse.</p>')+
       (unslotted.length?'<div class="loose-powers">'+unslotted.map(id=>
         buttonText(null,'data-control-add-power="'+id+'"','+ '+powerName(actionInfo(this.hero,id)))).join('')+'</div>':'')+
       '<div class="combat-slot-board">'+rows+'</div>'+
       '<div class="panel-actions">'+buttonText(null,'data-control-add-slot','Add slot')+'</div>'+
       '<details class="control-advanced"><summary>Assignment options</summary>'+
-      '<label><input type="checkbox" data-control-filter="hideGestures" '+(this.settings.hideGestures?'checked':'')+'> Hide gestures already in use</label>'+
+      (this.settings.showTouch?'<label><input type="checkbox" data-control-filter="hideGestures" '+(this.settings.hideGestures?'checked':'')+'> Hide gestures already in use</label>':'')+
       '<label><input type="checkbox" data-control-filter="hidePowers" '+(this.settings.hidePowers?'checked':'')+'> Hide powers already in use</label>'+
       '<p>With hiding off, choosing an existing assignment moves it to this slot.</p></details>';
   }
@@ -324,7 +336,7 @@ class CombatEditor {
       choices=this.groups.map(group=>choice(group.id,(groupMark[group.id]||'◇')+' '+group.label,group.kind==='web'?'Power web':group.kind==='cycle'?'Pages':'Always visible')).join('');
     } else {
       const used=new Set(others.flatMap(row=>[row.gesture,...(row.aliases||[])]));
-      const canUse=id=>(id!=='charge'||slot.power==='ultimate')&&(!this.settings.hideGestures||!used.has(id));
+      const canUse=id=>allowsTouch(this.kind,slot.power,id)&&(!this.settings.hideGestures||!used.has(id));
       const root=firstGesture(start);
       if(root) choices=buttonText(null,'data-control-start=""','‹ Gestures')+
         root[2].filter(([id])=>canUse(id)).map(([id,follow])=>choice(id,follow)).join('');
@@ -398,9 +410,11 @@ class CombatEditor {
         this.message='A power web holds one centre power and four spokes.';this.render();return;
       }
       const other=this.profile.slots.find(slot=>slot!==row&&id!==null&&slot.power===id);
-      if(other) {other.power=null;other.ready=false;if(other.gesture==='charge') other.gesture='';}
+      if(other) {other.power=null;other.ready=false;other.repeat='press';}
       row.power=id;
-      if(id!=='ultimate'&&row.gesture==='charge') row.gesture='';
+      if(!allowsTouch(this.kind,id,row.gesture)) row.gesture='';
+      if(row.aliases) row.aliases=row.aliases.filter(gesture=>allowsTouch(this.kind,id,gesture));
+      row.repeat='press';
       row.ready=false;
     } else if(field==='group') {
       const group=this.groups.find(g=>g.id===value);
@@ -409,14 +423,13 @@ class CombatEditor {
       }
       row.group=value;
     } else {
-      if(value==='charge'&&row.power!=='ultimate') return;
-      const claimedStart=GESTURE_START[value];
+      if(!allowsTouch(this.kind,row.power,value)) return;
       for(const other of this.profile.slots) if(other!==row&&value) {
-        if(GESTURE_START[other.gesture]===claimedStart) other.gesture='';
-        if(other.aliases) other.aliases=other.aliases.filter(id=>GESTURE_START[id]!==claimedStart);
+        if(other.gesture===value) other.gesture='';
+        if(other.aliases) other.aliases=other.aliases.filter(id=>id!==value);
       }
       delete row.aliases;
-      row.gesture=value;
+      row.gesture=value;row.repeat='press';
     }
     this.palette=null;this.render();
   }
@@ -432,7 +445,7 @@ class CombatEditor {
     else if(data.controlPreset) {this.settings.timing={...CONTROL_PRESETS[data.controlPreset]};}
     else if(data.controlReset!==undefined) {
       if(this.view==='practice') this.settings.timing={...CONTROL_TIMING};
-      else {this.settings.profiles[this.kind]=cleanCombatProfile();this.openGroup='main';this.palette=null;}
+      else {this.settings.profiles[this.kind]=cleanCombatProfile(null,null,this.kind);this.openGroup='main';this.palette=null;}
     } else if(data.controlRemoveSlot!==undefined) {
       const i=+data.controlRemoveSlot;
       if(this.profile.slots[i]) this.profile.slots.splice(i,1);
@@ -474,7 +487,8 @@ class CombatEditor {
 
   change(node) {
     const d=node.dataset;
-    if(d.controlReady!==undefined) this.profile.slots[+d.controlReady].ready=node.checked;
+    if(d.controlRepeat!==undefined&&REPEAT_MODES.includes(node.value)) this.profile.slots[+d.controlRepeat].repeat=node.value;
+    else if(d.controlReady!==undefined) this.profile.slots[+d.controlReady].ready=node.checked;
     else if(d.controlFilter) {this.settings[d.controlFilter]=node.checked;this.render();}
     else if(d.controlHidden!==undefined) this.groups.find(g=>g.id===this.openGroup).hidden=node.checked;
     else return false;
@@ -511,7 +525,8 @@ class CombatEditor {
     if(this.lastSample) {
       const result=distance>=timing.motion?strokeGesture(timing,duration,distance):
         duration<=timing.tapMax?'tap':duration>=Math.max(timing.hold,timing.tapMax+25)?'hold':'between tap and hold';
-      this.root.querySelector('#practiceResult').textContent='Recognised '+(GESTURE_LABELS[result]||result)+' · '+Math.round(distance)+' px · '+Math.round(duration)+' ms';
+      const path=result==='tap'?gesturePath(this.lastSample.prefix+1,'tap'):gesturePath(this.lastSample.prefix,result);
+      this.root.querySelector('#practiceResult').textContent='Recognised '+(GESTURE_LABELS[path]||result)+' · '+Math.round(distance)+' px · '+Math.round(duration)+' ms';
     }
   }
 
@@ -531,7 +546,7 @@ class CombatEditor {
     c.stroke();c.fillStyle='#f2c884';
     for(const [x,y] of [points[0],points.at(-1)]) {c.beginPath();c.arc(x,y,4,0,Math.PI*2);c.fill();}
     pad.classList.add('traced');
-    if(finished) {this.lastSample={distance:point.max,duration:now-point.now};this.renderRulers();}
+    if(finished) {this.lastSample={distance:point.max,duration:now-point.now,prefix:point.prefix||0};this.renderRulers();}
   }
 
   paletteDown(e) {

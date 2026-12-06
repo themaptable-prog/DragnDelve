@@ -5,10 +5,17 @@ class DelveInput {
     this.canvas=canvas; this.view=view; this.api=api;
     this.points=new Map();
     this.taps={};
-    this.keys=new Set();
+    this.keys=new Map();
     this.keySkills=new Map();
     this.mouseSkills=new Map();
     this.buttonSkills=new Map();
+    this.mousePresses=new Map();
+    this.mouseTaps=new Map();
+    this.repeatHeld=new Map();
+    this.autoByHero=new Map();
+    this.cursorMove=null;
+    this.lastTouchAim=null;
+    this.focused=true;
     this.nextMove=0;
     this.lastVector={x:0,y:0,hold:false};
     this.armed=0;
@@ -24,13 +31,15 @@ class DelveInput {
     if (listenWindow) {
       canvas.addEventListener('mousedown',e=>this.mouseDown(e));
       canvas.addEventListener('auxclick',e=>e.preventDefault());
-      window.addEventListener('mouseup',e=>this.desktopEnd(this.mouseSkills,e.button));
+      window.addEventListener('mouseup',e=>this.mouseUp(e));
       window.addEventListener('mousemove',e=>{
         if(this.api.gameUI?.()||e.target===canvas||this.mouseSkills.size) this.mouse={x:e.clientX,y:e.clientY,valid:true};
+        for(const press of this.mousePresses.values()) press.max=Math.max(press.max,Math.hypot(e.clientX-press.x0,e.clientY-press.y0));
       });
       window.addEventListener('keydown',e=>this.keydown(e));
       window.addEventListener('keyup',e=>this.keyup(e));
-      window.addEventListener('blur',()=>this.reset());
+      window.addEventListener('blur',()=>{this.focused=false;this.reset();});
+      window.addEventListener('focus',()=>{this.focused=true;});
       document.addEventListener('visibilitychange',()=>{if(document.hidden) this.reset();});
     }
   }
@@ -108,8 +117,6 @@ class DelveInput {
       else {p.mode='aim';p.started=now;this.updateAim(p,state,now);}
       return;
     }
-    if(role==='action'&&timing&&p.prefix===2&&this.bindings(state.kind).charge==='ultimate'&&
-       this.beginCharge(p,now,state,true)) return;
     if ((role==='move'||role==='action')&&!hit&&!p.pick&&!p.prefix) {
       const mate=[...this.points.values()].find(q=>q!==p && ((q.role==='move'&&role==='action') || (q.role==='action'&&role==='move')) &&
         q.mode==='still' && !q.hit && !q.pick && !q.prefix && q.max<this.touch('slop') && now-q.now<110);
@@ -165,6 +172,7 @@ class DelveInput {
     if (p.mode==='charge'||p.mode==='chargePending') this.send('ultimate-cancel');
     if (p.mode==='companion') this.send('dragEnd');
     this.points.delete(p.id);
+    this.repeatHeld.delete('touch:'+p.id);
     if (p.role==='move') this.move(0,0,false,true);
     if (p.role==='special') this.api.arm(false);
     if (p.mode==='charge') this.api.charge?.(null);
@@ -250,7 +258,7 @@ class DelveInput {
 
   tapWindow(count) {
     const timing=this.combatTiming();
-    return count===1?timing.second:timing.third;
+    return [timing.second,timing.third,timing.fourth][count-1];
   }
 
   ready(slot) {
@@ -270,21 +278,31 @@ class DelveInput {
   }
 
   resolveTaps(count,kind) {
-    const bindings=this.bindings(kind);
-    const ready=bindings[['','tapReady','doubleAim','tripleAim'][count]];
-    const direct=bindings[['','tap','double','triple'][count]];
-    if(ready!==undefined) this.ready(ready);
-    else if(direct==='ultimate') this.ready(direct);
-    else if(direct!==undefined) this.quickCast(direct);
-    else if(count>1) this.resolveTaps(count-1,kind);
+    this.quickCast(this.bindings(kind)[gesturePath(count,'tap')]);
+  }
+
+  sequenceContinues(count,lookup) {
+    return TOUCH_PATHS.some(path=>lookup(path.id)!==undefined&&
+      (path.count>count||path.count===count&&path.end!=='tap'));
   }
 
   finishTap(p,now) {
     const count=(p.prefix||0)+1, bindings=this.bindings(p.heroKind);
-    const next=count===1?['tapDrag','tapHold','double','doubleAim','doubleDrag','triple','tripleAim','tripleDrag','charge']:
-      count===2?['triple','tripleAim','tripleDrag','charge']:count===3?['tripleDrag']:[];
-    if(next.some(key=>bindings[key]!==undefined)) this.taps.action={count,at:now,x:p.x,y:p.y};
+    if(count>3) return;
+    if(this.sequenceContinues(count,id=>bindings[id])) this.taps.action={count,at:now,x:p.x,y:p.y};
     else this.resolveTaps(count,p.heroKind);
+  }
+
+  strokePath(p,now,finishing) {
+    const timing=this.combatTiming(),count=p.prefix||0,age=now-p.now;
+    if(!count) return null;
+    if(p.max>=timing.motion) {
+      const end=strokeGesture(timing,age,p.max);
+      if(!finishing&&end==='flick') return null;
+      return gesturePath(count,end);
+    }
+    if(age>=Math.max(timing.tapMax+25,timing.hold)) return gesturePath(count,'hold');
+    return null;
   }
 
   beginCharge(p,now,c,waitForHold=false) {
@@ -296,31 +314,17 @@ class DelveInput {
   }
 
   updateCombatStroke(p,c,now,finishing=false) {
-    const timing=this.combatTiming(), age=now-p.now, bindings=this.bindings(c.kind);
-    const hold=Math.min(ULTIMATE_BASE*1000,Math.max(timing.tapMax+25,timing.hold));
-    const moved=p.max>=timing.motion;
-    if(p.mode==='chargePending') {
-      if(moved) {
-        this.send('ultimate-cancel');
-        p.mode='still';p.slot=undefined;
-        if(bindings.doubleAim!==undefined&&bindings.doubleDrag===undefined) {
-          p.role='special';this.startAction(p,c,now,bindings.doubleAim,'doubleAim');
-        }
-      } else if(age>=hold) p.mode='charge';
-    }
     if(p.mode==='still') {
-      if(moved) {
-        const candidate=[null,'tapDrag','doubleDrag','tripleDrag'][p.prefix||0];
-        const combo=bindings[candidate]===undefined?null:candidate;
-        const primary=strokeGesture(timing,age,p.max);
-        if(!finishing&&!combo&&primary==='flick'&&bindings.flick!==undefined) return;
-        const gesture=combo&&bindings[combo]!==undefined?combo:primary;
-        const fallback=primary==='flick'?bindings.drag:undefined;
-        const slot=bindings[gesture]??fallback;
-        this.startAction(p,c,now,slot,gesture);
-      } else if(age>=Math.max(timing.tapMax+25,timing.hold)) {
-        const gesture=p.prefix===1&&bindings.tapHold!==undefined?'tapHold':'hold';
-        this.startAction(p,c,now,bindings[gesture],gesture);
+      const bindings=this.bindings(c.kind);
+      const gesture=this.strokePath(p,now,finishing);
+      const slot=gesture?bindings[gesture]:undefined;
+      if(slot!==undefined) {
+        p.gesture=gesture;
+        const mode=this.api.touchRepeat?.(c.kind,slot)||'press';
+        if(mode!=='press'&&slot!=='ultimate'&&GESTURE_META[gesture].end!=='flick'&&!(finishing&&mode==='hold')) {
+          this.startRepeat({kind:c.kind,power:slot,touch:p},mode,'touch:'+p.id);
+          p.slot=slot;p.mode='repeat';
+        } else this.startAction(p,c,now,slot,gesture);
       }
     }
     if(p.mode==='charge') {
@@ -333,23 +337,20 @@ class DelveInput {
     const timing=this.combatTiming(),age=now-p.now;
     this.updateCombatStroke(p,c,now,true);
     this.api.trace?.(p,true,now);
+    this.repeatHeld.delete('touch:'+p.id);
+    if(p.mode==='repeat'&&p.max>=timing.motion) this.lastTouchAim={kind:c.kind,touch:{...p}};
     if(p.mode==='charge') {
       this.send('ultimate-release',{radius:this.api.ultimateRadius?.(c.hero)});this.api.charge?.(null);
-    } else if(p.mode==='chargePending') {
-      this.send('ultimate-cancel');
-      const bindings=this.bindings(c.kind);
-      if(age<=timing.tapMax&&bindings.doubleAim!==undefined) {
-        this.execute(bindings.doubleAim,this.view.screenPoint(p.x,p.y));
-      } else if(age<=timing.tapMax) this.resolveTaps(2,c.kind);
     } else if(p.mode==='channel') this.send('end',{slot:p.slot});
     else if(p.mode==='aim') {
       const skill=actionInfo(c.hero,p.slot,c.state.tuning);
       if(!skill) return;
-      const quick=p.gesture==='flick';
+      const quick=GESTURE_META[p.gesture]?.end==='flick';
       const point=p.role==='special'&&p.max<timing.motion&&skill.target!=='Instant'&&skill.target!=='Charge'?
         this.view.screenPoint(p.x,p.y):this.aim(p,c.hero,p.slot,quick);
+      if(skill.target!=='Instant'&&p.max>=timing.motion) this.lastTouchAim={kind:c.kind,touch:{...p}};
       this.execute(p.slot,{...(skill.target==='Instant'?{}:point),quick});
-    } else if(p.mode==='still'&&age<=timing.tapMax) {
+    } else if(p.mode==='still'&&p.max<timing.motion&&age<=timing.tapMax) {
       if(p.hit&&!p.prefix) this.tap(p,now);
       else this.finishTap(p,now);
     }
@@ -364,7 +365,7 @@ class DelveInput {
     if(!skill) {p.mode='done';return;}
     if(slot==='ultimate') {if(!this.beginCharge(p,now,c)) p.mode='done';return;}
     p.slot=slot;p.gesture=gesture;p.started=now;
-    const instantHold=gesture==='hold'&&['guard','shield','chant','disrupt'].includes(skill.mode);
+    const instantHold=(gesture==='hold'||GESTURE_META[gesture]?.end==='hold')&&skill.target==='Instant';
     if (instantHold) {
       this.execute(slot,{channel:!!skill.duration});
       p.mode=skill.duration?'channel':'done';
@@ -385,6 +386,7 @@ class DelveInput {
       return;
     }
     const point=this.aim(p,c.hero,p.slot);
+    if(p.max>this.touch('slop')) this.lastTouchAim={kind:c.kind,touch:{...p}};
     if (skill.mode!=='disrupt') this.preview={slot:p.slot,point};
     const wait=skill.mode==='beam'?(p.max>this.touch('slop')?85:145):162;
     if (skill.duration&&now-p.started>=wait) {
@@ -528,6 +530,30 @@ class DelveInput {
     } else this.send('end',{slot:press.slot});
   }
 
+  desktopPoint() {
+    return this.mouse.valid?this.view.screenPoint(this.mouse.x,this.mouse.y):null;
+  }
+
+  desktopAction(binding,key,c,store,point=this.desktopPoint()) {
+    if(!binding) return;
+    const {target,mode,power}=binding;
+    if(DESKTOP_NAV.has(target)) {this.desktopNav(target);return;}
+    if(target.startsWith('direction:')) {this.keys.set(key,target.slice(10));return;}
+    if(target==='cursor') {
+      if(mode==='toggle'&&this.cursorMove?.key===key&&this.cursorMove.mode==='toggle') this.cursorMove=null;
+      else this.cursorMove={key,kind:c.kind,mode,point:mode==='press'?point:null};
+      return;
+    }
+    if(target==='auto') {this.cycleAuto(c.kind);return;}
+    if(['interact','switch','rally'].includes(target)) {this.send(target);return;}
+    if(target==='fullscreen') {this.api.full();return;}
+    if(target==='ping') {this.api.ping?.(point);return;}
+    if(power===undefined||power===null) return;
+    this.clearAbility();
+    if(mode==='press') this.desktopStart(store,key,power,c);
+    else this.startRepeat({kind:c.kind,power},mode,key);
+  }
+
   mouseDown(e) {
     if(e.sourceCapabilities?.firesTouchEvents||!this.api.desktop||e.button<0||e.button>2) return;
     const c=this.context();
@@ -535,54 +561,207 @@ class DelveInput {
     e.preventDefault();
     this.canvas.focus?.({preventScroll:true});
     this.mouse={x:e.clientX,y:e.clientY,valid:true};
-    const armed=e.button===0&&this.armed>performance.now();
-    const slot=armed?this.armedSlot:this.api.desktop(c.hero)['mouse'+e.button];
-    if(armed) this.clearAbility();
-    if(slot!==undefined&&slot!==null) this.desktopStart(this.mouseSkills,e.button,slot,c);
+    this.lastTouchAim=null;
+    const button=e.button,key=mouseSource(button,'tap');
+    if(button===0&&this.armed>performance.now()) {
+      const slot=this.armedSlot;this.clearAbility();this.desktopStart(this.mouseSkills,key,slot,c);return;
+    }
+    const bindings=this.api.desktop(c.hero);
+    const lookup=id=>bindings[mouseSource(button,id)];
+    if(!this.sequenceContinues(1,lookup)) {
+      this.desktopAction(bindings[key],key,c,this.mouseSkills);return;
+    }
+    const now=performance.now(),pending=this.mouseTaps.get(button);
+    this.mouseTaps.delete(button);
+    let prefix=0;
+    if(pending&&pending.heroKind===c.kind) {
+      if(now-pending.at<=this.tapWindow(pending.count)&&Math.hypot(e.clientX-pending.x,e.clientY-pending.y)<70) prefix=pending.count;
+      else {this.mouseTaps.set(button,pending);this.resolveMouseTaps(button,c);}
+    }
+    this.mousePresses.set(button,{button,x0:e.clientX,y0:e.clientY,now,prefix,max:0,heroKind:c.kind});
+  }
+
+  resolveMouseTaps(button,c) {
+    const pending=this.mouseTaps.get(button);
+    this.mouseTaps.delete(button);
+    if(!pending||pending.heroKind!==c.kind) return;
+    const key=mouseSource(button,gesturePath(pending.count,'tap'));
+    const binding=this.api.desktop(c.hero)[key];
+    this.mouseAction(binding,key,c,true,this.view.screenPoint(pending.x,pending.y));
+  }
+
+  mouseAction(binding,key,c,released=false,point=this.desktopPoint()) {
+    if(!binding) return;
+    if(released&&binding.mode==='press'&&binding.power!==undefined&&binding.power!==null) {
+      this.clearAbility();
+      if(binding.power!=='ultimate') this.execute(binding.power,{...(point||{}),quick:false});
+      else {
+        const now=performance.now(),charge={kind:c.kind,sent:now,single:true};
+        if(this.beginCharge(charge,now,c)) this.autoCharge=charge;
+      }
+      return;
+    }
+    this.desktopAction(binding,key,c,this.mouseSkills,point);
+    if(released&&binding.mode==='hold') this.releaseDesktop(this.mouseSkills,key);
+  }
+
+  updateMousePress(p,c,now,released=false) {
+    if(p.heroKind!==c.kind||p.key) return;
+    if(this.mouse.valid) p.max=Math.max(p.max,Math.hypot(this.mouse.x-p.x0,this.mouse.y-p.y0));
+    const bindings=this.api.desktop(c.hero), timing=this.combatTiming();
+    if(!timing) return;
+    const lookup=id=>bindings[mouseSource(p.button,id)];
+    const path=this.strokePath(p,now,released);
+    let binding=path&&lookup(path), selected=path;
+    if(!binding&&!released&&p.max<timing.motion&&now-p.now>=Math.max(timing.tapMax+25,timing.hold)&&p.prefix<3) {
+      const candidate=gesturePath(p.prefix+1,'tap'), direct=lookup(candidate);
+      if(direct&&(direct.mode!=='press'||direct.power==='ultimate'||actionInfo(c.hero,direct.power,c.state.tuning)?.duration)) {
+        selected=candidate;binding=direct;
+      }
+    }
+    if(binding) {
+      if(!released&&GESTURE_META[selected].end==='drag'&&binding.mode==='press'&&!actionInfo(c.hero,binding.power,c.state.tuning)?.duration) return;
+      p.key=mouseSource(p.button,selected);
+      this.mouseAction(binding,p.key,c,released);
+    } else if(released&&p.max<timing.motion&&now-p.now<=timing.tapMax&&p.prefix<3) {
+      const count=p.prefix+1;
+      this.mouseTaps.set(p.button,{count,at:now,x:this.mouse.x,y:this.mouse.y,heroKind:c.kind});
+      if(!this.sequenceContinues(count,lookup)) this.resolveMouseTaps(p.button,c);
+    }
+  }
+
+  mouseUp(e) {
+    const button=e.button,p=this.mousePresses.get(button),c=this.context();
+    if(this.api.desktop) this.mouse={x:e.clientX,y:e.clientY,valid:true};
+    if(p&&c) this.updateMousePress(p,c,performance.now(),true);
+    this.mousePresses.delete(button);
+    this.releaseDesktop(this.mouseSkills,p?.key||mouseSource(button,'tap'));
+  }
+
+  desktopNav(target) {
+    if(target==='back') {this.api.escape();return true;}
+    if(target==='character'||target==='inventory') return this.api.inventory?.(target);
+    if(target==='full-map') return this.api.fullMap?.();
+    if(target==='map-cycle') return this.api.map?.();
+    return this.api.menuScroll?.(target==='page-up'?-1:1);
   }
 
   keydown(e) {
     if(e.altKey||e.metaKey||e.ctrlKey) return;
     const key=e.key.toLowerCase();
-    if(key==='escape') {if(!e.repeat) this.api.escape();return;}
-    if(key==='tab'&&this.api.gameUI?.()) {
-      e.preventDefault();
-      if(!e.repeat) this.api.map();
-      return;
-    }
-    if((key==='pageup'||key==='pagedown')&&this.api.menuScroll?.(key==='pageup'?-1:1)) {
-      e.preventDefault();return;
-    }
     const c=this.context();
     const source=e.composedPath?.()[0]||e.target;
-    if(source?.isContentEditable||/INPUT|SELECT|TEXTAREA/.test(source?.tagName||'')) return;
-    if(!e.repeat&&(key==='i'||key==='c')&&this.api.inventory?.(key==='c'?'character':'inventory')) {
-      e.preventDefault();return;
+    const binding=(c?this.api.desktop?.(c.hero):this.api.desktopMenus?.())?.[key];
+    const target=binding?.target;
+    if(key==='tab'&&this.api.gameUI?.()) e.preventDefault();
+    if(target!=='back'&&(source?.isContentEditable||/INPUT|SELECT|TEXTAREA/.test(source?.tagName||''))) return;
+    if(DESKTOP_NAV.has(target)) {
+      if((!e.repeat||target.startsWith('page-'))&&this.desktopNav(target)) e.preventDefault();
+      return;
     }
-    if(!c) {if(key==='m'&&!e.repeat&&this.api.map()) e.preventDefault();return;}
-    if(DESKTOP_MOVE.includes(key)) {
-      e.preventDefault();this.keys.add(key);return;
-    }
-    const binding=this.api.desktop?.(c.hero)??{' ':0,'1':0,'2':1,'3':2};
-    const slot=binding[key];
-    const command=['e','q','r','f','p','m'].includes(key);
-    if(slot===undefined&&!command) return;
+    if(!c||!binding) return;
     e.preventDefault();
     if(e.repeat) return;
     this.api.unlock();
-    if(slot!==undefined) {this.clearAbility();this.desktopStart(this.keySkills,e.code||key,slot,c);}
-    if(key==='e') this.send('interact');
-    if(key==='q') this.send('switch');
-    if(key==='r') this.send('rally');
-    if(key==='f') this.api.full();
-    if(key==='p') this.api.ping?.(this.mouse.valid?this.view.screenPoint(this.mouse.x,this.mouse.y):null);
-    if(key==='m') this.api.map();
+    this.lastTouchAim=null;
+    this.desktopAction(binding,e.code||key,c,this.keySkills);
+  }
+
+  releaseDesktop(store,key) {
+    this.repeatHeld.delete(key);
+    this.keys.delete(key);
+    if(this.cursorMove?.key===key&&this.cursorMove.mode==='hold') this.cursorMove=null;
+    this.desktopEnd(store,key);
   }
 
   keyup(e) {
-    const key=e.key.toLowerCase();
-    this.keys.delete(key);
-    this.desktopEnd(this.keySkills,e.code||key);
+    this.releaseDesktop(this.keySkills,e.code||e.key.toLowerCase());
+  }
+
+  autoState(kind) {
+    if(!this.autoByHero.has(kind)) this.autoByHero.set(kind,{mode:'custom',selected:new Map(),index:0});
+    return this.autoByHero.get(kind);
+  }
+
+  cycleAuto(kind) {
+    const state=this.autoState(kind);
+    state.mode={custom:'all',all:'off',off:'custom'}[state.mode];
+  }
+
+  setAutoPower(kind,power,enabled,entry={kind,power}) {
+    const state=this.autoState(kind);
+    if(enabled) state.selected.set(power,entry);
+    else state.selected.delete(power);
+  }
+
+  startRepeat(entry,mode,key) {
+    if(mode==='hold') this.repeatHeld.set(key,entry);
+    else if(mode==='toggle') {
+      const state=this.autoState(entry.kind);
+      if(entry.touch?.max) this.lastTouchAim={kind:entry.kind,touch:entry.touch};
+      this.setAutoPower(entry.kind,entry.power,!state.selected.has(entry.power));
+      state.mode='custom';
+    }
+  }
+
+  autoEntries(c) {
+    const {kind,hero}=c, available=[...availableActions(hero),...(hero.ultimateTier?['ultimate']:[])];
+    const state=this.autoState(kind);
+    const selected=state.mode==='all'?available.map(power=>({kind,power})):state.mode==='custom'?[...state.selected.values()]:[];
+    return [...new Map([...selected,...this.repeatHeld.values()].filter(e=>e.kind===kind&&available.includes(e.power)).map(e=>[e.power,e])).values()];
+  }
+
+  autoPoint(entry,c) {
+    const touch=entry.touch||(this.lastTouchAim?.kind===c.kind?this.lastTouchAim.touch:null);
+    return touch?this.aim(touch,c.hero,entry.power):this.desktopPoint()||{};
+  }
+
+  tickAuto(now,c) {
+    if(!this.api.desktop||!this.focused||c.hero.status!=='up') return;
+    const entries=this.autoEntries(c), hero=c.hero, time=c.state.t;
+    const current=power=>entries.find(e=>e.power===power);
+    if(this.autoCharge) {
+      const charge=this.autoCharge;
+      if(charge.kind!==c.kind||(!charge.single&&!current('ultimate'))) {
+        this.send('ultimate-cancel');this.api.charge?.(null);this.autoCharge=null;
+      } else if(now-charge.started>=ULTIMATE_BASE*1000+145) {
+        this.send('ultimate-release',{radius:this.api.ultimateRadius?.(hero)});
+        this.api.charge?.(null);this.autoCharge=null;this.nextAuto=now+180;
+      } else {
+        if(now-charge.sent>200) {charge.sent=now;this.send('ultimate-keep');}
+        this.api.charge?.(now-charge.started);
+      }
+      return;
+    }
+    if(this.autoChannel&&this.autoChannel.kind===c.kind&&hero.channel?.slot===this.autoChannel.power) {
+      const entry=current(this.autoChannel.power);
+      if(!entry) {
+        this.send('end',{slot:this.autoChannel.power});this.autoChannel=null;
+      } else if(now-(this.autoAimAt||0)>56) {
+        this.autoAimAt=now;this.send('aim',{slot:entry.power,...this.autoPoint(entry,c)});
+      }
+      return;
+    }
+    if(!entries.length||hero.channel||hero.ultimateStart!==undefined||hero.global>time||now<(this.nextAuto||0)) return;
+    const track=this.autoState(c.kind);
+    for(let offset=0;offset<entries.length;offset++) {
+      const index=(track.index+offset)%entries.length, entry=entries[index], power=entry.power;
+      const item=itemAction(power);
+      const deadline=power==='ultimate'?hero.ultimateCD:item?hero.itemCD?.[item]:hero.cds?.[power];
+      if((deadline||0)>time) continue;
+      const skill=actionInfo(hero,power,c.state.tuning);
+      const point=this.autoPoint(entry,c);
+      if(!skill||this.api.canAutoAim?.(skill,c,point)===false) continue;
+      track.index=(index+1)%entries.length;this.nextAuto=now+120;
+      if(power==='ultimate') {
+        const charge={kind:c.kind,sent:now};
+        if(this.beginCharge(charge,now,c)) this.autoCharge=charge;
+      } else {
+        this.execute(power,{...point,channel:!!skill.duration,quick:false});
+        if(skill.duration) this.autoChannel={kind:c.kind,power};
+      }
+      return;
+    }
   }
 
   actionButton(e,slot) {
@@ -628,7 +807,7 @@ class DelveInput {
     const now=performance.now();
     const previous=this.lastVector;
     if (!force && now<this.nextMove) return;
-    if (Math.abs(x)+Math.abs(y)===0 && !hold && !force && !previous.x&&!previous.y&&!previous.hold) return;
+    if (Math.abs(x)+Math.abs(y)===0 && !hold && !force && !previous.x&&!previous.y&&!previous.hold&&!previous.target) return;
     this.nextMove=now+36;
     this.lastVector={x,y,hold};
     this.send('move',this.lastVector);
@@ -638,6 +817,8 @@ class DelveInput {
     const c=this.context();
     if (!c) return;
     this.checkPair(now);
+    for(const p of this.mousePresses.values()) this.updateMousePress(p,c,now);
+    for(const [button,p] of this.mouseTaps) if(now-p.at>=this.tapWindow(p.count)) this.resolveMouseTaps(button,c);
     if(this.combatTiming()&&this.taps.action&&now-this.taps.action.at>=this.tapWindow(this.taps.action.count)) {
       const first=this.taps.action;
       this.taps.action=null;
@@ -655,8 +836,9 @@ class DelveInput {
       }
     }
     if (this.armed && this.armed<=now) {this.armed=0;this.api.arm(false);}
-    let x=(+(this.keys.has('d')||this.keys.has('arrowright')))- (+(this.keys.has('a')||this.keys.has('arrowleft')));
-    let y=(+(this.keys.has('s')||this.keys.has('arrowdown')))- (+(this.keys.has('w')||this.keys.has('arrowup')));
+    const directions=new Set(this.keys.values());
+    let x=+directions.has('right')-(+directions.has('left'));
+    let y=+directions.has('down')-(+directions.has('up'));
     let hold=false;
     const walking=[...this.points.values()].find(p=>p.role==='move'&&p.mode!=='chord'&&!p.released&&!this.paired(p));
     if (walking) {
@@ -667,7 +849,21 @@ class DelveInput {
       } else if (walking.mode==='hold') hold=true;
     }
     const length=Math.max(1,Math.hypot(x,y));
-    this.move(x/length,y/length,hold);
+    if(x||y) this.cursorMove=null;
+    const movement=this.cursorMove;
+    const target=movement?.kind===c.kind&&(movement.mode==='press'?movement.point:this.desktopPoint());
+    if(target&&distance(c.hero,target)>3&&now>=this.nextMove&&!movement.sent) {
+      this.nextMove=now+36;
+      this.lastVector={x:0,y:0,hold:false,target:true};
+      const map=c.map;
+      const x=map?clamp(target.x,1,map.width*TILE-1):target.x;
+      const y=map?clamp(target.y,1,map.height*TILE-1):target.y;
+      this.send('moveTarget',{x,y,fixed:movement.mode==='press'});
+      if(movement.mode==='press') movement.sent=true;
+    } else if(!target||distance(c.hero,target)<=3) {
+      if(target&&movement.mode==='press') this.cursorMove=null;
+      this.move(x/length,y/length,hold);
+    }
     const held=[...this.keySkills.values(),...this.mouseSkills.values()].filter(press=>press.heroKind===c.kind);
     for(const press of held) if(press.slot==='ultimate') {
       if(now-press.sent>200) {press.sent=now;this.send('ultimate-keep');}
@@ -678,10 +874,13 @@ class DelveInput {
       this.keyAimAt=now+57;
       this.send('aim',{slot:channel.slot,...this.view.screenPoint(this.mouse.x,this.mouse.y)});
     }
+    this.tickAuto(now,c);
   }
 
   reset(notify=true) {
-    if (notify&&(this.points.size||this.keys.size||this.lastVector.x||this.lastVector.y||this.lastVector.hold||this.buttonSkills.size||this.keySkills.size||this.mouseSkills.size)) this.send('cancel');
+    if (notify&&(this.points.size||this.keys.size||this.lastVector.x||this.lastVector.y||this.lastVector.hold||this.buttonSkills.size||this.keySkills.size||this.mouseSkills.size||this.cursorMove||this.autoCharge||this.autoChannel||this.lastVector.target)) this.send('cancel');
+    this.mousePresses.clear();this.mouseTaps.clear();this.repeatHeld.clear();
+    this.cursorMove=null;this.autoCharge=null;this.autoChannel=null;this.nextAuto=0;this.lastTouchAim=null;
     this.points.clear();this.keys.clear();this.keySkills.clear();this.mouseSkills.clear();this.buttonSkills.clear();
     this.lastVector={x:0,y:0,hold:false};this.taps={};this.armed=0;this.preview=null;this.pair=null;
     this.armedSlot=null;
