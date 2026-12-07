@@ -456,10 +456,13 @@ button.combat-power,.combat-pages button {pointer-events:auto}
 .save-row {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:stretch}
 .save-row button:last-child {align-content:center}
 
-#hudTools #autoCycle{font-size:11px;font-weight:700;min-width:55px}
-#autoCycle[data-mode="all"]{color:#bff5c0;border-color:#9ec695}
-#autoCycle[data-mode="off"]{color:#9baca3}
+#hudTools #autoFire{font-size:11px;font-weight:700;min-width:64px}
+#autoFire[data-mode="on"]{color:#bff5c0;border-color:#9ec695}
+#autoFire[data-mode="once"]{color:#ffdf9d;border-color:#d2ae65}
+#autoFire[data-mode="off"]{color:#9baca3}
 .combat-power.automatic{outline:1px solid #8cbf8f}
+.combat-power.auto-choice::after{content:'+';position:absolute;right:4px;top:3px;font-size:10px;color:#b4bdb6}
+.combat-power.auto-choice.automatic::after{content:'✓';color:#c0efc4}
 .combat-power .power-touch{font-size:8px;opacity:.82;white-space:normal}
 .desktop-controls{display:grid;gap:5px;margin-block:9px 18px}
 .desktop-assignment{display:grid;grid-template-columns:minmax(115px,1fr) minmax(0,2fr);gap:6px 12px;padding:6px 8px;background:#1a242a;border-radius:5px}

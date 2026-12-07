@@ -1,5 +1,12 @@
 'use strict';
 
+const AUTO_DOUBLE_TAP=300;
+const autoPowers=hero=>[...availableActions(hero),...(hero.ultimateTier?['ultimate']:[])];
+function autoCooldown(hero,power) {
+  const item=itemAction(power);
+  return (power==='ultimate'?hero.ultimateCD:item?hero.itemCD?.[item]:hero.cds?.[power])||0;
+}
+
 class DelveInput {
   constructor(canvas,view,api,{listenWindow=true}={}) {
     this.canvas=canvas; this.view=view; this.api=api;
@@ -33,7 +40,9 @@ class DelveInput {
       canvas.addEventListener('auxclick',e=>e.preventDefault());
       window.addEventListener('mouseup',e=>this.mouseUp(e));
       window.addEventListener('mousemove',e=>{
-        if(this.api.gameUI?.()||e.target===canvas||this.mouseSkills.size) this.mouse={x:e.clientX,y:e.clientY,valid:true};
+        if(!e.sourceCapabilities?.firesTouchEvents&&(e.target===canvas||this.mousePresses.size||this.mouseSkills.size)) {
+          this.mouse={x:e.clientX,y:e.clientY,valid:true};
+        }
         for(const press of this.mousePresses.values()) press.max=Math.max(press.max,Math.hypot(e.clientX-press.x0,e.clientY-press.y0));
       });
       window.addEventListener('keydown',e=>this.keydown(e));
@@ -314,6 +323,11 @@ class DelveInput {
   }
 
   updateCombatStroke(p,c,now,finishing=false) {
+    if((p.mode==='autoAim'||p.mode==='still'&&!p.prefix)&&p.role==='action'&&this.autoState(c.kind).enabled&&p.max>=this.combatTiming().motion) {
+      p.mode='autoAim';
+      this.lastTouchAim={kind:c.kind,touch:finishing?{...p}:p};
+      return;
+    }
     if(p.mode==='still') {
       const bindings=this.bindings(c.kind);
       const gesture=this.strokePath(p,now,finishing);
@@ -544,7 +558,7 @@ class DelveInput {
       else this.cursorMove={key,kind:c.kind,mode,point:mode==='press'?point:null};
       return;
     }
-    if(target==='auto') {this.cycleAuto(c.kind);return;}
+    if(target==='auto') {this.pressAuto(c);return;}
     if(['interact','switch','rally'].includes(target)) {this.send(target);return;}
     if(target==='fullscreen') {this.api.full();return;}
     if(target==='ping') {this.api.ping?.(point);return;}
@@ -631,8 +645,9 @@ class DelveInput {
   }
 
   mouseUp(e) {
+    if(e.sourceCapabilities?.firesTouchEvents) return;
     const button=e.button,p=this.mousePresses.get(button),c=this.context();
-    if(this.api.desktop) this.mouse={x:e.clientX,y:e.clientY,valid:true};
+    if(this.api.desktop&&(p||!e.target||e.target===this.canvas)) this.mouse={x:e.clientX,y:e.clientY,valid:true};
     if(p&&c) this.updateMousePress(p,c,performance.now(),true);
     this.mousePresses.delete(button);
     this.releaseDesktop(this.mouseSkills,p?.key||mouseSource(button,'tap'));
@@ -679,13 +694,36 @@ class DelveInput {
   }
 
   autoState(kind) {
-    if(!this.autoByHero.has(kind)) this.autoByHero.set(kind,{mode:'custom',selected:new Map(),index:0});
+    if(!this.autoByHero.has(kind)) this.autoByHero.set(kind,{enabled:false,selected:new Map(),index:0,tapAt:null,burst:null});
     return this.autoByHero.get(kind);
   }
 
-  cycleAuto(kind) {
+  pressAuto(c,now=performance.now()) {
+    const state=this.autoState(c.kind);
+    if(state.tapAt!==null&&now-state.tapAt<=AUTO_DOUBLE_TAP) {
+      state.tapAt=null;state.enabled=true;
+      if(!state.burst) {
+        this.clearAbility();
+        const {hero}=c;
+        state.burst=new Set(autoPowers(hero).filter(power=>autoCooldown(hero,power)<=c.state.t&&
+          hero.channel?.slot!==power&&(power!=='ultimate'||hero.ultimateStart===undefined)));
+      }
+    } else {
+      this.finishAutoTap(c.kind,now);
+      state.tapAt=now;
+    }
+  }
+
+  finishAutoTap(kind,now) {
     const state=this.autoState(kind);
-    state.mode={custom:'all',all:'off',off:'custom'}[state.mode];
+    if(state.tapAt===null||now-state.tapAt<=AUTO_DOUBLE_TAP) return;
+    state.tapAt=null;state.enabled=!state.enabled;state.burst=null;
+    if(state.enabled) this.clearAbility();
+  }
+
+  cancelAutoPass(kind) {
+    const state=this.autoByHero.get(kind);
+    if(state) {state.tapAt=null;state.burst=null;}
   }
 
   setAutoPower(kind,power,enabled,entry={kind,power}) {
@@ -700,29 +738,39 @@ class DelveInput {
       const state=this.autoState(entry.kind);
       if(entry.touch?.max) this.lastTouchAim={kind:entry.kind,touch:entry.touch};
       this.setAutoPower(entry.kind,entry.power,!state.selected.has(entry.power));
-      state.mode='custom';
+      if(state.selected.has(entry.power)) state.enabled=true;
     }
   }
 
   autoEntries(c) {
-    const {kind,hero}=c, available=[...availableActions(hero),...(hero.ultimateTier?['ultimate']:[])];
+    const {kind,hero}=c, available=autoPowers(hero);
     const state=this.autoState(kind);
-    const selected=state.mode==='all'?available.map(power=>({kind,power})):state.mode==='custom'?[...state.selected.values()]:[];
+    if(state.burst) return [...state.burst].filter(power=>available.includes(power)).map(power=>({kind,power}));
+    const selected=state.enabled?[...state.selected.values()]:[];
     return [...new Map([...selected,...this.repeatHeld.values()].filter(e=>e.kind===kind&&available.includes(e.power)).map(e=>[e.power,e])).values()];
   }
 
   autoPoint(entry,c) {
     const touch=entry.touch||(this.lastTouchAim?.kind===c.kind?this.lastTouchAim.touch:null);
-    return touch?this.aim(touch,c.hero,entry.power):this.desktopPoint()||{};
+    const point=touch?this.aim(touch,c.hero,entry.power):this.desktopPoint();
+    if(!point) return {};
+    if(!c.map) return point;
+    return {x:clamp(point.x,1,c.map.width*TILE-1),y:clamp(point.y,1,c.map.height*TILE-1)};
   }
 
   tickAuto(now,c) {
-    if(!this.api.desktop||!this.focused||c.hero.status!=='up') return;
+    if(!this.api.desktop||!this.focused) return;
+    this.finishAutoTap(c.kind,now);
+    const track=this.autoState(c.kind), burst=track.burst;
+    if(c.hero.status!=='up') {
+      track.burst=null;this.autoCharge=null;this.autoChannel=null;this.api.charge?.(null);
+      return;
+    }
     const entries=this.autoEntries(c), hero=c.hero, time=c.state.t;
     const current=power=>entries.find(e=>e.power===power);
     if(this.autoCharge) {
       const charge=this.autoCharge;
-      if(charge.kind!==c.kind||(!charge.single&&!current('ultimate'))) {
+      if(charge.kind!==c.kind||(charge.burst?!burst:!charge.single&&!current('ultimate'))) {
         this.send('ultimate-cancel');this.api.charge?.(null);this.autoCharge=null;
       } else if(now-charge.started>=ULTIMATE_BASE*1000+145) {
         this.send('ultimate-release',{radius:this.api.ultimateRadius?.(hero)});
@@ -734,7 +782,7 @@ class DelveInput {
       return;
     }
     if(this.autoChannel&&this.autoChannel.kind===c.kind&&hero.channel?.slot===this.autoChannel.power) {
-      const entry=current(this.autoChannel.power);
+      const entry=burst?this.autoChannel:this.autoChannel.burst?null:current(this.autoChannel.power);
       if(!entry) {
         this.send('end',{slot:this.autoChannel.power});this.autoChannel=null;
       } else if(now-(this.autoAimAt||0)>56) {
@@ -742,26 +790,28 @@ class DelveInput {
       }
       return;
     }
-    if(!entries.length||hero.channel||hero.ultimateStart!==undefined||hero.global>time||now<(this.nextAuto||0)) return;
-    const track=this.autoState(c.kind);
+    if(hero.channel||hero.ultimateStart!==undefined||hero.global>time||now<(this.nextAuto||0)) return;
+    this.autoChannel=null;
+    if(!entries.length) {track.burst=null;return;}
     for(let offset=0;offset<entries.length;offset++) {
-      const index=(track.index+offset)%entries.length, entry=entries[index], power=entry.power;
-      const item=itemAction(power);
-      const deadline=power==='ultimate'?hero.ultimateCD:item?hero.itemCD?.[item]:hero.cds?.[power];
-      if((deadline||0)>time) continue;
+      const index=burst?offset:(track.index+offset)%entries.length, entry=entries[index], power=entry.power;
+      if(autoCooldown(hero,power)>time) {burst?.delete(power);continue;}
       const skill=actionInfo(hero,power,c.state.tuning);
       const point=this.autoPoint(entry,c);
-      if(!skill||this.api.canAutoAim?.(skill,c,point)===false) continue;
-      track.index=(index+1)%entries.length;this.nextAuto=now+120;
+      if(!skill||this.api.canAutoAim?.(skill,c,point)===false) {burst?.delete(power);continue;}
+      if(!burst) track.index=(index+1)%entries.length;
+      this.nextAuto=now+120;
       if(power==='ultimate') {
-        const charge={kind:c.kind,sent:now};
-        if(this.beginCharge(charge,now,c)) this.autoCharge=charge;
+        const charge={kind:c.kind,sent:now,burst:!!burst};
+        if(this.beginCharge(charge,now,c)) {this.autoCharge=charge;burst?.delete(power);}
       } else {
-        this.execute(power,{...point,channel:!!skill.duration,quick:false});
-        if(skill.duration) this.autoChannel={kind:c.kind,power};
+        this.execute(power,{...point,channel:!!skill.duration&&!burst,quick:false});
+        if(skill.duration) this.autoChannel={kind:c.kind,power,burst:!!burst};
+        burst?.delete(power);
       }
       return;
     }
+    track.burst=null;
   }
 
   actionButton(e,slot) {
@@ -880,6 +930,7 @@ class DelveInput {
   reset(notify=true) {
     if (notify&&(this.points.size||this.keys.size||this.lastVector.x||this.lastVector.y||this.lastVector.hold||this.buttonSkills.size||this.keySkills.size||this.mouseSkills.size||this.cursorMove||this.autoCharge||this.autoChannel||this.lastVector.target)) this.send('cancel');
     this.mousePresses.clear();this.mouseTaps.clear();this.repeatHeld.clear();
+    for(const kind of this.autoByHero.keys()) this.cancelAutoPass(kind);
     this.cursorMove=null;this.autoCharge=null;this.autoChannel=null;this.nextAuto=0;this.lastTouchAim=null;
     this.points.clear();this.keys.clear();this.keySkills.clear();this.mouseSkills.clear();this.buttonSkills.clear();
     this.lastVector={x:0,y:0,hold:false};this.taps={};this.armed=0;this.preview=null;this.pair=null;

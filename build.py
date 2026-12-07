@@ -11,7 +11,10 @@ GENERATOR_FILES = (
     "dungeon-population.js", "dungeon-features.js", "dungeon-generator.js",
 )
 GAME_FILES = (
-    "content.js", "tuning.js", "expedition.js", "additions.js", "survey.js", "engine.js",
+    "content.js", "tuning.js", "expedition.js", "additions.js", "survey.js", "mechanics.js",
+)
+GAME_RUNTIME = (
+    "engine.js",
     "view.js", "audio.js", "zones.js", "controls.js", "input.js", "hud.js", "combat-ui.js", "saves.js", "app.js",
 )
 
@@ -35,10 +38,11 @@ def scripts(files):
 
 def build_game():
     style = read("game.css").replace("__COVER__", inline_image("cover")).replace("__WORLD__", inline_image("world"))
+    mechanics = tuple(path.relative_to(source).as_posix() for path in sorted((source / "mechanics").glob("*.js")))
     return (read("index.template.html")
         .replace("/* GAME_STYLE */", style)
         .replace("/* PLAYLINK_SOURCE */", scripts(("playlink.js",)))
-        .replace("/* GAME_SOURCE */", scripts(GENERATOR_FILES + GAME_FILES)))
+        .replace("/* GAME_SOURCE */", scripts(GENERATOR_FILES + GAME_FILES + mechanics + GAME_RUNTIME)))
 
 
 def build_lab():

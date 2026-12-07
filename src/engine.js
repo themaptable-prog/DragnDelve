@@ -111,7 +111,11 @@ class Expedition {
     if (legacy) for (const door of this.map.doors) if (door.room<=settled) {
       this.opened.add(door.id);
     }
-    this.props=this.map.props.map(prop=>({...prop,...realm.props?.[prop.id],motion:0}));
+    this.props=this.map.props.map(prop=>{
+      const restored={...prop,...realm.props?.[prop.id],motion:0};
+      if(prop.type==='fountain') restored.angle=0;
+      return restored;
+    });
     this.enemies=this.map.enemies.map(template=>{
       const saved=realm.enemies?.[template.id];
       const stats=enemyStats(template,this.tuning);
@@ -461,14 +465,18 @@ class Expedition {
       traceLine(hero,point,(x,y)=>this.pointWalkable(x,y,false,obj.type==='door'||secret?obj.id:undefined)).clear;
   }
 
-  nearestObject(hero) {
-    return this.map.objects.filter(o=>o.type!=='secret'&&this.canInteract(hero,o))
+  nearestObject(hero,fixtures) {
+    return [...this.map.objects,...fixtures].filter(o=>o.type!=='secret'&&this.canInteract(hero,o))
       .sort((a,b)=>distance(hero,a)-distance(hero,b))[0];
   }
 
   interact(player,hero,msg) {
-    const obj=typeof msg.id==='string' ? this.map.objects.find(o=>o.id===msg.id) : this.nearestObject(hero);
-    if (!obj || !VALID_MODES.has(obj.type) || !this.canInteract(hero,obj)) return;
+    const fixtures=mechanicFixtures(this.props,this.map,this,this.opened);
+    const obj=typeof msg.id==='string' ? this.map.objects.find(o=>o.id===msg.id)||fixtures.find(o=>o.id===msg.id) :
+      this.nearestObject(hero,fixtures);
+    if (!obj || !this.canInteract(hero,obj)) return;
+    if(obj.mechanic) {FLOOR_MECHANICS.get(obj.mechanic).use(this,player,hero,obj);return;}
+    if(!VALID_MODES.has(obj.type)) return;
     if(obj.type.startsWith('trial')) {this.trialInteraction(player,hero,obj);return;}
     if(obj.type==='chart') {
       this.chart=true;this.opened.add(obj.id);

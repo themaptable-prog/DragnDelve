@@ -140,7 +140,8 @@ class DungeonView {
     const clear=(x,y)=>realmPoint(map,x,y,state.gates,open,undefined,state.traps);
     const seen=(a,b)=>traceLine(a,b,clear).clear;
     for (const entry of state.props) if (visible(entry,65)) {
-      this.fixture(c,entry,map.props[entry.id],time,map.theme);
+      const base=map.props[entry.id], interaction=mechanicFixture(entry,base,state,open);
+      this.fixture(c,entry,base,time,map.theme,interaction?.used);
     }
     for (let i=0;i<map.torches.length;i++) {
       const prop=map.torches[i];
@@ -268,9 +269,9 @@ class DungeonView {
       sources.push({...p,radius:(magical?160:52+(p.tier||0)*13)*Math.sqrt(boost),color:p.color,
         strength:(magical?.78:p.enemy?.18:.34)*boost});
     }
-    for (const e of state.effects) if (e.kind!=='number' && visible(e,e.kind==='ultimate'?e.radius:245)) {
+    for (const e of state.effects) if (e.kind!=='number' && time>=e.start && visible(e,e.kind==='ultimate'?e.radius:245)) {
       this.effect(c,e,time);
-      if(e.kind==='target') continue;
+      if(e.kind==='target'||e.kind==='coin-toss') continue;
       const boost=this.lightSettings?.attack||1;
       const magical=['beam','bubble','disrupt','fire','burst','ultimate','rune'].includes(e.kind);
       const decay=clamp((e.until-time)/(e.until-e.start),0,1);
@@ -635,10 +636,10 @@ class DungeonView {
     c.fillStyle='#2c2930';c.fillRect(x+w/2-1,y+h/2-4,3,8);
   }
 
-  fixture(c,entry,base,t,theme) {
+  fixture(c,entry,base,t,theme,offered=false) {
     const type=base.type, active=Math.max(0,entry.motion-t), wobble=Math.sin(t*29+entry.id)*active;
     c.save();c.translate(entry.x,entry.y);
-    c.rotate(entry.angle+wobble*(type==='curtain'?0.16:0.09));
+    if(type!=='fountain') c.rotate(entry.angle+wobble*(type==='curtain'?0.16:0.09));
     if (FIXTURE[type].hp&&entry.hp<=0) {
       c.fillStyle='#4a322e';
       for (let i=0;i<7;i++) {
@@ -668,6 +669,10 @@ class DungeonView {
       if (type==='fountain') {
         c.fillStyle='#59737b';c.fillRect(-5,-17,10,19);c.fillStyle='#a5dce1';
         c.fillRect(-3,-22,6,10);c.fillRect(4,-14+Math.sin(t*9)*4,2,12);
+        if(offered) {
+          c.fillStyle='#e4bb74';c.fillRect(9,5,5,3);
+          c.fillStyle='#fff1b2';c.fillRect(10,5,3,1);
+        }
       }
     } else if (type==='chair'||type==='table') {
       const width=type==='chair'?22:44, depth=type==='chair'?24:32;
@@ -770,11 +775,17 @@ class DungeonView {
   }
 
   effect(c,e,t) {
+    if(t<e.start) return;
     const alpha=clamp((e.until-t)/(e.until-e.start),0,1);
     const travel=1-alpha;
     c.save();c.fillStyle=e.color;c.strokeStyle=e.color;c.globalAlpha=alpha;c.lineWidth=2+(e.tier||0);
     if(e.kind==='ultimate') {c.restore();this.ultimateEffect(c,e,t);return;}
-    if (e.kind==='number') {
+    if (e.kind==='coin-toss') {
+      c.globalAlpha=1;
+      c.translate(e.x+(e.x2-e.x)*travel,e.y-12+(e.y2-e.y+12)*travel-Math.sin(PI*travel)*23);
+      const width=1+5*Math.abs(Math.cos(travel*PI*3));
+      c.fillRect(-width/2,-3,width,6);
+    } else if (e.kind==='number') {
       c.font='bold 15px monospace';c.textAlign='center';c.lineWidth=3;c.strokeStyle='#191521';
       c.strokeText(e.text,e.x,e.y-(e.dy||13)-travel*27);c.fillText(e.text,e.x,e.y-(e.dy||13)-travel*27);
     } else if (e.kind==='arc') {
@@ -913,8 +924,9 @@ class DungeonView {
       if(!shape) continue;
       const water=type==='fountain'||type==='pool';
       const name=type[0].toUpperCase()+type.slice(1);
+      const fixture=mechanicFixture(prop,map.props[prop.id],state,opened);
       add(prop,shape.radius,shape.hp&&prop.hp<=0?'Broken '+name.toLowerCase():name,
-        water?'Ripples when touched. Decorative.':'',type==='fountain'?{x:prop.x,y:prop.y-7}:prop);
+        fixture?.details||(water?'Ripples when touched. Decorative.':''),type==='fountain'?{x:prop.x,y:prop.y-7}:prop);
     }
     const torchNames={candle:'Candle',hanging:'Hanging torch',hearth:'Hearth',brazier:'Brazier',wall:'Wall torch'};
     for(const torch of map.torches) add(torch,16,torchNames[torch.type]||'Torch','',{x:torch.x,y:torch.y-4});
@@ -958,7 +970,11 @@ class DungeonView {
       if (item) return {type:'object',id:item.id};
       const prop=state.props.filter(o=>distance(o,spot)<Math.min(reach,FIXTURE[map.props[o.id].type].radius+12)&&
         (o.hp>0||FIXTURE[map.props[o.id].type].hp===0)&&within(o)).sort((a,b)=>distance(a,spot)-distance(b,spot))[0];
-      if (prop) return {type:'fixture',id:prop.id};
+      if (prop) {
+        const fixture=mechanicFixture(prop,map.props[prop.id],state,open);
+        if(fixture&&!fixture.used) return {type:'object',id:fixture.id};
+        return {type:'fixture',id:prop.id};
+      }
     }
     return null;
   }

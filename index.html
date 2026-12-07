@@ -464,10 +464,13 @@ button.combat-power,.combat-pages button {pointer-events:auto}
 .save-row {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:stretch}
 .save-row button:last-child {align-content:center}
 
-#hudTools #autoCycle{font-size:11px;font-weight:700;min-width:55px}
-#autoCycle[data-mode="all"]{color:#bff5c0;border-color:#9ec695}
-#autoCycle[data-mode="off"]{color:#9baca3}
+#hudTools #autoFire{font-size:11px;font-weight:700;min-width:64px}
+#autoFire[data-mode="on"]{color:#bff5c0;border-color:#9ec695}
+#autoFire[data-mode="once"]{color:#ffdf9d;border-color:#d2ae65}
+#autoFire[data-mode="off"]{color:#9baca3}
 .combat-power.automatic{outline:1px solid #8cbf8f}
+.combat-power.auto-choice::after{content:'+';position:absolute;right:4px;top:3px;font-size:10px;color:#b4bdb6}
+.combat-power.auto-choice.automatic::after{content:'✓';color:#c0efc4}
 .combat-power .power-touch{font-size:8px;opacity:.82;white-space:normal}
 .desktop-controls{display:grid;gap:5px;margin-block:9px 18px}
 .desktop-assignment{display:grid;grid-template-columns:minmax(115px,1fr) minmax(0,2fr);gap:6px 12px;padding:6px 8px;background:#1a242a;border-radius:5px}
@@ -503,7 +506,7 @@ button.combat-power,.combat-pages button {pointer-events:auto}
         <button data-open="help">Controls</button>
         <button data-open="settings">Settings</button>
         <button data-action="fullscreen">Full screen</button>
-        <span class="build-number" aria-label="Version 0.1.11">v0.1.11</span>
+        <span class="build-number" aria-label="Version 0.1.12">v0.1.12</span>
       </div>
     </div>
     <p class="cover-caption">The Broken Keep</p>
@@ -517,7 +520,7 @@ button.combat-power,.combat-pages button {pointer-events:auto}
       <header class="ingame-top">
         <div class="hud-right">
           <div id="hudTools" class="hud-tools">
-            <button id="autoCycle" data-action="auto-cycle" aria-label="Cycle autofire">Auto 0</button>
+            <button id="autoFire" data-action="auto-fire" aria-pressed="false" aria-label="Autofire" title="Tap to toggle. Double-tap to fire each ready power once.">Auto off</button>
             <button id="mapToggle" data-action="map" aria-label="Show mini-map" title="Map (Tab / M)">◇</button>
             <button data-open="inventory" aria-label="Inventory" title="Inventory (I)">♜</button>
             <button data-open="pause" aria-label="Game menu" title="Game menu (Esc)">☰</button>
@@ -16175,11 +16178,11 @@ function furnishDungeon(map,variant=0) {
       const type=room.i===0 ? ['carpet','chair','fountain'][index] : placements[(room.i+level+room.stage*(index+1)+index+(variant?hash(i+index)%placements.length:0))%placements.length];
       const position=center(room.mx+dx*side,room.my+dy);
       if (FIXTURE[type].solid&&anchors.some(anchor=>distance(position,anchor)<98)) continue;
-      props.push({...position,id:props.length,type,angle:(index%2?PI/2:0),hp:FIXTURE[type].hp});
+      props.push({...position,id:props.length,type,angle:type==='fountain'?0:index%2?PI/2:0,hp:FIXTURE[type].hp});
     }
     if (branch) {
       const type=placements[(room.i+level+2)%placements.length];
-      props.push({x:branch.to.x+side*TILE,y:branch.to.y+2*TILE,id:props.length,type,angle:PI/2,hp:FIXTURE[type].hp});
+      props.push({x:branch.to.x+side*TILE,y:branch.to.y+2*TILE,id:props.length,type,angle:type==='fountain'?0:PI/2,hp:FIXTURE[type].hp});
     }
   }
   objects.push(...structure.filter(obj=>obj.type==='door'||obj.type==='switch'));
@@ -17006,6 +17009,68 @@ function surveyVisit(routes,bits,hero,opened,clear) {
 
 'use strict';
 
+const FLOOR_MECHANICS=new Map();
+const mechanicKey=id=>'module.'+id;
+
+function registerFloorMechanic(mechanic) {
+  FLOOR_MECHANICS.set(mechanic.id,mechanic);
+  const key=mechanicKey(mechanic.id);
+  TUNING_FIELDS.set(key,[key,mechanic.label,1,0,1,1,'']);
+}
+
+function mechanicFixture(prop,base,state,opened) {
+  if(!base||state.rematch) return null;
+  for(const mechanic of FLOOR_MECHANICS.values()) {
+    if(tuned(state.tuning,mechanicKey(mechanic.id))===0) continue;
+    const fixture=mechanic.fixture?.(prop,base,opened);
+    if(fixture) return {...fixture,mechanic:mechanic.id,propId:prop.id,x:prop.x,y:prop.y};
+  }
+  return null;
+}
+
+function mechanicFixtures(props,map,state,opened) {
+  return props.flatMap(prop=>{
+    const fixture=mechanicFixture(prop,map.props[prop.id],state,opened);
+    return fixture?[fixture]:[];
+  });
+}
+
+
+'use strict';
+
+{
+  const marker=id=>'mechanic:fountain:'+id;
+  registerFloorMechanic({
+    id:'fountains',label:'Fountain offerings',
+    fixture(prop,base,opened) {
+      if(base.type!=='fountain') return null;
+      const id=marker(prop.id), used=opened.has(id);
+      return {id,type:'fountain',name:'Fountain',prompt:'Offer 1 coin',
+        details:used?'An offering has already been made.':'Interact to toss in one coin.',used};
+    },
+    use(world,player,hero,fixture) {
+      const prop=world.props[fixture.propId];
+      if(world.opened.has(fixture.id)) return;
+      if(world.data.coins<1) {
+        world.event('command',hero.x,hero.y,{player,text:'You need 1 coin for this fountain.'});
+        return;
+      }
+      world.data.coins--;
+      world.opened.add(fixture.id);
+      const fountains=world.map.props.filter(entry=>entry.type==='fountain');
+      const offered=fountains.filter(entry=>world.opened.has(marker(entry.id))).length;
+      const progress=offered===fountains.length?'All fountains on this floor have an offering.':
+        'Fountain offering received · '+offered+'/'+fountains.length;
+      world.effect('coin-toss',hero,{x2:prop.x,y2:prop.y,color:'#ffdf91'},0.32);
+      world.effect('ripple',prop,{radius:53,color:'#f3d98f',start:world.t+0.32},1.05);
+      world.event('prop',prop.x,prop.y,{water:true,text:progress});
+    }
+  });
+}
+
+
+'use strict';
+
 const FORMATION = [{forward:-66,side:-63},{forward:-66,side:63},{forward:-112,side:0}];
 const READY_FEEDBACK_MIN=1, READY_FEEDBACK_LIFE=1.6;
 const SPAWN_OFFSETS = [[-33,-29],[33,-29],[-33,29],[33,29]];
@@ -17117,7 +17182,11 @@ class Expedition {
     if (legacy) for (const door of this.map.doors) if (door.room<=settled) {
       this.opened.add(door.id);
     }
-    this.props=this.map.props.map(prop=>({...prop,...realm.props?.[prop.id],motion:0}));
+    this.props=this.map.props.map(prop=>{
+      const restored={...prop,...realm.props?.[prop.id],motion:0};
+      if(prop.type==='fountain') restored.angle=0;
+      return restored;
+    });
     this.enemies=this.map.enemies.map(template=>{
       const saved=realm.enemies?.[template.id];
       const stats=enemyStats(template,this.tuning);
@@ -17467,14 +17536,18 @@ class Expedition {
       traceLine(hero,point,(x,y)=>this.pointWalkable(x,y,false,obj.type==='door'||secret?obj.id:undefined)).clear;
   }
 
-  nearestObject(hero) {
-    return this.map.objects.filter(o=>o.type!=='secret'&&this.canInteract(hero,o))
+  nearestObject(hero,fixtures) {
+    return [...this.map.objects,...fixtures].filter(o=>o.type!=='secret'&&this.canInteract(hero,o))
       .sort((a,b)=>distance(hero,a)-distance(hero,b))[0];
   }
 
   interact(player,hero,msg) {
-    const obj=typeof msg.id==='string' ? this.map.objects.find(o=>o.id===msg.id) : this.nearestObject(hero);
-    if (!obj || !VALID_MODES.has(obj.type) || !this.canInteract(hero,obj)) return;
+    const fixtures=mechanicFixtures(this.props,this.map,this,this.opened);
+    const obj=typeof msg.id==='string' ? this.map.objects.find(o=>o.id===msg.id)||fixtures.find(o=>o.id===msg.id) :
+      this.nearestObject(hero,fixtures);
+    if (!obj || !this.canInteract(hero,obj)) return;
+    if(obj.mechanic) {FLOOR_MECHANICS.get(obj.mechanic).use(this,player,hero,obj);return;}
+    if(!VALID_MODES.has(obj.type)) return;
     if(obj.type.startsWith('trial')) {this.trialInteraction(player,hero,obj);return;}
     if(obj.type==='chart') {
       this.chart=true;this.opened.add(obj.id);
@@ -19196,7 +19269,8 @@ class DungeonView {
     const clear=(x,y)=>realmPoint(map,x,y,state.gates,open,undefined,state.traps);
     const seen=(a,b)=>traceLine(a,b,clear).clear;
     for (const entry of state.props) if (visible(entry,65)) {
-      this.fixture(c,entry,map.props[entry.id],time,map.theme);
+      const base=map.props[entry.id], interaction=mechanicFixture(entry,base,state,open);
+      this.fixture(c,entry,base,time,map.theme,interaction?.used);
     }
     for (let i=0;i<map.torches.length;i++) {
       const prop=map.torches[i];
@@ -19324,9 +19398,9 @@ class DungeonView {
       sources.push({...p,radius:(magical?160:52+(p.tier||0)*13)*Math.sqrt(boost),color:p.color,
         strength:(magical?.78:p.enemy?.18:.34)*boost});
     }
-    for (const e of state.effects) if (e.kind!=='number' && visible(e,e.kind==='ultimate'?e.radius:245)) {
+    for (const e of state.effects) if (e.kind!=='number' && time>=e.start && visible(e,e.kind==='ultimate'?e.radius:245)) {
       this.effect(c,e,time);
-      if(e.kind==='target') continue;
+      if(e.kind==='target'||e.kind==='coin-toss') continue;
       const boost=this.lightSettings?.attack||1;
       const magical=['beam','bubble','disrupt','fire','burst','ultimate','rune'].includes(e.kind);
       const decay=clamp((e.until-time)/(e.until-e.start),0,1);
@@ -19691,10 +19765,10 @@ class DungeonView {
     c.fillStyle='#2c2930';c.fillRect(x+w/2-1,y+h/2-4,3,8);
   }
 
-  fixture(c,entry,base,t,theme) {
+  fixture(c,entry,base,t,theme,offered=false) {
     const type=base.type, active=Math.max(0,entry.motion-t), wobble=Math.sin(t*29+entry.id)*active;
     c.save();c.translate(entry.x,entry.y);
-    c.rotate(entry.angle+wobble*(type==='curtain'?0.16:0.09));
+    if(type!=='fountain') c.rotate(entry.angle+wobble*(type==='curtain'?0.16:0.09));
     if (FIXTURE[type].hp&&entry.hp<=0) {
       c.fillStyle='#4a322e';
       for (let i=0;i<7;i++) {
@@ -19724,6 +19798,10 @@ class DungeonView {
       if (type==='fountain') {
         c.fillStyle='#59737b';c.fillRect(-5,-17,10,19);c.fillStyle='#a5dce1';
         c.fillRect(-3,-22,6,10);c.fillRect(4,-14+Math.sin(t*9)*4,2,12);
+        if(offered) {
+          c.fillStyle='#e4bb74';c.fillRect(9,5,5,3);
+          c.fillStyle='#fff1b2';c.fillRect(10,5,3,1);
+        }
       }
     } else if (type==='chair'||type==='table') {
       const width=type==='chair'?22:44, depth=type==='chair'?24:32;
@@ -19826,11 +19904,17 @@ class DungeonView {
   }
 
   effect(c,e,t) {
+    if(t<e.start) return;
     const alpha=clamp((e.until-t)/(e.until-e.start),0,1);
     const travel=1-alpha;
     c.save();c.fillStyle=e.color;c.strokeStyle=e.color;c.globalAlpha=alpha;c.lineWidth=2+(e.tier||0);
     if(e.kind==='ultimate') {c.restore();this.ultimateEffect(c,e,t);return;}
-    if (e.kind==='number') {
+    if (e.kind==='coin-toss') {
+      c.globalAlpha=1;
+      c.translate(e.x+(e.x2-e.x)*travel,e.y-12+(e.y2-e.y+12)*travel-Math.sin(PI*travel)*23);
+      const width=1+5*Math.abs(Math.cos(travel*PI*3));
+      c.fillRect(-width/2,-3,width,6);
+    } else if (e.kind==='number') {
       c.font='bold 15px monospace';c.textAlign='center';c.lineWidth=3;c.strokeStyle='#191521';
       c.strokeText(e.text,e.x,e.y-(e.dy||13)-travel*27);c.fillText(e.text,e.x,e.y-(e.dy||13)-travel*27);
     } else if (e.kind==='arc') {
@@ -19969,8 +20053,9 @@ class DungeonView {
       if(!shape) continue;
       const water=type==='fountain'||type==='pool';
       const name=type[0].toUpperCase()+type.slice(1);
+      const fixture=mechanicFixture(prop,map.props[prop.id],state,opened);
       add(prop,shape.radius,shape.hp&&prop.hp<=0?'Broken '+name.toLowerCase():name,
-        water?'Ripples when touched. Decorative.':'',type==='fountain'?{x:prop.x,y:prop.y-7}:prop);
+        fixture?.details||(water?'Ripples when touched. Decorative.':''),type==='fountain'?{x:prop.x,y:prop.y-7}:prop);
     }
     const torchNames={candle:'Candle',hanging:'Hanging torch',hearth:'Hearth',brazier:'Brazier',wall:'Wall torch'};
     for(const torch of map.torches) add(torch,16,torchNames[torch.type]||'Torch','',{x:torch.x,y:torch.y-4});
@@ -20014,7 +20099,11 @@ class DungeonView {
       if (item) return {type:'object',id:item.id};
       const prop=state.props.filter(o=>distance(o,spot)<Math.min(reach,FIXTURE[map.props[o.id].type].radius+12)&&
         (o.hp>0||FIXTURE[map.props[o.id].type].hp===0)&&within(o)).sort((a,b)=>distance(a,spot)-distance(b,spot))[0];
-      if (prop) return {type:'fixture',id:prop.id};
+      if (prop) {
+        const fixture=mechanicFixture(prop,map.props[prop.id],state,open);
+        if(fixture&&!fixture.used) return {type:'object',id:fixture.id};
+        return {type:'fixture',id:prop.id};
+      }
     }
     return null;
   }
@@ -20532,7 +20621,7 @@ const DESKTOP_MOVE=['w','a','s','d','arrowup','arrowleft','arrowdown','arrowrigh
 const DESKTOP_SLOT_KEYS=[...'1234567890qerftg'];
 const DESKTOP_ACTIONS={
   'direction:up':'Move up','direction:down':'Move down','direction:left':'Move left','direction:right':'Move right',
-  'cursor':'Move to cursor','auto':'Cycle autofire','interact':'Interact','switch':'Switch hero',
+  'cursor':'Move to cursor','auto':'Toggle autofire','interact':'Interact','switch':'Switch hero',
   'rally':'Rally party','fullscreen':'Toggle full screen','ping':'Ping location',
   'character':'Open Character','inventory':'Open Inventory','back':'Game menu / back',
   'full-map':'Open full map','map-cycle':'Cycle map views','page-up':'Scroll menu up','page-down':'Scroll menu down'
@@ -20592,6 +20681,13 @@ function isDesktopInput() {return matchMedia('(pointer:fine) and (hover:hover)')
 
 'use strict';
 
+const AUTO_DOUBLE_TAP=300;
+const autoPowers=hero=>[...availableActions(hero),...(hero.ultimateTier?['ultimate']:[])];
+function autoCooldown(hero,power) {
+  const item=itemAction(power);
+  return (power==='ultimate'?hero.ultimateCD:item?hero.itemCD?.[item]:hero.cds?.[power])||0;
+}
+
 class DelveInput {
   constructor(canvas,view,api,{listenWindow=true}={}) {
     this.canvas=canvas; this.view=view; this.api=api;
@@ -20625,7 +20721,9 @@ class DelveInput {
       canvas.addEventListener('auxclick',e=>e.preventDefault());
       window.addEventListener('mouseup',e=>this.mouseUp(e));
       window.addEventListener('mousemove',e=>{
-        if(this.api.gameUI?.()||e.target===canvas||this.mouseSkills.size) this.mouse={x:e.clientX,y:e.clientY,valid:true};
+        if(!e.sourceCapabilities?.firesTouchEvents&&(e.target===canvas||this.mousePresses.size||this.mouseSkills.size)) {
+          this.mouse={x:e.clientX,y:e.clientY,valid:true};
+        }
         for(const press of this.mousePresses.values()) press.max=Math.max(press.max,Math.hypot(e.clientX-press.x0,e.clientY-press.y0));
       });
       window.addEventListener('keydown',e=>this.keydown(e));
@@ -20906,6 +21004,11 @@ class DelveInput {
   }
 
   updateCombatStroke(p,c,now,finishing=false) {
+    if((p.mode==='autoAim'||p.mode==='still'&&!p.prefix)&&p.role==='action'&&this.autoState(c.kind).enabled&&p.max>=this.combatTiming().motion) {
+      p.mode='autoAim';
+      this.lastTouchAim={kind:c.kind,touch:finishing?{...p}:p};
+      return;
+    }
     if(p.mode==='still') {
       const bindings=this.bindings(c.kind);
       const gesture=this.strokePath(p,now,finishing);
@@ -21136,7 +21239,7 @@ class DelveInput {
       else this.cursorMove={key,kind:c.kind,mode,point:mode==='press'?point:null};
       return;
     }
-    if(target==='auto') {this.cycleAuto(c.kind);return;}
+    if(target==='auto') {this.pressAuto(c);return;}
     if(['interact','switch','rally'].includes(target)) {this.send(target);return;}
     if(target==='fullscreen') {this.api.full();return;}
     if(target==='ping') {this.api.ping?.(point);return;}
@@ -21223,8 +21326,9 @@ class DelveInput {
   }
 
   mouseUp(e) {
+    if(e.sourceCapabilities?.firesTouchEvents) return;
     const button=e.button,p=this.mousePresses.get(button),c=this.context();
-    if(this.api.desktop) this.mouse={x:e.clientX,y:e.clientY,valid:true};
+    if(this.api.desktop&&(p||!e.target||e.target===this.canvas)) this.mouse={x:e.clientX,y:e.clientY,valid:true};
     if(p&&c) this.updateMousePress(p,c,performance.now(),true);
     this.mousePresses.delete(button);
     this.releaseDesktop(this.mouseSkills,p?.key||mouseSource(button,'tap'));
@@ -21271,13 +21375,36 @@ class DelveInput {
   }
 
   autoState(kind) {
-    if(!this.autoByHero.has(kind)) this.autoByHero.set(kind,{mode:'custom',selected:new Map(),index:0});
+    if(!this.autoByHero.has(kind)) this.autoByHero.set(kind,{enabled:false,selected:new Map(),index:0,tapAt:null,burst:null});
     return this.autoByHero.get(kind);
   }
 
-  cycleAuto(kind) {
+  pressAuto(c,now=performance.now()) {
+    const state=this.autoState(c.kind);
+    if(state.tapAt!==null&&now-state.tapAt<=AUTO_DOUBLE_TAP) {
+      state.tapAt=null;state.enabled=true;
+      if(!state.burst) {
+        this.clearAbility();
+        const {hero}=c;
+        state.burst=new Set(autoPowers(hero).filter(power=>autoCooldown(hero,power)<=c.state.t&&
+          hero.channel?.slot!==power&&(power!=='ultimate'||hero.ultimateStart===undefined)));
+      }
+    } else {
+      this.finishAutoTap(c.kind,now);
+      state.tapAt=now;
+    }
+  }
+
+  finishAutoTap(kind,now) {
     const state=this.autoState(kind);
-    state.mode={custom:'all',all:'off',off:'custom'}[state.mode];
+    if(state.tapAt===null||now-state.tapAt<=AUTO_DOUBLE_TAP) return;
+    state.tapAt=null;state.enabled=!state.enabled;state.burst=null;
+    if(state.enabled) this.clearAbility();
+  }
+
+  cancelAutoPass(kind) {
+    const state=this.autoByHero.get(kind);
+    if(state) {state.tapAt=null;state.burst=null;}
   }
 
   setAutoPower(kind,power,enabled,entry={kind,power}) {
@@ -21292,29 +21419,39 @@ class DelveInput {
       const state=this.autoState(entry.kind);
       if(entry.touch?.max) this.lastTouchAim={kind:entry.kind,touch:entry.touch};
       this.setAutoPower(entry.kind,entry.power,!state.selected.has(entry.power));
-      state.mode='custom';
+      if(state.selected.has(entry.power)) state.enabled=true;
     }
   }
 
   autoEntries(c) {
-    const {kind,hero}=c, available=[...availableActions(hero),...(hero.ultimateTier?['ultimate']:[])];
+    const {kind,hero}=c, available=autoPowers(hero);
     const state=this.autoState(kind);
-    const selected=state.mode==='all'?available.map(power=>({kind,power})):state.mode==='custom'?[...state.selected.values()]:[];
+    if(state.burst) return [...state.burst].filter(power=>available.includes(power)).map(power=>({kind,power}));
+    const selected=state.enabled?[...state.selected.values()]:[];
     return [...new Map([...selected,...this.repeatHeld.values()].filter(e=>e.kind===kind&&available.includes(e.power)).map(e=>[e.power,e])).values()];
   }
 
   autoPoint(entry,c) {
     const touch=entry.touch||(this.lastTouchAim?.kind===c.kind?this.lastTouchAim.touch:null);
-    return touch?this.aim(touch,c.hero,entry.power):this.desktopPoint()||{};
+    const point=touch?this.aim(touch,c.hero,entry.power):this.desktopPoint();
+    if(!point) return {};
+    if(!c.map) return point;
+    return {x:clamp(point.x,1,c.map.width*TILE-1),y:clamp(point.y,1,c.map.height*TILE-1)};
   }
 
   tickAuto(now,c) {
-    if(!this.api.desktop||!this.focused||c.hero.status!=='up') return;
+    if(!this.api.desktop||!this.focused) return;
+    this.finishAutoTap(c.kind,now);
+    const track=this.autoState(c.kind), burst=track.burst;
+    if(c.hero.status!=='up') {
+      track.burst=null;this.autoCharge=null;this.autoChannel=null;this.api.charge?.(null);
+      return;
+    }
     const entries=this.autoEntries(c), hero=c.hero, time=c.state.t;
     const current=power=>entries.find(e=>e.power===power);
     if(this.autoCharge) {
       const charge=this.autoCharge;
-      if(charge.kind!==c.kind||(!charge.single&&!current('ultimate'))) {
+      if(charge.kind!==c.kind||(charge.burst?!burst:!charge.single&&!current('ultimate'))) {
         this.send('ultimate-cancel');this.api.charge?.(null);this.autoCharge=null;
       } else if(now-charge.started>=ULTIMATE_BASE*1000+145) {
         this.send('ultimate-release',{radius:this.api.ultimateRadius?.(hero)});
@@ -21326,7 +21463,7 @@ class DelveInput {
       return;
     }
     if(this.autoChannel&&this.autoChannel.kind===c.kind&&hero.channel?.slot===this.autoChannel.power) {
-      const entry=current(this.autoChannel.power);
+      const entry=burst?this.autoChannel:this.autoChannel.burst?null:current(this.autoChannel.power);
       if(!entry) {
         this.send('end',{slot:this.autoChannel.power});this.autoChannel=null;
       } else if(now-(this.autoAimAt||0)>56) {
@@ -21334,26 +21471,28 @@ class DelveInput {
       }
       return;
     }
-    if(!entries.length||hero.channel||hero.ultimateStart!==undefined||hero.global>time||now<(this.nextAuto||0)) return;
-    const track=this.autoState(c.kind);
+    if(hero.channel||hero.ultimateStart!==undefined||hero.global>time||now<(this.nextAuto||0)) return;
+    this.autoChannel=null;
+    if(!entries.length) {track.burst=null;return;}
     for(let offset=0;offset<entries.length;offset++) {
-      const index=(track.index+offset)%entries.length, entry=entries[index], power=entry.power;
-      const item=itemAction(power);
-      const deadline=power==='ultimate'?hero.ultimateCD:item?hero.itemCD?.[item]:hero.cds?.[power];
-      if((deadline||0)>time) continue;
+      const index=burst?offset:(track.index+offset)%entries.length, entry=entries[index], power=entry.power;
+      if(autoCooldown(hero,power)>time) {burst?.delete(power);continue;}
       const skill=actionInfo(hero,power,c.state.tuning);
       const point=this.autoPoint(entry,c);
-      if(!skill||this.api.canAutoAim?.(skill,c,point)===false) continue;
-      track.index=(index+1)%entries.length;this.nextAuto=now+120;
+      if(!skill||this.api.canAutoAim?.(skill,c,point)===false) {burst?.delete(power);continue;}
+      if(!burst) track.index=(index+1)%entries.length;
+      this.nextAuto=now+120;
       if(power==='ultimate') {
-        const charge={kind:c.kind,sent:now};
-        if(this.beginCharge(charge,now,c)) this.autoCharge=charge;
+        const charge={kind:c.kind,sent:now,burst:!!burst};
+        if(this.beginCharge(charge,now,c)) {this.autoCharge=charge;burst?.delete(power);}
       } else {
-        this.execute(power,{...point,channel:!!skill.duration,quick:false});
-        if(skill.duration) this.autoChannel={kind:c.kind,power};
+        this.execute(power,{...point,channel:!!skill.duration&&!burst,quick:false});
+        if(skill.duration) this.autoChannel={kind:c.kind,power,burst:!!burst};
+        burst?.delete(power);
       }
       return;
     }
+    track.burst=null;
   }
 
   actionButton(e,slot) {
@@ -21472,6 +21611,7 @@ class DelveInput {
   reset(notify=true) {
     if (notify&&(this.points.size||this.keys.size||this.lastVector.x||this.lastVector.y||this.lastVector.hold||this.buttonSkills.size||this.keySkills.size||this.mouseSkills.size||this.cursorMove||this.autoCharge||this.autoChannel||this.lastVector.target)) this.send('cancel');
     this.mousePresses.clear();this.mouseTaps.clear();this.repeatHeld.clear();
+    for(const kind of this.autoByHero.keys()) this.cancelAutoPass(kind);
     this.cursorMove=null;this.autoCharge=null;this.autoChannel=null;this.nextAuto=0;this.lastTouchAim=null;
     this.points.clear();this.keys.clear();this.keySkills.clear();this.mouseSkills.clear();this.buttonSkills.clear();
     this.lastVector={x:0,y:0,hold:false};this.taps={};this.armed=0;this.preview=null;this.pair=null;
@@ -21690,11 +21830,12 @@ class CombatHud {
     const desktop=isDesktopInput(), touch=!desktop||settings.showDesktopGestures;
     const bindings=touch?combatBindings(profile,hero,true):{};
     const keys=desktop?Object.entries(this.api.desktop?.(hero)||{}).filter(([key,binding])=>desktopKey(key)&&validPower(binding.power)):[];
+    const autoState=this.api.autoState?.(hero.kind), selectAuto=autoState?.enabled===true;
     const auto=new Set(this.api.auto?.(hero)||[]);
     const mapped=new Set([...Object.values(bindings),...keys.map(([,binding])=>binding.power)]);
     const groups=profile.groups.map(group=>({...group,ids:group.hidden?[]:groupPowers(profile,hero,group.id).filter(id=>
-      !(group.id==='main'&&group.kind!=='web'&&settings.hideQuick&&mapped.has(id)&&actionInfo(hero,id,tuning).cd<=QUICK_COOLDOWN))}));
-    const key=JSON.stringify([hero.kind,groups,mapped.size,[...mapped],hero.ultimateTier||0,settings.hudFill,settings.shortcuts,hero.kit.moveCounts]);
+      !(!selectAuto&&group.id==='main'&&group.kind!=='web'&&settings.hideQuick&&mapped.has(id)&&actionInfo(hero,id,tuning).cd<=QUICK_COOLDOWN))}));
+    const key=JSON.stringify([hero.kind,groups,mapped.size,[...mapped],hero.ultimateTier||0,settings.hudFill,settings.shortcuts,selectAuto,hero.kit.moveCounts]);
     if(key!==this.key) {
       const oldKind=this.kind;
       if(oldKind!==hero.kind) this.pages.clear();
@@ -21704,7 +21845,7 @@ class CombatHud {
         if(!group?.ids.length) {node.hidden=true;node.replaceChildren();continue;}
         node.dataset.kind=group.kind;node.dataset.shape=group.layout;node.dataset.fill=String(settings.hudFill);
         node.hidden=false;node.setAttribute('aria-label',group.label+' powers');
-        this.paintGroup(node,group,hero,tuning,mapped,settings.shortcuts);
+        this.paintGroup(node,group,hero,tuning,mapped,settings.shortcuts,selectAuto);
       }
     }
     for(const card of this.root.querySelectorAll('.combat-power')) {
@@ -21715,7 +21856,9 @@ class CombatHud {
       const touchHint=card.querySelector('.power-touch');
       touchHint.hidden=!gesture;
       if(gesture&&touchHint.textContent!==GESTURE_LABELS[gesture]) touchHint.textContent=GESTURE_LABELS[gesture];
-      card.classList.toggle('automatic',auto.has(id));
+      const included=selectAuto&&autoState.selected.has(id);
+      card.classList.toggle('automatic',selectAuto?included:auto.has(id));
+      card.classList.toggle('auto-choice',selectAuto&&!locked);
       const keycap=card.querySelector('kbd');
       keycap.hidden=hint===undefined;
       if(hint!==undefined&&keycap.textContent!==desktopLabel(hint)) keycap.textContent=desktopLabel(hint);
@@ -21725,13 +21868,17 @@ class CombatHud {
       card.classList.toggle('armed',armed||active);
       card.classList.toggle('waiting',wait>0&&!active);
       card.dataset.locked=String(locked);
-      if(card.tagName==='BUTTON') card.setAttribute('aria-label',power.name+', '+label);
+      if(card.tagName==='BUTTON') {
+        card.setAttribute('aria-label',power.name+', '+(selectAuto&&!locked?(included?'Included in autofire':'Excluded from autofire')+', ':'')+label);
+        if(selectAuto&&!locked) card.setAttribute('aria-pressed',String(included));
+        else card.removeAttribute('aria-pressed');
+      }
       const ratio=active?1:1-Math.min(1,wait/Math.max(1,power.cd));
       card.style.setProperty('--ready',ratio);
     }
   }
 
-  paintGroup(node,group,hero,tuning,mapped,mainShortcuts) {
+  paintGroup(node,group,hero,tuning,mapped,mainShortcuts,selectAuto) {
     const {ids,id,kind,size}=group;
     const pageSize=kind==='web'?5:size;
     const pages=Math.ceil(ids.length/pageSize), index=Math.min(pages-1,this.pages.get(id)||0);
@@ -21742,7 +21889,8 @@ class CombatHud {
       const [centre,...spokes]=shown, button=this.card(centre,hero,tuning);
       button.classList.add('web-centre');
       button.setAttribute('aria-expanded','false');
-      button.title=spokes.length?'Activate, or drag to another power.':'Activate power';
+      const action=selectAuto?'Toggle in autofire':'Activate';
+      button.title=action+(spokes.length?', or drag to another power.':'');
       button.onclick=e=>{if(e.detail===0) this.activate(centre);};
       button.onkeydown=e=>{
         if(e.key==='ArrowDown'&&spokes.length) {
@@ -21752,7 +21900,7 @@ class CombatHud {
       button.addEventListener('pointerdown',e=>this.webDown(e,button,centre,spokes,hero,tuning));
       list.append(button);
     } else for(const power of shown) {
-      const passive=id==='main'&&mapped.has(power)&&!mainShortcuts;
+      const passive=!selectAuto&&id==='main'&&mapped.has(power)&&!mainShortcuts;
       const card=this.card(power,hero,tuning,passive);
       if(!passive) card.onclick=()=>this.activate(power);
       list.append(card);
@@ -22235,7 +22383,7 @@ class CombatEditor {
 
 'use strict';
 
-const GAME_VERSION='0.1.11';
+const GAME_VERSION='0.1.12';
 const SAVE_PREFIX='expedition.';
 const saveObject=value=>value&&typeof value==='object'&&!Array.isArray(value)?value:{};
 const saveInt=(value,min,max,fallback=min)=>Number.isSafeInteger(value)&&value>=min&&value<=max?value:fallback;
@@ -22431,7 +22579,8 @@ prefs.hudBG=Number.isFinite(prefs.hudBG)?clamp(prefs.hudBG,0,1):1;
 prefs.hudOpacity=Number.isFinite(prefs.hudOpacity)?clamp(prefs.hudOpacity,0.25,1):1;
 let devProfile=sanitizeTuning(get('devTuning')),devDraft={};
 const touchProfile=()=>prefs.dev?devProfile:null;
-const worldProfile=()=>prefs.dev?Object.fromEntries(Object.entries(devProfile).filter(([key])=>!key.startsWith('touch.'))):{};
+const worldProfile=()=>Object.fromEntries(Object.entries(devProfile).filter(([key])=>
+  !key.startsWith('touch.')&&(prefs.dev||key.startsWith('module.'))));
 
 const view=new DungeonView($('dungeon'));
 view.lightSettings={hero:prefs.heroLight,attack:prefs.attackLight};
@@ -22519,7 +22668,15 @@ const input=new DelveInput($('dungeon'),view,{
   }
 });
 const combatHud=new CombatHud($('arenaHud'),$('combatWeb'),{
-  canUse:()=>!!context(),use:power=>input.shortcut(power),armed:()=>armedSlot,
+  canUse:()=>!!context(),use:power=>{
+    const c=context(), state=c&&input.autoState(c.kind);
+    if(!state?.enabled) {input.shortcut(power);return;}
+    if(autoPowers(c.hero).includes(power)) {
+      input.setAutoPower(c.kind,power,!state.selected.has(power));
+      hud(performance.now());
+    }
+  },armed:()=>armedSlot,
+  autoState:kind=>input.autoState(kind),
   auto:hero=>input.autoEntries({kind:hero.kind,hero}).map(entry=>entry.power),
   desktop:hero=>desktopBindings(prefs.combatProfiles[hero.kind],hero,prefs.desktop[hero.kind])
 });
@@ -22865,7 +23022,7 @@ function adopt(state) {
   lastProjection=performance.now();
   localHero=state.seats[localPlayer]??prefs.hero;
   if (priorKind!==localHero) {
-    input.clearAbility();updateCharge(null);combatHud.reset();
+    input.cancelAutoPass(priorKind);input.clearAbility();updateCharge(null);combatHud.reset();
   }
   for (const e of state.events) {
     if (e.id<=lastEvent) continue;
@@ -23100,20 +23257,24 @@ function hud(now) {
     $('bossHp').style.setProperty('--fraction',boss.hp/boss.maxHp);
   }
   combatHud.paint(hero,current.t,current.tuning,prefs.combatProfiles[hero.kind],prefs);
-  const auto=input.autoState(hero.kind), autoButton=$('autoCycle');
-  autoButton.dataset.mode=auto.mode;
-  autoButton.textContent={custom:'Auto '+auto.selected.size,all:'Auto all',off:'Auto off'}[auto.mode];
-  autoButton.setAttribute('aria-label','Autofire '+auto.mode+' · click to cycle');
-  const obj=current.scene==='play'&&hero.status==='up'&&!modal?map.objects.filter(o=>o.type!=='secret').map(o=>[o,interactionPoint(map,o,hero)])
-    .filter(([o,point])=>!current.opened.includes(o.id)&&distance(hero,point)<=tuned(current.tuning,'party.reach')&&
-      traceLine(hero,point,(x,y)=>realmPoint(map,x,y,current.gates,current.opened,o.type==='door'?o.id:undefined,current.traps)).clear)
+  const auto=input.autoState(hero.kind), autoButton=$('autoFire');
+  autoButton.dataset.mode=auto.burst?'once':auto.enabled?'on':'off';
+  autoButton.textContent=auto.burst?'Auto once':auto.enabled?'Auto '+autoPowers(hero).filter(power=>auto.selected.has(power)).length:'Auto off';
+  autoButton.setAttribute('aria-pressed',String(auto.enabled));
+  const opened=new Set(current.opened);
+  const readyToInteract=current.scene==='play'&&hero.status==='up'&&!modal;
+  const fixtures=readyToInteract?mechanicFixtures(current.props,map,current,opened):[];
+  const obj=readyToInteract?[...map.objects,...fixtures].filter(o=>o.type!=='secret').map(o=>[o,interactionPoint(map,o,hero)])
+    .filter(([o,point])=>!opened.has(o.id)&&distance(hero,point)<=tuned(current.tuning,'party.reach')&&
+      traceLine(hero,point,(x,y)=>realmPoint(map,x,y,current.gates,opened,o.type==='door'?o.id:undefined,current.traps)).clear)
     .sort((a,b)=>distance(hero,a[1])-distance(hero,b[1]))[0]?.[0]:null;
   $('objectHint').hidden=!obj;
   if (obj) {
+    $('objectHint').dataset.object=obj.id;
     const key=isDesktopInput()?Object.entries(desktopBindings(prefs.combatProfiles[hero.kind],hero,prefs.desktop[hero.kind]))
       .find(([source,binding])=>desktopKey(source)&&binding.target==='interact')?.[0]:'Tap';
     const hint=key?' · '+(key==='Tap'?key:desktopLabel(key)):'';
-    $('objectHint').textContent=obj.type==='door'?(current.keys.includes(obj.key)?'Unlock iron door'+hint:'Locked iron door · Find the keykeeper'):obj.name+hint;
+    $('objectHint').textContent=obj.type==='door'?(current.keys.includes(obj.key)?'Unlock iron door'+hint:'Locked iron door · Find the keykeeper'):(obj.prompt||obj.name)+hint;
   }
   $('aimHint').hidden=armedSlot===null||modal||current.scene!=='play';
   if (!$('aimHint').hidden) {
@@ -23191,9 +23352,14 @@ function renderDev(body,advanced) {
   const note=canTuneWorld()?'Health and damage apply now. Monster count is set when you first enter a floor.':
     'The host controls world tuning. Touch gesture settings apply on this device.';
   const density=canTuneWorld()&&current?'<p class="dev-note">Current floor uses '+Number(current.density).toFixed(2)+'× monster count.</p>':'';
+  const modules=FLOOR_MECHANICS.size?'<h3>Gameplay modules</h3><div class="settings-list">'+
+    [...FLOOR_MECHANICS.values()].map(({id,label})=>{
+      const key=mechanicKey(id), active=tuned(canTuneWorld()?devDraft:current?.tuning,key)!==0;
+      return '<label>'+label+'<input type="checkbox" data-module="'+id+'"'+(active?' checked':'')+(canTuneWorld()?'':' disabled')+'></label>';
+    }).join('')+'</div>':'';
   if (!advanced) {
     body.innerHTML='<p class="dev-note">'+note+'</p>'+density+'<div class="dev-fields">'+
-      QUICK_TUNING.map(tuneSlider).join('')+'</div><div class="panel-actions">'+panelButton('Advanced Dev menu','dev-advanced')+'</div>'+footer;
+      QUICK_TUNING.map(tuneSlider).join('')+'</div>'+modules+'<div class="panel-actions">'+panelButton('Advanced Dev menu','dev-advanced')+'</div>'+footer;
     return;
   }
   const family=fields=>{
@@ -23202,7 +23368,7 @@ function renderDev(body,advanced) {
   };
   const visible=TUNING_GROUPS.filter(([,fields])=>canTuneWorld()||fields[0][0].startsWith('touch.'));
   const families=[...new Set(visible.map(([,fields])=>family(fields)))];
-  body.innerHTML='<p class="dev-note">'+note+'</p>'+density+families.map(name=>
+  body.innerHTML='<p class="dev-note">'+note+'</p>'+density+modules+families.map(name=>
     '<h3>'+name+'</h3>'+visible.filter(([,fields])=>family(fields)===name).map(([group,fields])=>
       '<details class="dev-group"><summary>'+group+'</summary><div class="dev-fields">'+
       fields.map(([id])=>tuneSlider(id)).join('')+'</div></details>').join('')
@@ -23509,8 +23675,8 @@ function renderPanel() {
   } else if(modal==='autofire') {
     title.textContent='Autofire powers';
     const hero=current.heroes[localHero], state=input.autoState(localHero);
-    body.innerHTML='<p>Choose which powers fire in the Selected mode. The HUD button cycles Selected → All → Off → Selected.</p>'+
-      '<div class="settings-list">'+[...availableActions(hero),...(hero.ultimateTier?['ultimate']:[])].map(power=>
+    body.innerHTML='<p>Tap Auto to turn it on or off. While it is on, tap a power tile to include or exclude it. Double-tap Auto to fire each ready power once, then resume your selection.</p>'+
+      '<div class="settings-list">'+autoPowers(hero).map(power=>
         '<label>'+powerName(actionInfo(hero,power,current.tuning))+'<input type="checkbox" data-live-auto="'+power+'" '+(state.selected.has(power)?'checked':'')+'></label>'
       ).join('')+'</div><div class="panel-actions">'+panelButton('Done','dismiss','primary')+'</div>';
   } else if(modal==='desktop') {
@@ -23983,7 +24149,7 @@ document.addEventListener('click',e=>{
   if(action==='desktop'&&modal==='settings') {desktopTarget=null;desktopHero=current?localHero:prefs.hero;setModal('desktop',true,'settings');return;}
   if(action==='autofire'&&current&&modal==='pause') {setModal('autofire',true,'pause');return;}
   if(action==='desktop-cancel'&&modal==='desktop') {desktopTarget=null;renderPanel();return;}
-  if(action==='auto-cycle'&&context()) {input.cycleAuto(localHero);hud(performance.now());return;}
+  if(action==='auto-fire'&&context()) {input.pressAuto(context());hud(performance.now());return;}
   if(action==='desktop-reset'&&modal==='desktop') {desktopTarget=null;prefs.desktop[desktopHero]={};put('settings',prefs);renderPanel();return;}
   if(action==='continue') {setModal('saves');return;}
   if(action==='new-slot') {draftTitle='';setModal('new',true,'saves');return;}
@@ -24008,7 +24174,7 @@ document.addEventListener('click',e=>{
   if (action==='quit-check') setModal('quit-check');
   if (action==='quit') leaveRun();
   if (action==='map') toggleMap();
-  if (action==='interact') {fullScreen();command({type:'interact'});}
+  if (action==='interact') {fullScreen();command({type:'interact',id:d.object});}
   if(action==='purchase'&&modal==='shop'&&shopTab===4&&!pendingCart&&cart.some(Boolean)) {
     const quantities=cart.slice(),price=quantities.reduce((sum,n)=>sum+exchangePrice(n,current.dungeon,current.tuning),0);
     const receipt=localPlayer+'@'+performance.now();
@@ -24070,6 +24236,11 @@ document.addEventListener('change',e=>{
     const file=node.files[0];node.value='';importExpedition(file);return;
   }
   if (!d) return;
+  if((modal==='dev'||modal==='dev-advanced')&&canTuneWorld()&&FLOOR_MECHANICS.has(d.module)) {
+    if(node.checked) delete devDraft[mechanicKey(d.module)];
+    else devDraft[mechanicKey(d.module)]=0;
+    return;
+  }
   if(modal==='map'&&d.mapHero!==undefined) {mapHeroView=node.value;drawLocalMap();return;}
   if(modal==='autofire'&&d.liveAuto!==undefined) {
     const power=parsePower(d.liveAuto);

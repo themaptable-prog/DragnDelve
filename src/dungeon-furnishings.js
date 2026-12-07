@@ -54,11 +54,11 @@ function furnishDungeon(map,variant=0) {
       const type=room.i===0 ? ['carpet','chair','fountain'][index] : placements[(room.i+level+room.stage*(index+1)+index+(variant?hash(i+index)%placements.length:0))%placements.length];
       const position=center(room.mx+dx*side,room.my+dy);
       if (FIXTURE[type].solid&&anchors.some(anchor=>distance(position,anchor)<98)) continue;
-      props.push({...position,id:props.length,type,angle:(index%2?PI/2:0),hp:FIXTURE[type].hp});
+      props.push({...position,id:props.length,type,angle:type==='fountain'?0:index%2?PI/2:0,hp:FIXTURE[type].hp});
     }
     if (branch) {
       const type=placements[(room.i+level+2)%placements.length];
-      props.push({x:branch.to.x+side*TILE,y:branch.to.y+2*TILE,id:props.length,type,angle:PI/2,hp:FIXTURE[type].hp});
+      props.push({x:branch.to.x+side*TILE,y:branch.to.y+2*TILE,id:props.length,type,angle:type==='fountain'?0:PI/2,hp:FIXTURE[type].hp});
     }
   }
   objects.push(...structure.filter(obj=>obj.type==='door'||obj.type==='switch'));

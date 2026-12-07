@@ -199,7 +199,7 @@ const DESKTOP_MOVE=['w','a','s','d','arrowup','arrowleft','arrowdown','arrowrigh
 const DESKTOP_SLOT_KEYS=[...'1234567890qerftg'];
 const DESKTOP_ACTIONS={
   'direction:up':'Move up','direction:down':'Move down','direction:left':'Move left','direction:right':'Move right',
-  'cursor':'Move to cursor','auto':'Cycle autofire','interact':'Interact','switch':'Switch hero',
+  'cursor':'Move to cursor','auto':'Toggle autofire','interact':'Interact','switch':'Switch hero',
   'rally':'Rally party','fullscreen':'Toggle full screen','ping':'Ping location',
   'character':'Open Character','inventory':'Open Inventory','back':'Game menu / back',
   'full-map':'Open full map','map-cycle':'Cycle map views','page-up':'Scroll menu up','page-down':'Scroll menu down'

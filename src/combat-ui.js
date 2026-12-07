@@ -40,11 +40,12 @@ class CombatHud {
     const desktop=isDesktopInput(), touch=!desktop||settings.showDesktopGestures;
     const bindings=touch?combatBindings(profile,hero,true):{};
     const keys=desktop?Object.entries(this.api.desktop?.(hero)||{}).filter(([key,binding])=>desktopKey(key)&&validPower(binding.power)):[];
+    const autoState=this.api.autoState?.(hero.kind), selectAuto=autoState?.enabled===true;
     const auto=new Set(this.api.auto?.(hero)||[]);
     const mapped=new Set([...Object.values(bindings),...keys.map(([,binding])=>binding.power)]);
     const groups=profile.groups.map(group=>({...group,ids:group.hidden?[]:groupPowers(profile,hero,group.id).filter(id=>
-      !(group.id==='main'&&group.kind!=='web'&&settings.hideQuick&&mapped.has(id)&&actionInfo(hero,id,tuning).cd<=QUICK_COOLDOWN))}));
-    const key=JSON.stringify([hero.kind,groups,mapped.size,[...mapped],hero.ultimateTier||0,settings.hudFill,settings.shortcuts,hero.kit.moveCounts]);
+      !(!selectAuto&&group.id==='main'&&group.kind!=='web'&&settings.hideQuick&&mapped.has(id)&&actionInfo(hero,id,tuning).cd<=QUICK_COOLDOWN))}));
+    const key=JSON.stringify([hero.kind,groups,mapped.size,[...mapped],hero.ultimateTier||0,settings.hudFill,settings.shortcuts,selectAuto,hero.kit.moveCounts]);
     if(key!==this.key) {
       const oldKind=this.kind;
       if(oldKind!==hero.kind) this.pages.clear();
@@ -54,7 +55,7 @@ class CombatHud {
         if(!group?.ids.length) {node.hidden=true;node.replaceChildren();continue;}
         node.dataset.kind=group.kind;node.dataset.shape=group.layout;node.dataset.fill=String(settings.hudFill);
         node.hidden=false;node.setAttribute('aria-label',group.label+' powers');
-        this.paintGroup(node,group,hero,tuning,mapped,settings.shortcuts);
+        this.paintGroup(node,group,hero,tuning,mapped,settings.shortcuts,selectAuto);
       }
     }
     for(const card of this.root.querySelectorAll('.combat-power')) {
@@ -65,7 +66,9 @@ class CombatHud {
       const touchHint=card.querySelector('.power-touch');
       touchHint.hidden=!gesture;
       if(gesture&&touchHint.textContent!==GESTURE_LABELS[gesture]) touchHint.textContent=GESTURE_LABELS[gesture];
-      card.classList.toggle('automatic',auto.has(id));
+      const included=selectAuto&&autoState.selected.has(id);
+      card.classList.toggle('automatic',selectAuto?included:auto.has(id));
+      card.classList.toggle('auto-choice',selectAuto&&!locked);
       const keycap=card.querySelector('kbd');
       keycap.hidden=hint===undefined;
       if(hint!==undefined&&keycap.textContent!==desktopLabel(hint)) keycap.textContent=desktopLabel(hint);
@@ -75,13 +78,17 @@ class CombatHud {
       card.classList.toggle('armed',armed||active);
       card.classList.toggle('waiting',wait>0&&!active);
       card.dataset.locked=String(locked);
-      if(card.tagName==='BUTTON') card.setAttribute('aria-label',power.name+', '+label);
+      if(card.tagName==='BUTTON') {
+        card.setAttribute('aria-label',power.name+', '+(selectAuto&&!locked?(included?'Included in autofire':'Excluded from autofire')+', ':'')+label);
+        if(selectAuto&&!locked) card.setAttribute('aria-pressed',String(included));
+        else card.removeAttribute('aria-pressed');
+      }
       const ratio=active?1:1-Math.min(1,wait/Math.max(1,power.cd));
       card.style.setProperty('--ready',ratio);
     }
   }
 
-  paintGroup(node,group,hero,tuning,mapped,mainShortcuts) {
+  paintGroup(node,group,hero,tuning,mapped,mainShortcuts,selectAuto) {
     const {ids,id,kind,size}=group;
     const pageSize=kind==='web'?5:size;
     const pages=Math.ceil(ids.length/pageSize), index=Math.min(pages-1,this.pages.get(id)||0);
@@ -92,7 +99,8 @@ class CombatHud {
       const [centre,...spokes]=shown, button=this.card(centre,hero,tuning);
       button.classList.add('web-centre');
       button.setAttribute('aria-expanded','false');
-      button.title=spokes.length?'Activate, or drag to another power.':'Activate power';
+      const action=selectAuto?'Toggle in autofire':'Activate';
+      button.title=action+(spokes.length?', or drag to another power.':'');
       button.onclick=e=>{if(e.detail===0) this.activate(centre);};
       button.onkeydown=e=>{
         if(e.key==='ArrowDown'&&spokes.length) {
@@ -102,7 +110,7 @@ class CombatHud {
       button.addEventListener('pointerdown',e=>this.webDown(e,button,centre,spokes,hero,tuning));
       list.append(button);
     } else for(const power of shown) {
-      const passive=id==='main'&&mapped.has(power)&&!mainShortcuts;
+      const passive=!selectAuto&&id==='main'&&mapped.has(power)&&!mainShortcuts;
       const card=this.card(power,hero,tuning,passive);
       if(!passive) card.onclick=()=>this.activate(power);
       list.append(card);

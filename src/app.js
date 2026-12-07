@@ -84,7 +84,8 @@ prefs.hudBG=Number.isFinite(prefs.hudBG)?clamp(prefs.hudBG,0,1):1;
 prefs.hudOpacity=Number.isFinite(prefs.hudOpacity)?clamp(prefs.hudOpacity,0.25,1):1;
 let devProfile=sanitizeTuning(get('devTuning')),devDraft={};
 const touchProfile=()=>prefs.dev?devProfile:null;
-const worldProfile=()=>prefs.dev?Object.fromEntries(Object.entries(devProfile).filter(([key])=>!key.startsWith('touch.'))):{};
+const worldProfile=()=>Object.fromEntries(Object.entries(devProfile).filter(([key])=>
+  !key.startsWith('touch.')&&(prefs.dev||key.startsWith('module.'))));
 
 const view=new DungeonView($('dungeon'));
 view.lightSettings={hero:prefs.heroLight,attack:prefs.attackLight};
@@ -172,7 +173,15 @@ const input=new DelveInput($('dungeon'),view,{
   }
 });
 const combatHud=new CombatHud($('arenaHud'),$('combatWeb'),{
-  canUse:()=>!!context(),use:power=>input.shortcut(power),armed:()=>armedSlot,
+  canUse:()=>!!context(),use:power=>{
+    const c=context(), state=c&&input.autoState(c.kind);
+    if(!state?.enabled) {input.shortcut(power);return;}
+    if(autoPowers(c.hero).includes(power)) {
+      input.setAutoPower(c.kind,power,!state.selected.has(power));
+      hud(performance.now());
+    }
+  },armed:()=>armedSlot,
+  autoState:kind=>input.autoState(kind),
   auto:hero=>input.autoEntries({kind:hero.kind,hero}).map(entry=>entry.power),
   desktop:hero=>desktopBindings(prefs.combatProfiles[hero.kind],hero,prefs.desktop[hero.kind])
 });
@@ -518,7 +527,7 @@ function adopt(state) {
   lastProjection=performance.now();
   localHero=state.seats[localPlayer]??prefs.hero;
   if (priorKind!==localHero) {
-    input.clearAbility();updateCharge(null);combatHud.reset();
+    input.cancelAutoPass(priorKind);input.clearAbility();updateCharge(null);combatHud.reset();
   }
   for (const e of state.events) {
     if (e.id<=lastEvent) continue;
@@ -753,20 +762,24 @@ function hud(now) {
     $('bossHp').style.setProperty('--fraction',boss.hp/boss.maxHp);
   }
   combatHud.paint(hero,current.t,current.tuning,prefs.combatProfiles[hero.kind],prefs);
-  const auto=input.autoState(hero.kind), autoButton=$('autoCycle');
-  autoButton.dataset.mode=auto.mode;
-  autoButton.textContent={custom:'Auto '+auto.selected.size,all:'Auto all',off:'Auto off'}[auto.mode];
-  autoButton.setAttribute('aria-label','Autofire '+auto.mode+' · click to cycle');
-  const obj=current.scene==='play'&&hero.status==='up'&&!modal?map.objects.filter(o=>o.type!=='secret').map(o=>[o,interactionPoint(map,o,hero)])
-    .filter(([o,point])=>!current.opened.includes(o.id)&&distance(hero,point)<=tuned(current.tuning,'party.reach')&&
-      traceLine(hero,point,(x,y)=>realmPoint(map,x,y,current.gates,current.opened,o.type==='door'?o.id:undefined,current.traps)).clear)
+  const auto=input.autoState(hero.kind), autoButton=$('autoFire');
+  autoButton.dataset.mode=auto.burst?'once':auto.enabled?'on':'off';
+  autoButton.textContent=auto.burst?'Auto once':auto.enabled?'Auto '+autoPowers(hero).filter(power=>auto.selected.has(power)).length:'Auto off';
+  autoButton.setAttribute('aria-pressed',String(auto.enabled));
+  const opened=new Set(current.opened);
+  const readyToInteract=current.scene==='play'&&hero.status==='up'&&!modal;
+  const fixtures=readyToInteract?mechanicFixtures(current.props,map,current,opened):[];
+  const obj=readyToInteract?[...map.objects,...fixtures].filter(o=>o.type!=='secret').map(o=>[o,interactionPoint(map,o,hero)])
+    .filter(([o,point])=>!opened.has(o.id)&&distance(hero,point)<=tuned(current.tuning,'party.reach')&&
+      traceLine(hero,point,(x,y)=>realmPoint(map,x,y,current.gates,opened,o.type==='door'?o.id:undefined,current.traps)).clear)
     .sort((a,b)=>distance(hero,a[1])-distance(hero,b[1]))[0]?.[0]:null;
   $('objectHint').hidden=!obj;
   if (obj) {
+    $('objectHint').dataset.object=obj.id;
     const key=isDesktopInput()?Object.entries(desktopBindings(prefs.combatProfiles[hero.kind],hero,prefs.desktop[hero.kind]))
       .find(([source,binding])=>desktopKey(source)&&binding.target==='interact')?.[0]:'Tap';
     const hint=key?' · '+(key==='Tap'?key:desktopLabel(key)):'';
-    $('objectHint').textContent=obj.type==='door'?(current.keys.includes(obj.key)?'Unlock iron door'+hint:'Locked iron door · Find the keykeeper'):obj.name+hint;
+    $('objectHint').textContent=obj.type==='door'?(current.keys.includes(obj.key)?'Unlock iron door'+hint:'Locked iron door · Find the keykeeper'):(obj.prompt||obj.name)+hint;
   }
   $('aimHint').hidden=armedSlot===null||modal||current.scene!=='play';
   if (!$('aimHint').hidden) {
@@ -844,9 +857,14 @@ function renderDev(body,advanced) {
   const note=canTuneWorld()?'Health and damage apply now. Monster count is set when you first enter a floor.':
     'The host controls world tuning. Touch gesture settings apply on this device.';
   const density=canTuneWorld()&&current?'<p class="dev-note">Current floor uses '+Number(current.density).toFixed(2)+'× monster count.</p>':'';
+  const modules=FLOOR_MECHANICS.size?'<h3>Gameplay modules</h3><div class="settings-list">'+
+    [...FLOOR_MECHANICS.values()].map(({id,label})=>{
+      const key=mechanicKey(id), active=tuned(canTuneWorld()?devDraft:current?.tuning,key)!==0;
+      return '<label>'+label+'<input type="checkbox" data-module="'+id+'"'+(active?' checked':'')+(canTuneWorld()?'':' disabled')+'></label>';
+    }).join('')+'</div>':'';
   if (!advanced) {
     body.innerHTML='<p class="dev-note">'+note+'</p>'+density+'<div class="dev-fields">'+
-      QUICK_TUNING.map(tuneSlider).join('')+'</div><div class="panel-actions">'+panelButton('Advanced Dev menu','dev-advanced')+'</div>'+footer;
+      QUICK_TUNING.map(tuneSlider).join('')+'</div>'+modules+'<div class="panel-actions">'+panelButton('Advanced Dev menu','dev-advanced')+'</div>'+footer;
     return;
   }
   const family=fields=>{
@@ -855,7 +873,7 @@ function renderDev(body,advanced) {
   };
   const visible=TUNING_GROUPS.filter(([,fields])=>canTuneWorld()||fields[0][0].startsWith('touch.'));
   const families=[...new Set(visible.map(([,fields])=>family(fields)))];
-  body.innerHTML='<p class="dev-note">'+note+'</p>'+density+families.map(name=>
+  body.innerHTML='<p class="dev-note">'+note+'</p>'+density+modules+families.map(name=>
     '<h3>'+name+'</h3>'+visible.filter(([,fields])=>family(fields)===name).map(([group,fields])=>
       '<details class="dev-group"><summary>'+group+'</summary><div class="dev-fields">'+
       fields.map(([id])=>tuneSlider(id)).join('')+'</div></details>').join('')
@@ -1162,8 +1180,8 @@ function renderPanel() {
   } else if(modal==='autofire') {
     title.textContent='Autofire powers';
     const hero=current.heroes[localHero], state=input.autoState(localHero);
-    body.innerHTML='<p>Choose which powers fire in the Selected mode. The HUD button cycles Selected → All → Off → Selected.</p>'+
-      '<div class="settings-list">'+[...availableActions(hero),...(hero.ultimateTier?['ultimate']:[])].map(power=>
+    body.innerHTML='<p>Tap Auto to turn it on or off. While it is on, tap a power tile to include or exclude it. Double-tap Auto to fire each ready power once, then resume your selection.</p>'+
+      '<div class="settings-list">'+autoPowers(hero).map(power=>
         '<label>'+powerName(actionInfo(hero,power,current.tuning))+'<input type="checkbox" data-live-auto="'+power+'" '+(state.selected.has(power)?'checked':'')+'></label>'
       ).join('')+'</div><div class="panel-actions">'+panelButton('Done','dismiss','primary')+'</div>';
   } else if(modal==='desktop') {
@@ -1636,7 +1654,7 @@ document.addEventListener('click',e=>{
   if(action==='desktop'&&modal==='settings') {desktopTarget=null;desktopHero=current?localHero:prefs.hero;setModal('desktop',true,'settings');return;}
   if(action==='autofire'&&current&&modal==='pause') {setModal('autofire',true,'pause');return;}
   if(action==='desktop-cancel'&&modal==='desktop') {desktopTarget=null;renderPanel();return;}
-  if(action==='auto-cycle'&&context()) {input.cycleAuto(localHero);hud(performance.now());return;}
+  if(action==='auto-fire'&&context()) {input.pressAuto(context());hud(performance.now());return;}
   if(action==='desktop-reset'&&modal==='desktop') {desktopTarget=null;prefs.desktop[desktopHero]={};put('settings',prefs);renderPanel();return;}
   if(action==='continue') {setModal('saves');return;}
   if(action==='new-slot') {draftTitle='';setModal('new',true,'saves');return;}
@@ -1661,7 +1679,7 @@ document.addEventListener('click',e=>{
   if (action==='quit-check') setModal('quit-check');
   if (action==='quit') leaveRun();
   if (action==='map') toggleMap();
-  if (action==='interact') {fullScreen();command({type:'interact'});}
+  if (action==='interact') {fullScreen();command({type:'interact',id:d.object});}
   if(action==='purchase'&&modal==='shop'&&shopTab===4&&!pendingCart&&cart.some(Boolean)) {
     const quantities=cart.slice(),price=quantities.reduce((sum,n)=>sum+exchangePrice(n,current.dungeon,current.tuning),0);
     const receipt=localPlayer+'@'+performance.now();
@@ -1723,6 +1741,11 @@ document.addEventListener('change',e=>{
     const file=node.files[0];node.value='';importExpedition(file);return;
   }
   if (!d) return;
+  if((modal==='dev'||modal==='dev-advanced')&&canTuneWorld()&&FLOOR_MECHANICS.has(d.module)) {
+    if(node.checked) delete devDraft[mechanicKey(d.module)];
+    else devDraft[mechanicKey(d.module)]=0;
+    return;
+  }
   if(modal==='map'&&d.mapHero!==undefined) {mapHeroView=node.value;drawLocalMap();return;}
   if(modal==='autofire'&&d.liveAuto!==undefined) {
     const power=parsePower(d.liveAuto);

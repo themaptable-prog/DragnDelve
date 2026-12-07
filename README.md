@@ -1,4 +1,4 @@
-# Drag’nDelve v0.1.11
+# Drag’nDelve v0.1.12
 
 A four-hero, torchlit dungeon crawl. Play with three CPU companions or bring up to three friends. The campaign runs through five dungeons and 25 seeded levels, with three named stages per level. Defeat Veyr, the Gold-Eater, and claim the hoard to finish the expedition.
 
@@ -43,7 +43,9 @@ Open **Settings → Combat controls**, or **Character → Edit loadout**. Choose
 
 Pick the tap count, then choose a follow-up from the compatible options. **Assignment options** controls whether used gestures or powers appear in the choices. If visible, they move to the newly assigned slot when selected. In **Practice**, try a stroke on the pad to see the gesture, distance, and duration. Adjust **Flick ↔ Drag** to set the boundary between the two. **Advanced timing** adjusts the movement threshold, tap deadline, hold threshold, and gaps between touches.
 
-Use **While held** or **Toggle** on a compatible touch drag or hold, or on a desktop power binding, to repeat after cooldown. Held or toggled aim follows the cursor on desktop. On touch, aim follows the drag or the last aimed stroke. **Autofire powers** in the game menu manages the selection separately for each hero during the expedition. **Cycle autofire** switches between all available powers, off, and the last selection. It uses normal cooldowns and charge times.
+Tap **Auto** to turn autofire on or off. While it is on, power tiles toggle inclusion in the selected set. Each hero has their own selection. Use the cursor on desktop or drag in the touch attack zone to aim. Press **Auto** twice to fire each currently ready power once, using normal cooldown gaps. Then the selected set resumes. Power tiles cast or ready their powers again when Auto is off. You can also edit the selection from **Autofire powers** in the game menu.
+
+Use **While held** or **Toggle** on a compatible touch drag or hold, or on a desktop power binding, to repeat that power after cooldown.
 
 ### HUD groups
 
@@ -87,7 +89,7 @@ On Easy a downed hero recovers in ten seconds. On Medium, another hero can reviv
 
 Monsters and treasure drop coins and materials. Walk over the drops to collect them for the party. The **Runeforge** exchanges coins for materials in adjustable quantities and shows the party’s stock beside each upgrade requirement. Each ability has 30 tiers, with additional effects at milestone tiers. Open **Preview tiers** in Character, or **Tiers** at the Runeforge, to see power, range, cooldown, unlock effects, and the price of every tier. The Runeforge keeps the selected power after an upgrade so you can buy its next tier with the same button. A damaging hit restarts the 30-second XP chain timer. Defeats during the chain raise its XP multiplier.
 
-Follow the main route and explore the side branches for caches and larger packs. Patrols move while they’re within view of a player. Iron doors open with keys dropped by nearby keykeepers. Hover over lit characters, enemies, objects, or loot to see their labels. The fountain is decorative and makes an animated ripple and splash when touched. Bump or hit movable furniture to move it. Strong hits can smash chairs, tables, and urns. Complete the guardians to unlock the next passage. The fifth level in each dungeon has a mid-level mini-boss and a dungeon boss at the end. After you clear a dungeon, the overworld helmet travels to the newly unlocked one.
+Follow the main route and explore the side branches for caches and larger packs. Patrols move while they’re within view of a player. Iron doors open with keys dropped by nearby keykeepers. Hover over lit characters, enemies, objects, or loot to see their labels. Approach a fountain and select **Offer 1 coin** to toss in a coin. Each fountain accepts one offering from the party. The coin remains visible in the basin and the offering counts toward the floor total. Offerings and spent coins are committed at Waystones. Bump or hit movable furniture to move it. Strong hits can smash chairs, tables, and urns. Complete the guardians to unlock the next passage. The fifth level in each dungeon has a mid-level mini-boss and a dungeon boss at the end. After you clear a dungeon, the overworld helmet travels to the newly unlocked one.
 
 Select a cleared dungeon on the **Overworld** to start a boss rematch. You can also open **Boss rematches** from the expedition menu. A rematch uses a separate arena and returns the party to its expedition afterward. Attempts are counted separately for each boss as soon as you enter their arena. Winning either of the first two attempts earns party XP, coins, materials, and an item. Attempt three and later give the boss twice its normal health and damage and grant no loot or XP.
 
@@ -135,6 +137,10 @@ Solo menus pause the dungeon. In co-op the dungeon stays active under menus, wit
 
 The host runs the shared world and owns its checkpoint save. A temporary guest disconnect leaves their seat available for recovery, with the CPU covering the character in the meantime. PlayLink supports planned host handoff. For QR camera access, HTTPS usually works best. PlayLink also offers relay and opt-in PeerJS methods. See `PlayLink-README.md` for their connection requirements.
 
+## Optional gameplay modules
+
+The host can switch **Fountain offerings** off under **Dev menu → Gameplay modules → Apply**. With offerings off, fountains behave as furniture and no coins are taken. Installed modules are discovered from the JavaScript files in `src/mechanics/` when you build the game. Remove `src/mechanics/fountain.js` and rebuild to omit the feature entirely. The layout and standard interactions still load, and the module’s control is absent from Dev settings.
+
 ## Files
 
 - `index.html` is the standalone release.
@@ -156,4 +162,4 @@ Generate each stage in order. Rerolling a stage keeps its upstream snapshots and
 
 The shared generator loads in the order declared in **build.py**. **src/dungeon-data.js** holds the generation tables and tile helpers. **src/dungeon-generator.js** exposes the separate stage functions and the game’s complete build. Update the relevant stage file, run **python3 build.py --lab** to rebuild the standalone tester, then run **python3 build.py** to rebuild the game. The lab runs the same generator source without loading the game, PlayLink, sound, or combat.
 
-The v0.1.11 update ZIP is a patch for the v0.1.10 game source folder and includes the rebuilt standalone game. The prior Level Lab update can be applied independently. Extract it over that folder, preserving the **src/** paths. GitHub Pages needs the rebuilt **index.html** at the same path as your previous game so browser saves remain available. Upload **level-lab.html** separately if you want to host the tester on the same site.
+The v0.1.12 update ZIP is a patch for the v0.1.11 game source folder and includes the rebuilt standalone game. The prior Level Lab update can be applied independently. Extract it over that folder, preserving the **src/** paths. GitHub Pages needs the rebuilt **index.html** at the same path as your previous game so browser saves remain available. Upload **level-lab.html** separately if you want to host the tester on the same site.
